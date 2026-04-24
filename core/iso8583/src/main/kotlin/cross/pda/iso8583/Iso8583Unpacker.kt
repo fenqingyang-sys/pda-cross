@@ -119,6 +119,14 @@ object Iso8583Unpacker {
                 bytes, cur, bit, spec.lengthEncoding,
                 wireBytes = lllvarWireBytes(spec.lengthEncoding),
             )
+            LengthType.LLLLVAR -> readLengthPrefix(
+                bytes, cur, bit, spec.lengthEncoding,
+                wireBytes = llllvarWireBytes(spec.lengthEncoding),
+            )
+            LengthType.LLLLLVAR -> readLengthPrefix(
+                bytes, cur, bit, spec.lengthEncoding,
+                wireBytes = lllllvarWireBytes(spec.lengthEncoding),
+            )
         }
         cur += prefixConsumed
         require(naturalLength in 0..spec.maxLength) {
@@ -145,6 +153,22 @@ object Iso8583Unpacker {
         Encoding.ASCII -> 3    // 3 ASCII digits in 3 bytes
         Encoding.BINARY -> throw IllegalArgumentException(
             "LLLVAR lengthEncoding=BINARY is not supported"
+        )
+    }
+
+    private fun llllvarWireBytes(enc: Encoding): Int = when (enc) {
+        Encoding.BCD -> 2      // 4 BCD digits in 2 bytes (digit string is already even-width; no nibble padding)
+        Encoding.ASCII -> 4    // 4 ASCII digits in 4 bytes
+        Encoding.BINARY -> throw IllegalArgumentException(
+            "LLLLVAR lengthEncoding=BINARY is not supported"
+        )
+    }
+
+    private fun lllllvarWireBytes(enc: Encoding): Int = when (enc) {
+        Encoding.BCD -> 3      // 6 BCD digits in 3 bytes (leading zero nibble)
+        Encoding.ASCII -> 5    // 5 ASCII digits in 5 bytes
+        Encoding.BINARY -> throw IllegalArgumentException(
+            "LLLLLVAR lengthEncoding=BINARY is not supported"
         )
     }
 

@@ -15,15 +15,39 @@ enum class DataType { N, A, AN, ANS, B, Z }
 /**
  * How the length of a field is represented on the wire.
  *
- * `FIXED`  — the field is always [BitSpec.maxLength] long; no length prefix.
- * `LLVAR`  — 2-digit length prefix precedes the payload.
- * `LLLVAR` — 3-digit length prefix precedes the payload.
+ * `FIXED`    — the field is always [BitSpec.maxLength] long; no length prefix.
+ * `LLVAR`    — 2-digit length prefix  (0..99).
+ * `LLLVAR`   — 3-digit length prefix  (0..999).
+ * `LLLLVAR`  — 4-digit length prefix  (0..9999).
+ * `LLLLLVAR` — 5-digit length prefix  (0..99999).
+ *
+ * `LLLLVAR` / `LLLLLVAR` match PDA's `t_iso8583.lenattr = 4` / `5`
+ * (see reports/08); the first three cover the ISO 8583:1987/1993 standard
+ * variable-length fields.
  */
 enum class LengthType {
     FIXED,
     LLVAR,
     LLLVAR,
+    LLLLVAR,
+    LLLLLVAR,
 }
+
+/**
+ * How a fixed-length field's content is aligned within its maxLength
+ * when the caller supplies fewer units than [BitSpec.maxLength].
+ *
+ * `AUTO`  — let the packer use the data-type default; for now this is
+ *           the only supported behaviour and callers must supply
+ *           exact-length values (the packer enforces it). `LEFT` and
+ *           `RIGHT` are currently metadata only — Phase 4c+ adds
+ *           alignment-driven padding in the packer.
+ * `LEFT`  — content at the low-index end; padding fills the tail.
+ * `RIGHT` — content at the high-index end; padding fills the head.
+ *
+ * Maps 1:1 to `t_iso8583.align` (0=Auto, 1=Left, 2=Right).
+ */
+enum class Alignment { AUTO, LEFT, RIGHT }
 
 /**
  * How bytes on the wire encode the payload (for data) or the length
@@ -52,6 +76,16 @@ data class BitSpec(
     val maxLength: Int,
     val dataEncoding: Encoding,
     val lengthEncoding: Encoding = Encoding.BCD,
+    /** Display name for the field (e.g. "Pan", "ProcCode"). UI / logs only; ignored by the wire codec. */
+    val name: String = "",
+    /** Alignment mode; currently metadata only — see [Alignment] for semantics. */
+    val alignment: Alignment = Alignment.AUTO,
+    /**
+     * Padding character(s), stored as a short ASCII/hex string. Mirrors
+     * `t_iso8583.padding` (TEXT, max ~2 chars). Metadata only for now;
+     * Phase 4c+ interprets it when `alignment != AUTO`.
+     */
+    val padding: String = "",
 ) {
     init {
         require(maxLength > 0) { "maxLength must be positive, got $maxLength" }

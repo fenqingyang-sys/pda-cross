@@ -172,6 +172,30 @@ class BitSpecTest : StringSpec({
         }
     }
 
+    "rejects BINARY lengthEncoding on LLLLVAR" {
+        shouldThrow<IllegalArgumentException> {
+            BitSpec(
+                dataType = DataType.ANS,
+                lengthType = LengthType.LLLLVAR,
+                maxLength = 9999,
+                dataEncoding = Encoding.ASCII,
+                lengthEncoding = Encoding.BINARY,
+            )
+        }
+    }
+
+    "rejects BINARY lengthEncoding on LLLLLVAR" {
+        shouldThrow<IllegalArgumentException> {
+            BitSpec(
+                dataType = DataType.B,
+                lengthType = LengthType.LLLLLVAR,
+                maxLength = 99999,
+                dataEncoding = Encoding.BINARY,
+                lengthEncoding = Encoding.BINARY,
+            )
+        }
+    }
+
     "ignores lengthEncoding=BINARY nonsense check when the field is FIXED" {
         // FIXED fields have no length prefix on the wire, so lengthEncoding is
         // effectively unused. The spec says this check is only enforced for
@@ -185,5 +209,52 @@ class BitSpecTest : StringSpec({
             lengthEncoding = Encoding.BINARY,
         )
         spec.lengthEncoding shouldBe Encoding.BINARY
+    }
+
+    // ---- Metadata additions (phase 4c) --------------------------------------
+
+    "defaults name='', alignment=AUTO, padding=''" {
+        val spec = BitSpec(
+            dataType = DataType.N,
+            lengthType = LengthType.FIXED,
+            maxLength = 6,
+            dataEncoding = Encoding.BCD,
+        )
+        spec.name shouldBe ""
+        spec.alignment shouldBe Alignment.AUTO
+        spec.padding shouldBe ""
+    }
+
+    "accepts explicit name / alignment / padding" {
+        val spec = BitSpec(
+            dataType = DataType.N,
+            lengthType = LengthType.FIXED,
+            maxLength = 12,
+            dataEncoding = Encoding.BCD,
+            name = "Amount",
+            alignment = Alignment.RIGHT,
+            padding = "0",
+        )
+        spec.name shouldBe "Amount"
+        spec.alignment shouldBe Alignment.RIGHT
+        spec.padding shouldBe "0"
+    }
+
+    "data-class equality reflects name / alignment / padding" {
+        val base = BitSpec(
+            dataType = DataType.N,
+            lengthType = LengthType.FIXED,
+            maxLength = 12,
+            dataEncoding = Encoding.BCD,
+            name = "Amount",
+            alignment = Alignment.RIGHT,
+            padding = "0",
+        )
+        // Structural equality: a copy with the same metadata equals base.
+        (base == base.copy()) shouldBe true
+        // And distinguishes on each new field.
+        (base == base.copy(name = "TxnAmount")) shouldBe false
+        (base == base.copy(alignment = Alignment.LEFT)) shouldBe false
+        (base == base.copy(padding = " ")) shouldBe false
     }
 })

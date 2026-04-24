@@ -20,6 +20,8 @@ object Iso8583Packer {
 
     private const val LLVAR_MAX_LENGTH: Int = 99
     private const val LLLVAR_MAX_LENGTH: Int = 999
+    private const val LLLLVAR_MAX_LENGTH: Int = 9_999
+    private const val LLLLLVAR_MAX_LENGTH: Int = 99_999
 
     fun pack(
         message: Iso8583Message,
@@ -87,6 +89,8 @@ object Iso8583Packer {
             LengthType.FIXED -> Unit
             LengthType.LLVAR -> out.write(encodeLengthPrefix(actualLen, width = 2, spec.lengthEncoding))
             LengthType.LLLVAR -> out.write(encodeLengthPrefix(actualLen, width = 3, spec.lengthEncoding))
+            LengthType.LLLLVAR -> out.write(encodeLengthPrefix(actualLen, width = 4, spec.lengthEncoding))
+            LengthType.LLLLLVAR -> out.write(encodeLengthPrefix(actualLen, width = 5, spec.lengthEncoding))
         }
 
         // Payload.
@@ -109,6 +113,22 @@ object Iso8583Packer {
             LengthType.LLLVAR -> {
                 require(actualLen in 0..LLLVAR_MAX_LENGTH) {
                     "bit $bit: LLLVAR length $actualLen out of range 0..$LLLVAR_MAX_LENGTH"
+                }
+                require(actualLen <= spec.maxLength) {
+                    "bit $bit: length $actualLen exceeds spec maxLength ${spec.maxLength}"
+                }
+            }
+            LengthType.LLLLVAR -> {
+                require(actualLen in 0..LLLLVAR_MAX_LENGTH) {
+                    "bit $bit: LLLLVAR length $actualLen out of range 0..$LLLLVAR_MAX_LENGTH"
+                }
+                require(actualLen <= spec.maxLength) {
+                    "bit $bit: length $actualLen exceeds spec maxLength ${spec.maxLength}"
+                }
+            }
+            LengthType.LLLLLVAR -> {
+                require(actualLen in 0..LLLLLVAR_MAX_LENGTH) {
+                    "bit $bit: LLLLLVAR length $actualLen out of range 0..$LLLLLVAR_MAX_LENGTH"
                 }
                 require(actualLen <= spec.maxLength) {
                     "bit $bit: length $actualLen exceeds spec maxLength ${spec.maxLength}"
