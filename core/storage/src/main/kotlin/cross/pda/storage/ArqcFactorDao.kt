@@ -1,0 +1,99 @@
+package cross.pda.storage
+
+/**
+ * CRUD wrapper around `t_arqc_factor`.
+ *
+ * Key is `(paramId, item)`. `item` matching is case-insensitive to mirror
+ * the EXE `UPPER(TRIM(item)) = UPPER(TRIM(?))` query pattern; `item` is trimmed on
+ * read per the `SELECT trim(item)` convention.
+ */
+class ArqcFactorDao(private val database: Database) {
+
+    fun listForParam(paramId: Int): List<ArqcFactor> = buildList {
+        database.connection
+            .prepareStatement(
+                "SELECT paramid, item, value, flag FROM t_arqc_factor " +
+                    "WHERE paramid = ? ORDER BY item ASC"
+            )
+            .use { ps ->
+                ps.setInt(1, paramId)
+                ps.executeQuery().use { rs ->
+                    while (rs.next()) add(rowOf(rs))
+                }
+            }
+    }
+
+    fun findByItem(paramId: Int, item: String): ArqcFactor? {
+        database.connection
+            .prepareStatement(
+                "SELECT paramid, item, value, flag FROM t_arqc_factor " +
+                    "WHERE paramid = ? AND UPPER(TRIM(item)) = UPPER(TRIM(?))"
+            )
+            .use { ps ->
+                ps.setInt(1, paramId)
+                ps.setString(2, item)
+                ps.executeQuery().use { rs ->
+                    if (rs.next()) return rowOf(rs)
+                }
+            }
+        return null
+    }
+
+    fun upsert(factor: ArqcFactor) {
+        val existing = findByItem(factor.paramId, factor.item)
+        if (existing == null) {
+            database.connection
+                .prepareStatement(
+                    "INSERT INTO t_arqc_factor (paramid, item, value, flag) VALUES (?, ?, ?, ?)"
+                )
+                .use { ps ->
+                    ps.setInt(1, factor.paramId)
+                    ps.setString(2, factor.item)
+                    ps.setString(3, factor.value)
+                    ps.setInt(4, factor.flag)
+                    ps.executeUpdate()
+                }
+        } else {
+            database.connection
+                .prepareStatement(
+                    "UPDATE t_arqc_factor SET value = ?, flag = ? " +
+                        "WHERE paramid = ? AND UPPER(TRIM(item)) = UPPER(TRIM(?))"
+                )
+                .use { ps ->
+                    ps.setString(1, factor.value)
+                    ps.setInt(2, factor.flag)
+                    ps.setInt(3, factor.paramId)
+                    ps.setString(4, factor.item)
+                    ps.executeUpdate()
+                }
+        }
+    }
+
+    fun delete(paramId: Int, item: String): Boolean {
+        database.connection
+            .prepareStatement(
+                "DELETE FROM t_arqc_factor WHERE paramid = ? AND UPPER(TRIM(item)) = UPPER(TRIM(?))"
+            )
+            .use { ps ->
+                ps.setInt(1, paramId)
+                ps.setString(2, item)
+                return ps.executeUpdate() > 0
+            }
+    }
+
+    fun deleteAllForParam(paramId: Int): Int {
+        database.connection
+            .prepareStatement("DELETE FROM t_arqc_factor WHERE paramid = ?")
+            .use { ps ->
+                ps.setInt(1, paramId)
+                return ps.executeUpdate()
+            }
+    }
+
+    private fun rowOf(rs: java.sql.ResultSet): ArqcFactor = ArqcFactor(
+        paramId = rs.getInt(1),
+        item = (rs.getString(2) ?: "").trim(),
+        value = rs.getString(3) ?: "",
+        flag = rs.getInt(4),
+    )
+}
