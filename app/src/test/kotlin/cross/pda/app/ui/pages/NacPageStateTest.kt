@@ -1,0 +1,279 @@
+package cross.pda.app.ui.pages
+
+import cross.pda.codec.Hex
+import cross.pda.iso8583.BitSpec
+import cross.pda.iso8583.DataType
+import cross.pda.iso8583.Encoding
+import cross.pda.iso8583.LengthType
+import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.should
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.contain
+
+/**
+ * Pure-logic tests for the Nac tab state object.
+ *
+ * The "screenshot" specs + wire mirror the Iso8583Roundtrip pinned
+ * vector (MTI 0810 + bits 3/12/13/24/41 from reports/03_ui_inventory.md
+ * Dialog 134). Per-case specs cover B/ANS/LLVAR/secondary-bitmap paths.
+ */
+class NacPageStateTest : StringSpec({
+
+    val screenshotSpecs: Map<Int, BitSpec> = mapOf(
+        3 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.BCD),
+        12 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.BCD),
+        13 to BitSpec(DataType.N, LengthType.FIXED, 4, Encoding.BCD),
+        24 to BitSpec(DataType.N, LengthType.FIXED, 3, Encoding.BCD),
+        41 to BitSpec(DataType.AN, LengthType.FIXED, 8, Encoding.ASCII),
+    )
+
+    val screenshotHex =
+        "0810" +
+            "2018010000800000" +
+            "010000" +
+            "075903" +
+            "0424" +
+            "111F" +
+            "3730303134303930"
+
+    val screenshotStructured = listOf(
+        "Message = 0810",
+        "Bitmap = 20 18 01 00 00 80 00 00",
+        "Bit 3 = 010000",
+        "Bit 12 = 075903",
+        "Bit 13 = 0424",
+        "Bit 24 = 111",
+        "Bit 41 = 70014090",
+    ).joinToString("\n")
+
+    // ---------------------------------------------------------------
+    // parseRecv — happy path
+    // ---------------------------------------------------------------
+
+    "parseRecv on the screenshot wire emits the expected structured text" {
+        NacPageState.parseRecv(screenshotHex, screenshotSpecs)
+            .getOrThrow() shouldBe screenshotStructured
+    }
+
+    "parseRecv renders bits in ascending order regardless of spec-map order" {
+        val shuffled = screenshotSpecs.entries
+            .reversed()
+            .associate { it.key to it.value }
+        val out = NacPageState.parseRecv(screenshotHex, shuffled).getOrThrow()
+        val bitLines = out.lines().filter { it.startsWith("Bit ") }
+        val nums = bitLines.map { Regex("""Bit (\d+)""").find(it)!!.groupValues[1].toInt() }
+        nums shouldBe listOf(3, 12, 13, 24, 41)
+    }
+
+    "parseRecv renders the bitmap as space-separated uppercase hex bytes" {
+        val out = NacPageState.parseRecv(screenshotHex, screenshotSpecs).getOrThrow()
+        out should contain("Bitmap = 20 18 01 00 00 80 00 00")
+    }
+
+    "parseRecv renders binary (B) fields as uppercase hex" {
+        // Bit 55, LLLVAR BCD length 8 payload 9F26088D0E5A3F9C
+        val specs = mapOf(
+            55 to BitSpec(DataType.B, LengthType.LLLVAR, 999, Encoding.BINARY, Encoding.BCD),
+        )
+        val wire =
+            "0200" + // MTI BCD
+                "0000000000000200" + // primary bitmap, bit 55
+                "0008" + // LLLVAR BCD prefix (4 nibbles -> 2 bytes) for 8
+                "9F26088D0E5A3F9C" // 8-byte payload
+        val out = NacPageState.parseRecv(wire, specs).getOrThrow()
+        out should contain("Bit 55 = 9F26088D0E5A3F9C")
+    }
+
+    "parseRecv renders a 16-byte secondary bitmap when bits 65..128 are present" {
+        val specs = mapOf(
+            2 to BitSpec(DataType.N, LengthType.LLVAR, 19, Encoding.BCD, Encoding.BCD),
+            102 to BitSpec(DataType.ANS, LengthType.LLVAR, 28, Encoding.ASCII, Encoding.ASCII),
+        )
+        // bit 2   -> primary byte 0 mask 0x40 (combined with bit-1 secondary flag 0x80 -> 0xC0)
+        // bit 102 -> secondary byte 4 mask 0x04 (full-byte index 12 = secondary[4])
+        // bit 2 payload: "123" BCD pad-right -> 0x12 0x3F, prefix BCD "03"
+        // bit 102 payload: ASCII "ABCDEF", prefix ASCII "06" = 0x30 0x36
+        val wire =
+            "0200" +
+                "C000000000000000" + // primary
+                "0000000004000000" + // secondary (bit 102)
+                "03" + // LLVAR BCD prefix for 3 digits
+                "123F" + // 3 BCD digits "123" padded with F
+                "3036" + // LLVAR ASCII prefix "06" as two ASCII bytes
+                "414243444546" // "ABCDEF"
+        val out = NacPageState.parseRecv(wire, specs).getOrThrow()
+        out should contain("Bitmap = C0 00 00 00 00 00 00 00 00 00 00 00 04 00 00 00")
+        out should contain("Bit 2 = 123")
+        out should contain("Bit 102 = ABCDEF")
+    }
+
+    // ---------------------------------------------------------------
+    // parseRecv — failures
+    // ---------------------------------------------------------------
+
+    "parseRecv with odd-length hex returns Failure whose message names 'hex'" {
+        val result = NacPageState.parseRecv("ABC", screenshotSpecs)
+        result.isFailure shouldBe true
+        result.exceptionOrNull()!!.message!!.lowercase() should contain("hex")
+    }
+
+    "parseRecv with a bit present in the bitmap but missing a spec returns Failure naming that bit" {
+        val incomplete = screenshotSpecs - 41
+        val result = NacPageState.parseRecv(screenshotHex, incomplete)
+        result.isFailure shouldBe true
+        result.exceptionOrNull()!!.message!! should contain("41")
+    }
+
+    "parseRecv with truncated input returns Failure" {
+        val truncated = screenshotHex.dropLast(4)
+        val result = NacPageState.parseRecv(truncated, screenshotSpecs)
+        result.isFailure shouldBe true
+    }
+
+    // ---------------------------------------------------------------
+    // packSend — happy path
+    // ---------------------------------------------------------------
+
+    "packSend on the screenshot structured text produces the screenshot wire hex" {
+        NacPageState.packSend(screenshotStructured, screenshotSpecs)
+            .getOrThrow() shouldBe screenshotHex.uppercase()
+    }
+
+    "packSend tolerates a missing Bitmap line (bitmap derives from fields)" {
+        val withoutBitmap = screenshotStructured.lines()
+            .filterNot { it.trim().startsWith("Bitmap") }
+            .joinToString("\n")
+        NacPageState.packSend(withoutBitmap, screenshotSpecs)
+            .getOrThrow() shouldBe screenshotHex.uppercase()
+    }
+
+    "packSend tolerates CRLF line endings and blank lines" {
+        val messy = screenshotStructured.replace("\n", "\r\n\r\n")
+        NacPageState.packSend(messy, screenshotSpecs)
+            .getOrThrow() shouldBe screenshotHex.uppercase()
+    }
+
+    "packSend returns uppercase hex with no separators" {
+        val out = NacPageState.packSend(screenshotStructured, screenshotSpecs).getOrThrow()
+        out shouldBe out.uppercase()
+        out.all { it in '0'..'9' || it in 'A'..'F' } shouldBe true
+    }
+
+    // ---------------------------------------------------------------
+    // packSend — failures
+    // ---------------------------------------------------------------
+
+    "packSend without a Message line returns Failure mentioning message/MTI" {
+        val noMti = "Bit 3 = 010000"
+        val result = NacPageState.packSend(noMti, screenshotSpecs)
+        result.isFailure shouldBe true
+        val msg = result.exceptionOrNull()!!.message!!.lowercase()
+        (msg.contains("message") || msg.contains("mti")) shouldBe true
+    }
+
+    "packSend with a bit missing from specs returns Failure naming that bit" {
+        val structured = "Message = 0200\nBit 99 = 12345"
+        val result = NacPageState.packSend(structured, screenshotSpecs)
+        result.isFailure shouldBe true
+        result.exceptionOrNull()!!.message!! should contain("99")
+    }
+
+    "packSend with a non-digit N-field value returns Failure naming that bit" {
+        val structured = "Message = 0810\nBit 3 = abcdef"
+        val result = NacPageState.packSend(structured, screenshotSpecs)
+        result.isFailure shouldBe true
+        result.exceptionOrNull()!!.message!! should contain("3")
+    }
+
+    "packSend with an MTI that is not 4 decimal digits returns Failure naming the offending MTI" {
+        val structured = "Message = 08A0\nBit 3 = 010000"
+        val result = NacPageState.packSend(structured, screenshotSpecs)
+        result.isFailure shouldBe true
+        // Iso8583Message.init catches this first; its message names MTI + the value.
+        val msg = result.exceptionOrNull()!!.message!!
+        msg should contain("MTI")
+        msg should contain("08A0")
+    }
+
+    "packSend with a 1-character MTI fails with a clear error (regression guard)" {
+        // Guards against a future regression where the Message regex might
+        // accept very short tokens. Iso8583Message.init rejects anything
+        // that is not exactly 4 digits; we only care that the error message
+        // is clear about it.
+        val result = NacPageState.packSend("Message = X\nBit 3 = 010000", screenshotSpecs)
+        result.isFailure shouldBe true
+        result.exceptionOrNull()!!.message!! should contain("MTI")
+    }
+
+    "packSend with a duplicate bit returns Failure naming that bit" {
+        val structured = listOf(
+            "Message = 0810",
+            "Bit 3 = 010000",
+            "Bit 3 = 020000",
+        ).joinToString("\n")
+        val result = NacPageState.packSend(structured, screenshotSpecs)
+        result.isFailure shouldBe true
+        result.exceptionOrNull()!!.message!! should contain("3")
+    }
+
+    "packSend with a FIXED-field value longer than maxLength returns Failure naming the bit" {
+        // bit 3 spec is FIXED 6 digits, value "1234567" is 7 digits
+        val structured = "Message = 0810\nBit 3 = 1234567"
+        val result = NacPageState.packSend(structured, screenshotSpecs)
+        result.isFailure shouldBe true
+        result.exceptionOrNull()!!.message!! should contain("3")
+    }
+
+    "packSend with a blank input returns Failure" {
+        val result = NacPageState.packSend("   \n\n", screenshotSpecs)
+        result.isFailure shouldBe true
+    }
+
+    // ---------------------------------------------------------------
+    // Roundtrips
+    // ---------------------------------------------------------------
+
+    "roundtrip hex -> structured -> hex matches the screenshot wire" {
+        val structured = NacPageState.parseRecv(screenshotHex, screenshotSpecs).getOrThrow()
+        val repacked = NacPageState.packSend(structured, screenshotSpecs).getOrThrow()
+        repacked shouldBe screenshotHex.uppercase()
+    }
+
+    "roundtrip structured -> hex -> structured matches the screenshot structured text" {
+        val hex = NacPageState.packSend(screenshotStructured, screenshotSpecs).getOrThrow()
+        val reparsed = NacPageState.parseRecv(hex, screenshotSpecs).getOrThrow()
+        reparsed shouldBe screenshotStructured
+    }
+
+    // ---------------------------------------------------------------
+    // MTI encoding variants
+    // ---------------------------------------------------------------
+
+    "parseRecv with MTI ASCII encoding renders Message = 0810" {
+        val wire =
+            "30383130" + // ASCII "0810"
+                "2018010000800000" +
+                "010000" +
+                "075903" +
+                "0424" +
+                "111F" +
+                "3730303134303930"
+        val out = NacPageState.parseRecv(wire, screenshotSpecs, mtiEncoding = Encoding.ASCII)
+            .getOrThrow()
+        out should contain("Message = 0810")
+        // First four hex chars map to ASCII "0810"
+        val structured = out
+        val hex = NacPageState.packSend(structured, screenshotSpecs, mtiEncoding = Encoding.ASCII)
+            .getOrThrow()
+        hex.substring(0, 8) shouldBe "30383130"
+    }
+
+    // ---------------------------------------------------------------
+    // Sanity check — default wireHex is valid hex
+    // ---------------------------------------------------------------
+
+    "test fixture: screenshotHex is a valid even-length hex string" {
+        // Catches copy-paste errors in the fixture itself.
+        Hex.decode(screenshotHex).size shouldBe 28
+    }
+})

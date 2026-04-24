@@ -24,6 +24,7 @@ fun TabContent(tab: Tab, onLog: (LogLevel, String) -> Unit) {
     when (tab) {
         Tab.Des -> DesPage(onLog)
         Tab.Mac -> MacPage(onLog)
+        Tab.Nac -> NacPage(onLog)
         else -> Placeholder(tab)
     }
 }

@@ -11,6 +11,7 @@ kotlin {
 dependencies {
     implementation(project(":core:codec"))
     implementation(project(":core:crypto"))
+    implementation(project(":core:iso8583"))
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
