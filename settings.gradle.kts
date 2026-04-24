@@ -26,6 +26,7 @@ include(
     ":core:emv",
     ":core:transport",
     ":core:icc",
+    ":core:nac",
     ":core:sermon",
     ":core:storage",
 )
