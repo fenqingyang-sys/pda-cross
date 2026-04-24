@@ -7,6 +7,9 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":core:iso8583"))
+    implementation(libs.sqlite.jdbc)
+
     testImplementation(libs.kotest.runner.junit5)
     testImplementation(libs.kotest.assertions.core)
     testImplementation(libs.kotest.property)
