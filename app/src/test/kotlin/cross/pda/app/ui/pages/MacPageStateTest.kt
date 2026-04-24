@@ -1,7 +1,10 @@
 package cross.pda.app.ui.pages
 
+import cross.pda.codec.Hex
+import cross.pda.crypto.CupMac
 import cross.pda.crypto.MacCipher
 import cross.pda.crypto.MacPadding
+import cross.pda.crypto.XorMac
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.should
 import io.kotest.matchers.shouldBe
@@ -10,7 +13,8 @@ import io.kotest.matchers.types.beInstanceOf
 
 /**
  * Pure-logic tests for the Mac tab's state object. Each MAC mode is
- * pinned to a Phase 3b vector to prove the dispatch is correct.
+ * pinned either to a NIST KAT (Phase 3b) or to a chain-of-trust call
+ * through the `:core:crypto` primitives.
  */
 class MacPageStateTest : StringSpec({
 
@@ -80,11 +84,11 @@ class MacPageStateTest : StringSpec({
         (blankIvResult == nonZeroIvResult) shouldBe false
     }
 
-    // ---- XOR-MAC ------------------------------------------------------------
+    // ---- Fast MAC -----------------------------------------------------------
 
-    "XOR-MAC with AES matches the Phase 3b single-block AES KAT" {
+    "Fast MAC with AES matches the Phase 3b single-block AES KAT" {
         val result = MacPageState.compute(
-            macMode = MacPageState.Mode.XOR,
+            macMode = MacPageState.Mode.FAST,
             cipher = MacCipher.AES,
             keyHex = "2b7e151628aed2a6abf7158809cf4f3c",
             ivHex = "",
@@ -94,11 +98,11 @@ class MacPageStateTest : StringSpec({
         result.getOrThrow() shouldBe "3AD77BB40D7A3660A89ECAF32466EF97"
     }
 
-    "XOR-MAC ignores the IV field" {
-        // IV is meaningless for XOR-MAC and must be silently dropped even if
+    "Fast MAC ignores the IV field" {
+        // IV is meaningless for Fast MAC and must be silently dropped even if
         // the user leaves a stale value in the IV input.
         val result = MacPageState.compute(
-            macMode = MacPageState.Mode.XOR,
+            macMode = MacPageState.Mode.FAST,
             cipher = MacCipher.AES,
             keyHex = "2b7e151628aed2a6abf7158809cf4f3c",
             ivHex = "deadbeefdeadbeefdeadbeefdeadbeef",
@@ -106,6 +110,156 @@ class MacPageStateTest : StringSpec({
             padding = MacPadding.NONE,
         )
         result.getOrThrow() shouldBe "3AD77BB40D7A3660A89ECAF32466EF97"
+    }
+
+    // ---- Pure XOR MAC -------------------------------------------------------
+
+    "XOR mode matches the direct XorMac primitive for a single block" {
+        val dataHex = "0102030405060708"
+        val expected = Hex.encode(
+            XorMac.compute(
+                data = Hex.decode(dataHex),
+                blockSize = MacCipher.DES.blockSize,
+                padding = MacPadding.NONE,
+                iv = null,
+            ),
+            uppercase = true,
+        )
+        val result = MacPageState.compute(
+            macMode = MacPageState.Mode.XOR,
+            cipher = MacCipher.DES,
+            keyHex = "deadbeefdeadbeef", // garbage that must be ignored
+            ivHex = "",
+            dataHex = dataHex,
+            padding = MacPadding.NONE,
+        )
+        result.getOrThrow() shouldBe expected
+    }
+
+    "XOR mode with an empty key hex succeeds (key field is never parsed)" {
+        val result = MacPageState.compute(
+            macMode = MacPageState.Mode.XOR,
+            cipher = MacCipher.DES,
+            keyHex = "",
+            ivHex = "",
+            dataHex = "0102030405060708",
+            padding = MacPadding.NONE,
+        )
+        result.isSuccess shouldBe true
+        result.getOrThrow() shouldBe "0102030405060708"
+    }
+
+    "XOR mode with garbage key hex also succeeds (non-hex chars in key are ignored)" {
+        // Stronger than the empty-hex case — proves we don't call parseHex
+        // on the key field at all for XOR mode.
+        val result = MacPageState.compute(
+            macMode = MacPageState.Mode.XOR,
+            cipher = MacCipher.DES,
+            keyHex = "zzzz-not-hex-at-all",
+            ivHex = "",
+            dataHex = "0102030405060708",
+            padding = MacPadding.NONE,
+        )
+        result.isSuccess shouldBe true
+    }
+
+    "XOR mode with a non-zero IV differs from the zero-IV case" {
+        val zeroIvResult = MacPageState.compute(
+            macMode = MacPageState.Mode.XOR,
+            cipher = MacCipher.DES,
+            keyHex = "",
+            ivHex = "",
+            dataHex = "0102030405060708",
+            padding = MacPadding.NONE,
+        ).getOrThrow()
+        val ivResult = MacPageState.compute(
+            macMode = MacPageState.Mode.XOR,
+            cipher = MacCipher.DES,
+            keyHex = "",
+            ivHex = "ff00ff00ff00ff00",
+            dataHex = "0102030405060708",
+            padding = MacPadding.NONE,
+        ).getOrThrow()
+        (zeroIvResult == ivResult) shouldBe false
+    }
+
+    // ---- CUP MAC ------------------------------------------------------------
+
+    "CUP mode single-block matches the direct CupMac primitive" {
+        val keyHex = "0123456789abcdef"
+        val dataHex = "4e6f772069732074"
+        val expected = Hex.encode(
+            CupMac.compute(
+                cipher = MacCipher.DES,
+                key = Hex.decode(keyHex),
+                data = Hex.decode(dataHex),
+                padding = MacPadding.NONE,
+                iv = null,
+                bcd2Asc = false,
+            ),
+            uppercase = true,
+        )
+        val result = MacPageState.compute(
+            macMode = MacPageState.Mode.CUP,
+            cipher = MacCipher.DES,
+            keyHex = keyHex,
+            ivHex = "",
+            dataHex = dataHex,
+            padding = MacPadding.NONE,
+        )
+        result.getOrThrow() shouldBe expected
+    }
+
+    "CUP mode with bcd2Asc returns ASCII hex of the first half of the raw MAC" {
+        val keyHex = "0123456789abcdef"
+        val dataHex = "4e6f772069732074"
+        val block = MacCipher.DES.blockSize
+        val rawHex = MacPageState.compute(
+            macMode = MacPageState.Mode.CUP,
+            cipher = MacCipher.DES,
+            keyHex = keyHex,
+            ivHex = "",
+            dataHex = dataHex,
+            padding = MacPadding.NONE,
+            bcd2Asc = false,
+        ).getOrThrow()
+        val bcdHex = MacPageState.compute(
+            macMode = MacPageState.Mode.CUP,
+            cipher = MacCipher.DES,
+            keyHex = keyHex,
+            ivHex = "",
+            dataHex = dataHex,
+            padding = MacPadding.NONE,
+            bcd2Asc = true,
+        ).getOrThrow()
+
+        // bcd2Asc output is `block` bytes of ASCII → `block * 2` hex chars.
+        bcdHex.length shouldBe block * 2
+
+        // Expected: ASCII-uppercase-hex of the first block/2 bytes of the
+        // raw MAC, then re-encoded as hex of those ASCII bytes.
+        val raw = Hex.decode(rawHex)
+        val asciiHalf = Hex.encode(raw.copyOfRange(0, block / 2), uppercase = true)
+            .toByteArray(Charsets.US_ASCII)
+        bcdHex shouldBe Hex.encode(asciiHalf, uppercase = true)
+    }
+
+    "CUP mode with bcd2Asc under SM4 returns 16 ASCII bytes" {
+        // Sanity check that the bcd2Asc output-length rule scales with the
+        // cipher block size: SM4 has block=16, so the output is 16 ASCII
+        // bytes → 32 hex chars.
+        val keyHex = "0123456789abcdef" + "fedcba9876543210"
+        val dataHex = "00112233445566778899aabbccddeeff"
+        val result = MacPageState.compute(
+            macMode = MacPageState.Mode.CUP,
+            cipher = MacCipher.SM4,
+            keyHex = keyHex,
+            ivHex = "",
+            dataHex = dataHex,
+            padding = MacPadding.NONE,
+            bcd2Asc = true,
+        )
+        result.getOrThrow().length shouldBe MacCipher.SM4.blockSize * 2
     }
 
     // ---- X9.19 Retail MAC ---------------------------------------------------
@@ -123,17 +277,46 @@ class MacPageStateTest : StringSpec({
         result.getOrThrow().length shouldBe 16
     }
 
-    "X9.19 Retail MAC rejects a key whose length is not 16 bytes" {
+    "X9.19 Retail MAC rejects a key whose length is not 8 or 16 or 24 bytes" {
         val result = MacPageState.compute(
             macMode = MacPageState.Mode.X9_19_RETAIL,
             cipher = MacCipher.DES,
-            keyHex = "0123456789abcdef", // 8 bytes
+            keyHex = "00112233445566", // 7 bytes
             ivHex = "",
             dataHex = "4e6f772069732074",
             padding = MacPadding.NONE,
         )
         result.isFailure shouldBe true
-        result.exceptionOrNull()!!.message!! should contain("16 bytes")
+        // RetailMac error message mentions the accepted sizes.
+        result.exceptionOrNull()!!.message!! should contain("8")
+    }
+
+    "X9.19 with iccMacPadding=true equals feeding data||0x80 with NONE padding when aligned" {
+        // 7-byte input → data||0x80 is exactly one 8-byte DES block, so
+        // MacPadding.NONE is valid for the "manual" form.
+        val keyHex = "0123456789abcdef" + "fedcba9876543210"
+        val dataHex = "00112233445566" // 7 bytes
+        val extendedDataHex = dataHex + "80" // 8 bytes
+
+        val viaIccFlag = MacPageState.compute(
+            macMode = MacPageState.Mode.X9_19_RETAIL,
+            cipher = MacCipher.DES,
+            keyHex = keyHex,
+            ivHex = "",
+            dataHex = dataHex,
+            padding = MacPadding.NONE,
+            iccMacPadding = true,
+        ).getOrThrow()
+        val viaManualExtend = MacPageState.compute(
+            macMode = MacPageState.Mode.X9_19_RETAIL,
+            cipher = MacCipher.DES,
+            keyHex = keyHex,
+            ivHex = "",
+            dataHex = extendedDataHex,
+            padding = MacPadding.NONE,
+            iccMacPadding = false,
+        ).getOrThrow()
+        viaIccFlag shouldBe viaManualExtend
     }
 
     // ---- Error surfaces -----------------------------------------------------
