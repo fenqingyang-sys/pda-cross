@@ -7,6 +7,8 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":core:iso8583"))
+    implementation(project(":core:storage"))
     testImplementation(libs.kotest.runner.junit5)
     testImplementation(libs.kotest.assertions.core)
 }
