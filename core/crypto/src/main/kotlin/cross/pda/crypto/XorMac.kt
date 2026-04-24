@@ -1,48 +1,40 @@
 package cross.pda.crypto
 
 /**
- * "Fast mode" XOR-MAC exposed by the original PDA: every block of the
- * (padded) message is XOR-folded into a single block, and that block is
- * encrypted under the selected cipher in ECB mode.
+ * Pure-XOR MAC exposed by the original PDA (Mac Calculator Dialog 137,
+ * mode = Xor). XOR-folds every block of the (padded) message into a
+ * single block of `blockSize` bytes and returns it verbatim — no final
+ * encryption, no key.
  *
- * This construction is weaker than CBC-MAC and trivially forgeable by
- * permuting blocks, but the original tool supports it for legacy
- * interoperability with terminal test scripts, so we retain it.
+ * This is not a real MAC (any caller who knows the algorithm can forge
+ * collisions by permuting or reordering blocks) but the original tool
+ * uses it for checksumming and basic interop, so we retain it. Do not
+ * rely on it for message authentication.
  */
 object XorMac {
 
     fun compute(
-        cipher: MacCipher,
-        key: ByteArray,
         data: ByteArray,
+        blockSize: Int,
         padding: MacPadding,
+        iv: ByteArray? = null,
     ): ByteArray {
-        val padded = MacPaddings.apply(data, cipher.blockSize, padding)
-        val folded = xorFold(padded, cipher.blockSize)
-        return encryptBlock(cipher, key, folded)
-    }
-
-    private fun xorFold(data: ByteArray, blockSize: Int): ByteArray {
-        val out = ByteArray(blockSize)
+        require(blockSize > 0) { "blockSize must be positive, got $blockSize" }
+        val state = (iv ?: ByteArray(blockSize)).copyOf()
+        require(state.size == blockSize) {
+            "IV must be $blockSize bytes, got ${state.size}"
+        }
+        val padded = MacPaddings.apply(data, blockSize, padding)
         var offset = 0
-        while (offset < data.size) {
+        while (offset < padded.size) {
             for (i in 0 until blockSize) {
-                out[i] = (out[i].toInt() xor data[offset + i].toInt()).toByte()
+                state[i] = (state[i].toInt() xor padded[offset + i].toInt()).toByte()
             }
             offset += blockSize
         }
-        return out
-    }
-
-    @Suppress("DEPRECATION")
-    private fun encryptBlock(
-        cipher: MacCipher,
-        key: ByteArray,
-        block: ByteArray,
-    ): ByteArray = when (cipher) {
-        MacCipher.DES -> Des.encrypt(key, block, CipherMode.ECB, Padding.NO_PADDING)
-        MacCipher.TDES -> Tdes.encrypt(key, block, CipherMode.ECB, Padding.NO_PADDING)
-        MacCipher.AES -> Aes.encrypt(key, block, CipherMode.ECB, Padding.NO_PADDING)
-        MacCipher.SM4 -> Sm4.encrypt(key, block, CipherMode.ECB, Padding.NO_PADDING)
+        // Defensive copy: `state` is the working buffer; returning it raw would
+        // hand the caller a reference they could mutate into our internals
+        // between calls in surprising ways.
+        return state.copyOf()
     }
 }

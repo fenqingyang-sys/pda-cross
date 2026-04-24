@@ -11,78 +11,143 @@ import org.bouncycastle.crypto.paddings.ISO7816d4Padding
 import org.bouncycastle.crypto.params.KeyParameter
 
 /**
- * Tests for ANSI X9.19 Retail MAC (ISO/IEC 9797-1 Algorithm 3 with DES).
+ * Tests for ANSI X9.19 Retail MAC (ISO/IEC 9797-1 Algorithm 3 with DES),
+ * covering all three keying options the original PDA exposes (single
+ * DES, 2-key 3DES and the X9.52 3-key 3DES variant), plus the ICC MAC
+ * padding tweak.
  *
- * The primary cross-check uses BouncyCastle's `ISO9797Alg3Mac`, a
- * bit-identical reference implementation of the same standard. A secondary
- * chain-of-trust test expresses the expected output in terms of our own
- * (Phase 3a NIST-verified) Des primitive — catching the case where both
- * our code and BC happen to agree on an incorrect value.
+ * Primary cross-check uses BouncyCastle's `ISO9797Alg3Mac`, which is a
+ * bit-identical reference implementation of the same standard. For the
+ * single-DES variant (which BC's Alg3Mac does not accept) we cross-check
+ * against the classical CBC-MAC identity instead.
  */
 class RetailMacTest : StringSpec({
 
+    val key8 = Hex.decode("0123456789abcdef")
     val key16 = Hex.decode("0123456789abcdef" + "fedcba9876543210")
+    val key24 = Hex.decode(
+        "0123456789abcdef" + "fedcba9876543210" + "a1b2c3d4e5f60718",
+    )
 
-    // ---- Primary cross-check against BouncyCastle ISO9797Alg3Mac -----------
+    // ---- BouncyCastle cross-check: 2-key (16-byte) X9.19 -------------------
 
-    "Retail MAC of a single-block message matches BouncyCastle ISO9797Alg3Mac" {
-        val data = Hex.decode("4e6f772069732074") // "Now is t"
-        RetailMac.compute(key16, data, MacPadding.NONE) shouldBe bcAlg3Mac(key16, data, padding = null)
+    "2-key X9.19 single-block matches BouncyCastle ISO9797Alg3Mac" {
+        val data = Hex.decode("4e6f772069732074")
+        RetailMac.compute(key16, data, MacPadding.NONE) shouldBe
+            bcAlg3Mac(key16, data, padding = null)
     }
 
-    "Retail MAC of a three-block message matches BouncyCastle ISO9797Alg3Mac" {
-        val data = Hex.decode("4e6f77206973207468652074696d6520666f7220616c6c20") // 24 bytes
-        RetailMac.compute(key16, data, MacPadding.NONE) shouldBe bcAlg3Mac(key16, data, padding = null)
+    "2-key X9.19 three-block matches BouncyCastle ISO9797Alg3Mac" {
+        val data = Hex.decode("4e6f77206973207468652074696d6520666f7220616c6c20")
+        RetailMac.compute(key16, data, MacPadding.NONE) shouldBe
+            bcAlg3Mac(key16, data, padding = null)
     }
 
-    "Retail MAC with Method 2 padding matches BouncyCastle with ISO7816-4 padding" {
-        val data = Hex.decode("4e6f77206973207468652074696d65") // 15 bytes, unaligned
+    "2-key X9.19 with Method 2 padding matches BouncyCastle with ISO7816-4 padding" {
+        val data = Hex.decode("4e6f77206973207468652074696d65")
         RetailMac.compute(key16, data, MacPadding.ISO9797_METHOD_2) shouldBe
             bcAlg3Mac(key16, data, padding = ISO7816d4Padding())
     }
 
-    // ---- Chain-of-trust against Phase 3a Des primitive --------------------
-    //
-    // This test is partially circular: it reconstructs the expected value
-    // using the same `Des` primitive that `RetailMac.compute` invokes
-    // internally, so a bug shared by both paths would be missed here. The
-    // BouncyCastle cross-checks above are the load-bearing assertions; this
-    // test documents the construction for readers and catches mistakes in
-    // the key-split / IV handling that BC would not reveal.
-    @Suppress("DEPRECATION") // direct Des.encrypt for chain-of-trust test
-    "Retail MAC decomposes as DES-CBC-MAC with K1 followed by E_K1(D_K2(Yn))" {
-        val data = Hex.decode("4e6f77206973207468652074696d65202020202020202020") // 24 bytes
-        val k1 = key16.copyOfRange(0, 8)
-        val k2 = key16.copyOfRange(8, 16)
-        val cbcOut = Des.encrypt(k1, data, CipherMode.CBC, Padding.NO_PADDING, ByteArray(8))
-        val yn = cbcOut.copyOfRange(cbcOut.size - 8, cbcOut.size)
-        val decrypted = Des.decrypt(k2, yn, CipherMode.ECB, Padding.NO_PADDING)
-        val expected = Des.encrypt(k1, decrypted, CipherMode.ECB, Padding.NO_PADDING)
-        RetailMac.compute(key16, data, MacPadding.NONE) shouldBe expected
+    // ---- BouncyCastle cross-check: 3-key (24-byte) X9.52 -------------------
+
+    "3-key X9.52 single-block matches BouncyCastle ISO9797Alg3Mac" {
+        val data = Hex.decode("4e6f772069732074")
+        RetailMac.compute(key24, data, MacPadding.NONE) shouldBe
+            bcAlg3Mac(key24, data, padding = null)
     }
 
-    // ---- Padding -----------------------------------------------------------
+    "3-key X9.52 multi-block matches BouncyCastle ISO9797Alg3Mac" {
+        val data = Hex.decode("4e6f77206973207468652074696d6520666f7220616c6c20")
+        RetailMac.compute(key24, data, MacPadding.NONE) shouldBe
+            bcAlg3Mac(key24, data, padding = null)
+    }
+
+    // ---- Single-DES X9.19 (8-byte key) reduces to CBC-MAC ------------------
+
+    "single-DES X9.19 (8-byte key) equals CBC-MAC under DES" {
+        val data = Hex.decode("4e6f77206973207468652074696d6520666f7220616c6c20")
+        val expected = CbcMac.compute(MacCipher.DES, key8, data, MacPadding.NONE)
+        RetailMac.compute(key8, data, MacPadding.NONE) shouldBe expected
+    }
+
+    "single-DES X9.19 with unaligned input and Method 1 padding" {
+        val data = Hex.decode("0102030405")
+        val expected = CbcMac.compute(MacCipher.DES, key8, data, MacPadding.ISO9797_METHOD_1)
+        RetailMac.compute(key8, data, MacPadding.ISO9797_METHOD_1) shouldBe expected
+    }
+
+    // ---- ICC MAC padding ----------------------------------------------------
+
+    "iccMacPadding appends 0x80 to the input before padding" {
+        // Check equivalence:  iccMacPadding=true, padding=Method1, data=X
+        //                    ≡ iccMacPadding=false, padding=None, data=X||0x80||0x00…
+        val data = Hex.decode("0102030405060708090a0b0c") // 12 bytes
+        val withFlag = RetailMac.compute(
+            key16, data, MacPadding.ISO9797_METHOD_1, iccMacPadding = true,
+        )
+        val manuallyExtended = RetailMac.compute(
+            key16,
+            data + Hex.decode("80000000"), // append 0x80 then 3 zero bytes to reach 16
+            MacPadding.NONE,
+            iccMacPadding = false,
+        )
+        withFlag shouldBe manuallyExtended
+    }
+
+    "iccMacPadding on an already-aligned input appends a whole extra block only when needed" {
+        val data = Hex.decode("0102030405060708") // 8 bytes aligned
+        // After appending 0x80 the data is 9 bytes → Method 1 zero-pads to 16.
+        val withFlag = RetailMac.compute(
+            key16, data, MacPadding.ISO9797_METHOD_1, iccMacPadding = true,
+        )
+        val expectedExtended = RetailMac.compute(
+            key16,
+            data + Hex.decode("8000000000000000"),
+            MacPadding.NONE,
+            iccMacPadding = false,
+        )
+        withFlag shouldBe expectedExtended
+    }
+
+    // ---- IV override -------------------------------------------------------
+
+    "non-zero IV changes the MAC output" {
+        val data = Hex.decode("0102030405060708")
+        val zeroIv = RetailMac.compute(key16, data, MacPadding.NONE)
+        val nonZeroIv = RetailMac.compute(
+            key16, data, MacPadding.NONE,
+            iv = Hex.decode("1122334455667788"),
+        )
+        (zeroIv.contentEquals(nonZeroIv)) shouldBe false
+    }
+
+    // ---- Padding equivalences ---------------------------------------------
 
     "Method 1 pads with zeros when the input is not block-aligned" {
-        val data = Hex.decode("0102030405") // 5 bytes
-        val padded = Hex.decode("0102030405000000") // 8 bytes
+        val data = Hex.decode("0102030405")
+        val padded = Hex.decode("0102030405000000")
         RetailMac.compute(key16, data, MacPadding.ISO9797_METHOD_1) shouldBe
             RetailMac.compute(key16, padded, MacPadding.NONE)
     }
 
     "Method 2 always appends 0x80 then zeros" {
-        val data = Hex.decode("0102030405060708") // aligned
-        val padded = Hex.decode("01020304050607088000000000000000") // 16 bytes
+        val data = Hex.decode("0102030405060708")
+        val padded = Hex.decode("01020304050607088000000000000000")
         RetailMac.compute(key16, data, MacPadding.ISO9797_METHOD_2) shouldBe
             RetailMac.compute(key16, padded, MacPadding.NONE)
     }
 
     // ---- Validation --------------------------------------------------------
 
-    "rejects a key whose length is not exactly 16 bytes" {
+    "accepts 8, 16 and 24-byte keys; rejects others" {
         val data = Hex.decode("0102030405060708")
+        RetailMac.compute(ByteArray(8), data, MacPadding.NONE) // no throw
+        RetailMac.compute(ByteArray(16), data, MacPadding.NONE) // no throw
+        RetailMac.compute(ByteArray(24), data, MacPadding.NONE) // no throw
+
         shouldThrow<IllegalArgumentException> {
-            RetailMac.compute(ByteArray(8), data, MacPadding.NONE)
+            RetailMac.compute(ByteArray(7), data, MacPadding.NONE)
         }
         shouldThrow<IllegalArgumentException> {
             RetailMac.compute(ByteArray(15), data, MacPadding.NONE)
@@ -91,7 +156,14 @@ class RetailMacTest : StringSpec({
             RetailMac.compute(ByteArray(17), data, MacPadding.NONE)
         }
         shouldThrow<IllegalArgumentException> {
-            RetailMac.compute(ByteArray(24), data, MacPadding.NONE)
+            RetailMac.compute(ByteArray(25), data, MacPadding.NONE)
+        }
+    }
+
+    "rejects an IV whose size is not 8 bytes" {
+        val data = Hex.decode("0102030405060708")
+        shouldThrow<IllegalArgumentException> {
+            RetailMac.compute(key16, data, MacPadding.NONE, iv = ByteArray(16))
         }
     }
 

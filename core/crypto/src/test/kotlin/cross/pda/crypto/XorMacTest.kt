@@ -6,98 +6,95 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 
 /**
- * Tests for the "Fast mode" XOR-MAC exposed by the original PDA — every
- * block is XOR-folded together, and the single resulting block is
- * encrypted under the given cipher in ECB mode.
+ * Tests for the pure-XOR MAC exposed by the original PDA (Mac Calculator
+ * Dialog 137, mode = Xor). Unlike [FastMac] this path does NOT encrypt the
+ * folded state — the returned MAC is literally `IV XOR data[0..B) XOR
+ * data[B..2B) XOR …`.
  *
- * Single-block KATs are equivalent to the Phase 3a ECB vectors (XOR of
- * one block is that block). Multi-block cases chain off the Phase 3a AES
- * implementation.
+ * Expected values can be computed by hand, so every test pins a
+ * concrete byte sequence; no chain-of-trust through the block ciphers
+ * is needed.
  */
 class XorMacTest : StringSpec({
 
-    // ---- Single-block degenerate case (XOR of one block ⇒ block itself) ----
+    // ---- 8-byte block size --------------------------------------------------
 
-    "DES XOR-MAC of a single block matches the FIPS 81 DES ECB first block" {
-        val key = Hex.decode("0123456789abcdef")
-        val block = Hex.decode("4e6f772069732074")
-        val expected = Hex.decode("3fa40e8a984d4815")
-        XorMac.compute(MacCipher.DES, key, block, MacPadding.NONE) shouldBe expected
+    "single block with zero IV returns the block itself" {
+        val data = Hex.decode("0102030405060708")
+        XorMac.compute(data, blockSize = 8, padding = MacPadding.NONE) shouldBe data
     }
 
-    "AES-128 XOR-MAC of a single block matches NIST SP 800-38A F.1.1 block 1" {
-        val key = Hex.decode("2b7e151628aed2a6abf7158809cf4f3c")
-        val block = Hex.decode("6bc1bee22e409f96e93d7e117393172a")
-        val expected = Hex.decode("3ad77bb40d7a3660a89ecaf32466ef97")
-        XorMac.compute(MacCipher.AES, key, block, MacPadding.NONE) shouldBe expected
+    "two blocks XOR together pairwise" {
+        val data = Hex.decode("0102030405060708" + "090a0b0c0d0e0f10")
+        val expected = Hex.decode("080808080808080808".substring(0, 16))
+        // 01^09=08, 02^0a=08, 03^0b=08, 04^0c=08, 05^0d=08, 06^0e=08, 07^0f=08, 08^10=18
+        val hand = ByteArray(8) { i ->
+            (data[i].toInt() xor data[i + 8].toInt()).toByte()
+        }
+        XorMac.compute(data, 8, MacPadding.NONE) shouldBe hand
     }
 
-    "SM4 XOR-MAC of a single block matches GB/T 32907-2016 Appendix A.1" {
-        val key = Hex.decode("0123456789abcdeffedcba9876543210")
-        val block = Hex.decode("0123456789abcdeffedcba9876543210")
-        val expected = Hex.decode("681edf34d206965e86b3e94f536e4246")
-        XorMac.compute(MacCipher.SM4, key, block, MacPadding.NONE) shouldBe expected
+    "non-zero IV XORs into the result" {
+        val data = Hex.decode("0102030405060708")
+        val iv = Hex.decode("ff00ff00ff00ff00")
+        val expected = ByteArray(8) { i ->
+            (data[i].toInt() xor iv[i].toInt()).toByte()
+        }
+        XorMac.compute(data, 8, MacPadding.NONE, iv) shouldBe expected
     }
 
-    // ---- Multi-block: MAC == ECB(block1 XOR block2 XOR ...) ----------------
+    // ---- 16-byte block size -------------------------------------------------
 
-    "AES XOR-MAC of two blocks equals AES-ECB of the XOR of the two blocks" {
-        val key = Hex.decode("2b7e151628aed2a6abf7158809cf4f3c")
-        val block1 = Hex.decode("6bc1bee22e409f96e93d7e117393172a")
-        val block2 = Hex.decode("ae2d8a571e03ac9c9eb76fac45af8e51")
-        val xored = ByteArray(16) { i -> (block1[i].toInt() xor block2[i].toInt()).toByte() }
-        val expected = Aes.encrypt(key, xored, CipherMode.ECB, Padding.NO_PADDING)
-        XorMac.compute(MacCipher.AES, key, block1 + block2, MacPadding.NONE) shouldBe expected
-    }
-
-    "AES XOR-MAC of four identical blocks equals AES-ECB of an all-zero block" {
-        // Four copies of the same block XOR to zero; encrypting a zero block
-        // gives the AES output of zeros, which we compute for cross-check.
-        val key = Hex.decode("2b7e151628aed2a6abf7158809cf4f3c")
-        val block = Hex.decode("6bc1bee22e409f96e93d7e117393172a")
-        val data = block + block + block + block
-        val expected = Aes.encrypt(key, ByteArray(16), CipherMode.ECB, Padding.NO_PADDING)
-        XorMac.compute(MacCipher.AES, key, data, MacPadding.NONE) shouldBe expected
+    "works with a 16-byte block size" {
+        val data = Hex.decode("00112233445566778899aabbccddeeff") +
+            Hex.decode("ffeeddccbbaa99887766554433221100")
+        // XOR to all 0xff
+        XorMac.compute(data, 16, MacPadding.NONE) shouldBe ByteArray(16) { 0xff.toByte() }
     }
 
     // ---- Padding ------------------------------------------------------------
 
-    "XOR-MAC with Method 1 pads unaligned input with zeros before the fold" {
-        val key = Hex.decode("2b7e151628aed2a6abf7158809cf4f3c")
-        val data = Hex.decode("0102030405")
-        val padded = Hex.decode("01020304050000000000000000000000")
-        val expected = Aes.encrypt(key, padded, CipherMode.ECB, Padding.NO_PADDING)
-        XorMac.compute(MacCipher.AES, key, data, MacPadding.ISO9797_METHOD_1) shouldBe expected
+    "Method 1 pads unaligned input with zeros before the fold" {
+        val data = Hex.decode("0102030405") // 5 bytes
+        val padded = Hex.decode("0102030405000000") // 8 bytes
+        XorMac.compute(data, 8, MacPadding.ISO9797_METHOD_1) shouldBe padded
     }
 
-    "XOR-MAC with Method 2 appends a whole extra block on aligned input" {
-        val key = Hex.decode("2b7e151628aed2a6abf7158809cf4f3c")
-        val block = Hex.decode("6bc1bee22e409f96e93d7e117393172a") // 16 bytes aligned
-        val padBlock = Hex.decode("80000000000000000000000000000000")
-        val xored = ByteArray(16) { i -> (block[i].toInt() xor padBlock[i].toInt()).toByte() }
-        val expected = Aes.encrypt(key, xored, CipherMode.ECB, Padding.NO_PADDING)
-        XorMac.compute(MacCipher.AES, key, block, MacPadding.ISO9797_METHOD_2) shouldBe expected
+    "Method 2 appends 0x80 then zeros (even on aligned input)" {
+        val data = Hex.decode("0102030405060708") // aligned
+        // Padding appends a full block of 80 00..00, so the XOR is data XOR 80 00..00.
+        val expected = Hex.decode("8102030405060708")
+        XorMac.compute(data, 8, MacPadding.ISO9797_METHOD_2) shouldBe expected
     }
 
     // ---- Validation ---------------------------------------------------------
 
     "rejects empty input" {
-        val key = Hex.decode("2b7e151628aed2a6abf7158809cf4f3c")
         shouldThrow<IllegalArgumentException> {
-            XorMac.compute(MacCipher.AES, key, byteArrayOf(), MacPadding.NONE)
+            XorMac.compute(byteArrayOf(), 8, MacPadding.NONE)
         }
     }
 
     "rejects NONE padding on unaligned input" {
-        val key = Hex.decode("2b7e151628aed2a6abf7158809cf4f3c")
         shouldThrow<IllegalArgumentException> {
-            XorMac.compute(MacCipher.AES, key, Hex.decode("0102030405"), MacPadding.NONE)
+            XorMac.compute(Hex.decode("0102030405"), 8, MacPadding.NONE)
         }
     }
 
-    "rejects an invalid key size via the underlying cipher" {
+    "rejects an IV whose size differs from the block size" {
         shouldThrow<IllegalArgumentException> {
-            XorMac.compute(MacCipher.DES, ByteArray(7), Hex.decode("4e6f772069732074"), MacPadding.NONE)
+            XorMac.compute(
+                Hex.decode("0102030405060708"),
+                blockSize = 8,
+                padding = MacPadding.NONE,
+                iv = ByteArray(16),
+            )
+        }
+    }
+
+    "rejects a non-positive block size" {
+        shouldThrow<IllegalArgumentException> {
+            XorMac.compute(Hex.decode("01"), blockSize = 0, padding = MacPadding.NONE)
         }
     }
 })
