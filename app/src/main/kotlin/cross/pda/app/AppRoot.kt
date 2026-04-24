@@ -41,7 +41,7 @@ fun AppRoot(onExit: () -> Unit = {}) {
             TopToolbar(onAppendLog = onAppendLog, onExit = onExit)
             TabsBar(selected = selected, onSelect = onSelectTab)
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                TabContent(selected)
+                TabContent(selected, onLog = onAppendLog)
             }
             LogPanel(entries = logBuffer.entries, onClear = onClearLog)
         }

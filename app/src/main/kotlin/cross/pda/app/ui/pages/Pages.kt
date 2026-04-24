@@ -11,16 +11,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import cross.pda.app.logs.LogLevel
 import cross.pda.app.navigation.Tab
 
 /**
- * Routes a tab to its placeholder page for Phase 1.
- *
- * Real implementations land in later phases: codec/crypto tools (Phase 2-3),
- * ISO8583/Bitmap (Phase 4), EMV TLV (Phase 5), Socket/NAC (Phase 7), etc.
+ * Routes a tab to its page. Real pages land incrementally — Phase 3 wires
+ * Des and Mac to the `:core:crypto` primitives; the remaining tabs keep
+ * their Phase 1 placeholders until their own phases land.
  */
 @Composable
-fun TabContent(tab: Tab) {
+fun TabContent(tab: Tab, onLog: (LogLevel, String) -> Unit) {
+    when (tab) {
+        Tab.Des -> DesPage(onLog)
+        Tab.Mac -> MacPage(onLog)
+        else -> Placeholder(tab)
+    }
+}
+
+@Composable
+private fun Placeholder(tab: Tab) {
     Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.TopStart) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
