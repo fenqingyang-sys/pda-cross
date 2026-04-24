@@ -1,0 +1,203 @@
+package cross.pda.iso8583
+
+import cross.pda.codec.Ascii
+import cross.pda.codec.Bcd
+import java.io.ByteArrayOutputStream
+
+/**
+ * Serialize [Iso8583Message] instances to the byte form defined in the
+ * module's byte-level spec.
+ *
+ * This packer is the write-side counterpart to `Iso8583Unpacker`; both
+ * must agree on the wire format. See the project spec for the exact
+ * layout of MTI / bitmap / length prefixes / payloads.
+ *
+ * All input validation (field presence vs. spec, length bounds, data
+ * type vs. byte content) is performed up-front; a valid pack call
+ * never writes a partial buffer before failing.
+ */
+object Iso8583Packer {
+
+    private const val LLVAR_MAX_LENGTH: Int = 99
+    private const val LLLVAR_MAX_LENGTH: Int = 999
+
+    fun pack(
+        message: Iso8583Message,
+        specs: Map<Int, BitSpec>,
+        mtiEncoding: Encoding = Encoding.BCD,
+    ): ByteArray {
+        val out = ByteArrayOutputStream()
+
+        // --- MTI -------------------------------------------------------------
+        out.write(encodeMti(message.mti, mtiEncoding))
+
+        // --- Bitmap ----------------------------------------------------------
+        val bits = message.fields.keys.toSortedSet()
+        val bitmap = Bitmap(bits)
+        out.write(bitmap.encode())
+
+        // --- Fields, in ascending bit order ---------------------------------
+        for (bit in bits) {
+            val value = message.fields[bit]
+                ?: error("internal: bit $bit missing from fields after sort")
+            val spec = specs[bit]
+                ?: throw IllegalArgumentException(
+                    "no BitSpec for bit $bit (message has ${bits.size} data fields; " +
+                        "specs has ${specs.size} entries)"
+                )
+            writeField(out, bit, value, spec)
+        }
+
+        return out.toByteArray()
+    }
+
+    // ------------------------------------------------------------------------
+    // MTI
+    // ------------------------------------------------------------------------
+
+    private fun encodeMti(mti: String, encoding: Encoding): ByteArray = when (encoding) {
+        Encoding.BCD -> Bcd.encode(mti, padOnRight = true) // "0200" -> 02 00
+        Encoding.ASCII -> Ascii.encode(mti) // "0200" -> 30 32 30 30
+        Encoding.BINARY -> throw IllegalArgumentException(
+            "mtiEncoding=BINARY is not valid; use BCD or ASCII"
+        )
+    }
+
+    // ------------------------------------------------------------------------
+    // Field writing
+    // ------------------------------------------------------------------------
+
+    private fun writeField(
+        out: ByteArrayOutputStream,
+        bit: Int,
+        value: ByteArray,
+        spec: BitSpec,
+    ) {
+        // Actual length in the spec's natural unit. For A/AN/ANS/B the natural
+        // unit is a byte, so it's just value.size. For N/Z the natural unit is
+        // a digit; since callers pass ASCII digit bytes, each byte is one
+        // digit and the natural length is still value.size.
+        val actualLen = value.size
+
+        validateLength(bit, spec, actualLen)
+        validateData(bit, spec, value)
+
+        // Length prefix (variable-length types only).
+        when (spec.lengthType) {
+            LengthType.FIXED -> Unit
+            LengthType.LLVAR -> out.write(encodeLengthPrefix(actualLen, width = 2, spec.lengthEncoding))
+            LengthType.LLLVAR -> out.write(encodeLengthPrefix(actualLen, width = 3, spec.lengthEncoding))
+        }
+
+        // Payload.
+        out.write(encodePayload(bit, spec, value))
+    }
+
+    private fun validateLength(bit: Int, spec: BitSpec, actualLen: Int) {
+        when (spec.lengthType) {
+            LengthType.FIXED -> require(actualLen == spec.maxLength) {
+                "bit $bit: FIXED field expects exactly ${spec.maxLength} units, got $actualLen"
+            }
+            LengthType.LLVAR -> {
+                require(actualLen in 0..LLVAR_MAX_LENGTH) {
+                    "bit $bit: LLVAR length $actualLen out of range 0..$LLVAR_MAX_LENGTH"
+                }
+                require(actualLen <= spec.maxLength) {
+                    "bit $bit: length $actualLen exceeds spec maxLength ${spec.maxLength}"
+                }
+            }
+            LengthType.LLLVAR -> {
+                require(actualLen in 0..LLLVAR_MAX_LENGTH) {
+                    "bit $bit: LLLVAR length $actualLen out of range 0..$LLLVAR_MAX_LENGTH"
+                }
+                require(actualLen <= spec.maxLength) {
+                    "bit $bit: length $actualLen exceeds spec maxLength ${spec.maxLength}"
+                }
+            }
+        }
+    }
+
+    private fun validateData(bit: Int, spec: BitSpec, value: ByteArray) {
+        when (spec.dataType) {
+            DataType.N, DataType.Z -> {
+                // Caller must supply ASCII digit bytes regardless of dataEncoding.
+                for (i in value.indices) {
+                    val b = value[i].toInt() and 0xFF
+                    require(b in 0x30..0x39) {
+                        "bit $bit: ${spec.dataType} field must be ASCII digits, " +
+                            "byte[$i]=0x%02X is not in 0x30..0x39".format(b)
+                    }
+                }
+                // BCD and ASCII are the valid wire encodings for N/Z.
+                require(spec.dataEncoding == Encoding.BCD || spec.dataEncoding == Encoding.ASCII) {
+                    "bit $bit: unsupported dataEncoding ${spec.dataEncoding} for ${spec.dataType}"
+                }
+            }
+            DataType.A, DataType.AN, DataType.ANS -> {
+                require(spec.dataEncoding == Encoding.ASCII) {
+                    "bit $bit: ${spec.dataType} requires ASCII dataEncoding, got ${spec.dataEncoding}"
+                }
+            }
+            DataType.B -> {
+                require(spec.dataEncoding == Encoding.BINARY) {
+                    "bit $bit: B requires BINARY dataEncoding, got ${spec.dataEncoding}"
+                }
+            }
+        }
+    }
+
+    private fun encodePayload(bit: Int, spec: BitSpec, value: ByteArray): ByteArray {
+        return when (spec.dataEncoding) {
+            Encoding.BCD -> {
+                // Only reached for N/Z after validateData. Re-pack the ASCII
+                // digits into BCD with right-side F padding for odd length.
+                val digits = String(value, Charsets.US_ASCII)
+                Bcd.encode(digits, padOnRight = true)
+            }
+            Encoding.ASCII -> value.copyOf()
+            Encoding.BINARY -> {
+                // Only reached for B. maxLength check for FIXED already ran;
+                // variable B is byte-count-based and also checked above.
+                if (spec.lengthType == LengthType.FIXED) {
+                    require(value.size == spec.maxLength) {
+                        "bit $bit: FIXED B field expects ${spec.maxLength} bytes, got ${value.size}"
+                    }
+                }
+                value.copyOf()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // Length prefix
+    // ------------------------------------------------------------------------
+
+    /**
+     * Encode an LLVAR / LLLVAR length prefix.
+     *
+     * [width] is the number of decimal digits the prefix carries: 2 for
+     * LLVAR, 3 for LLLVAR.
+     *
+     * BCD prefixes round up to whole bytes by zero-padding on the left —
+     * that is, we pad the decimal string to an even number of digits with
+     * a leading '0' before BCD-packing. This matches the "length 123 ->
+     * 0x01 0x23" convention in the spec.
+     */
+    private fun encodeLengthPrefix(length: Int, width: Int, encoding: Encoding): ByteArray {
+        val digitString = length.toString().padStart(width, '0')
+        return when (encoding) {
+            Encoding.ASCII -> Ascii.encode(digitString)
+            Encoding.BCD -> {
+                // For LLVAR (width=2) BCD packs into 1 byte directly.
+                // For LLLVAR (width=3) we left-pad to 4 digits so the output
+                // is 2 bytes with a leading zero nibble (e.g. 123 -> 0x01 0x23).
+                val evenDigits = if (digitString.length % 2 == 0) digitString
+                else "0$digitString"
+                Bcd.encode(evenDigits, padOnRight = true)
+            }
+            Encoding.BINARY -> throw IllegalArgumentException(
+                "lengthEncoding=BINARY is not valid; use BCD or ASCII"
+            )
+        }
+    }
+}
