@@ -74,7 +74,8 @@ internal object Schema {
         )
         """.trimIndent(),
 
-        // Response rule entries.
+        // Response rule entries. `criteria` = Normal/Bitmap/ExtraBit (see
+        // reports/12 §6); `length`/`offset`/`data` configure the match value.
         """
         CREATE TABLE IF NOT EXISTS t_rsprule (
             paramid  INTEGER,
@@ -82,7 +83,7 @@ internal object Schema {
             procode  TEXT,
             bitno    INTEGER,
             criteria INTEGER,
-            type     INTEGER,
+            length   INTEGER,
             offset   INTEGER,
             data     TEXT,
             dataid   INTEGER
