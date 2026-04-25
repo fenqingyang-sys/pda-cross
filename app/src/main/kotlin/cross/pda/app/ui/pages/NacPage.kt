@@ -74,6 +74,7 @@ import cross.pda.app.ui.dialogs.FieldRow
 import cross.pda.app.ui.dialogs.Iso8583BitsModal
 import cross.pda.app.ui.dialogs.ResponseRule
 import cross.pda.app.ui.dialogs.RuleData
+import cross.pda.app.ui.dialogs.SelectParamModal
 import cross.pda.app.ui.dialogs.SetDataModal
 import cross.pda.app.ui.dialogs.SetRuleModal
 import cross.pda.app.ui.theme.pdaColors
@@ -83,9 +84,14 @@ import cross.pda.iso8583.BitSpec
 import cross.pda.iso8583.DataType
 import cross.pda.iso8583.Encoding
 import cross.pda.iso8583.LengthType
+import cross.pda.storage.DmpExporter
 import cross.pda.storage.DmpImporter
 import cross.pda.storage.Iso8583FieldProfile
 import cross.pda.storage.RuleData as StorageRuleData
+import cross.pda.storage.SysParam
+import java.awt.FileDialog
+import java.awt.Frame
+import java.io.File
 
 /**
  * Nac · 8583 Message Console (Compose translation of `pda/project/nac.jsx`).
@@ -140,6 +146,15 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
 
     // --- Modal state ----------------------------------------------------
     var iso8583ModalOpen by remember { mutableStateOf(false) }
+    var selectParamOpen by remember { mutableStateOf(false) }
+    // Bumped after every New / Delete / Import to force the profiles list
+    // to re-query SysParamDao on the next composition.
+    var profilesVersion by remember { mutableStateOf(0) }
+    val profiles: List<SysParam> = remember(profilesVersion) {
+        runCatching { services.sysParamDao.listAll() }
+            .onFailure { onLog(LogLevel.ERROR, "Param list failed: ${it.message}") }
+            .getOrDefault(emptyList())
+    }
 
     // --- Rsp Data menu / modal state ------------------------------------
     var rspMenuOpen by remember { mutableStateOf(false) }
@@ -193,6 +208,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 onHeaderChange = { header = it },
                 keyHex = keyHex,
                 onKeyHexChange = { keyHex = it },
+                onLoadParam = { selectParamOpen = true },
             )
 
             // ---------- Recv pane --------------------------------------------
@@ -624,6 +640,87 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 onDelete = { idx -> if (idx in rows.indices) rows.removeAt(idx) },
             )
         }
+        if (selectParamOpen) {
+            SelectParamModal(
+                onDismiss = { selectParamOpen = false },
+                profiles = profiles,
+                activeId = profileId,
+                onAccept = { selectedIds ->
+                    selectedIds.firstOrNull()?.let { newId ->
+                        if (newId != profileId) {
+                            profileId = newId
+                            profileVersion++
+                            onLog(LogLevel.INFO, "Switched active profile to id=$newId")
+                        }
+                    }
+                    selectParamOpen = false
+                },
+                onNew = {
+                    runCatching {
+                        val newId = services.sysParamDao.allocateId()
+                        services.sysParamDao.upsert(newId, "New Parameter")
+                        profilesVersion++
+                        onLog(LogLevel.INFO, "Param New: created blank profile id=$newId")
+                    }.onFailure {
+                        onLog(LogLevel.ERROR, "Param New failed: ${it.message}")
+                    }
+                },
+                onDelete = { id ->
+                    runCatching {
+                        // Delete every table that keys on `paramid` so we
+                        // never leave dangling rows after t_sysparam.delete.
+                        services.iso8583FieldDao.deleteProfile(id)
+                        services.rspRuleDao.deleteAllForParam(id)
+                        services.bitDataDao.deleteAllForParam(id)
+                        services.ruleDataDao.listForParam(id).forEach {
+                            services.ruleDataDao.delete(id, it.id)
+                        }
+                        services.sysParamDao.delete(id)
+                        profilesVersion++
+                        if (profileId == id) {
+                            profileId = null
+                            profileVersion++
+                        }
+                        onLog(LogLevel.INFO, "Param Delete: removed profile id=$id")
+                    }.onFailure {
+                        onLog(LogLevel.ERROR, "Param Delete failed: ${it.message}")
+                    }
+                },
+                onImport = {
+                    val picked = pickOpenDmpFile()
+                    if (picked != null) {
+                        runCatching {
+                            val report = DmpImporter(services.database).import(picked.readText())
+                            if (!report.success) {
+                                error(report.errorMessage ?: "import failed")
+                            }
+                            val newId = report.profileId ?: error("import produced no profileId")
+                            profilesVersion++
+                            profileId = newId
+                            profileVersion++
+                            onLog(LogLevel.INFO, "Imported ${picked.name} as profile $newId")
+                        }.onFailure {
+                            onLog(LogLevel.ERROR, "Param Import failed: ${it.message}")
+                        }
+                    }
+                },
+                onExport = { id ->
+                    val defaultName = profiles.firstOrNull { it.id == id }?.name
+                        ?.let { "$it.dmp" }
+                        ?: "profile-$id.dmp"
+                    val target = pickSaveDmpFile(defaultName = defaultName)
+                    if (target != null) {
+                        runCatching {
+                            val content = DmpExporter(services.database).export(id)
+                            target.writeText(content)
+                            onLog(LogLevel.INFO, "Exported profile $id to ${target.name}")
+                        }.onFailure {
+                            onLog(LogLevel.ERROR, "Param Export failed: ${it.message}")
+                        }
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -637,6 +734,7 @@ private fun TopToolbarRow(
     onHeaderChange: (String) -> Unit,
     keyHex: String,
     onKeyHexChange: (String) -> Unit,
+    onLoadParam: () -> Unit,
 ) {
     val c = pdaColors()
     Row(
@@ -674,7 +772,7 @@ private fun TopToolbarRow(
         }
         PdaBtn(
             label = "Load Param",
-            onClick = {},
+            onClick = onLoadParam,
             size = PdaBtnSize.Small,
             leadingIcon = { Icon(Icons.Outlined.Save, null, Modifier.size(12.dp)) },
         )
@@ -1480,4 +1578,29 @@ private fun defaultDataEncoding(t: DataType): Encoding = when (t) {
 private fun defaultLengthEncoding(t: DataType): Encoding = when (t) {
     DataType.A, DataType.AN, DataType.ANS -> Encoding.ASCII
     DataType.B, DataType.N, DataType.Z -> Encoding.BCD
+}
+
+// ---------------------------------------------------------------------------
+// AWT file dialogs for the Select Parameter modal's Import / Export menu.
+// Mirrors `FieldEditorDialog.kt :: pickOpenFile / pickSaveFile`.
+// ---------------------------------------------------------------------------
+
+private fun pickOpenDmpFile(): File? {
+    val fd = FileDialog(null as Frame?, "Import .dmp", FileDialog.LOAD).apply {
+        setFilenameFilter { _, name -> name.endsWith(".dmp", ignoreCase = true) }
+        isVisible = true
+    }
+    val dir = fd.directory ?: return null
+    val name = fd.file ?: return null
+    return File(dir, name)
+}
+
+private fun pickSaveDmpFile(defaultName: String): File? {
+    val fd = FileDialog(null as Frame?, "Export .dmp", FileDialog.SAVE).apply {
+        file = defaultName
+        isVisible = true
+    }
+    val dir = fd.directory ?: return null
+    val name = fd.file ?: return null
+    return File(dir, name)
 }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.TooltipArea
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,9 +27,10 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -36,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,12 +54,15 @@ import cross.pda.app.ui.components.PdaBtn
 import cross.pda.app.ui.components.PdaBtnSize
 import cross.pda.app.ui.components.PdaBtnVariant
 import cross.pda.app.ui.components.PdaModal
+import cross.pda.app.ui.components.PdaPill
+import cross.pda.app.ui.components.PdaPillKind
 import cross.pda.app.ui.components.PdaTextField
 import cross.pda.app.ui.theme.pdaColors
 import cross.pda.app.ui.theme.pdaFonts
 import cross.pda.iso8583.Alignment as IsoAlignment
 import cross.pda.iso8583.DataType
 import cross.pda.iso8583.LengthType
+import cross.pda.storage.SysParam
 
 // ─────────────────────────────────────────────────────────────────────────
 // Public row models — callers (NacPage / DAOs) construct these.
@@ -125,12 +131,6 @@ fun Iso8583BitsModal(
                 onClick = onAdd,
                 size = PdaBtnSize.Small,
                 leadingIcon = { Icon(Icons.Outlined.Add, null, Modifier.size(12.dp)) },
-            )
-            PdaBtn(
-                label = "Load Param",
-                onClick = {},
-                size = PdaBtnSize.Small,
-                leadingIcon = { Icon(Icons.Outlined.Save, null, Modifier.size(12.dp)) },
             )
         },
         footer = {
@@ -993,6 +993,355 @@ fun BitDataModal(
             }
         }
     }
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Modal #5 — Select Parameter (Load Param) profile picker
+// Translates `pda/project/load-param.jsx` for Compose Desktop. Rows come
+// from `t_sysparam`; the modal owns the per-row `selected` (checkbox)
+// state but defers New / Delete / Import / Export to caller-provided
+// hooks so persistence stays in NacPage's runCatching wrappers.
+// ─────────────────────────────────────────────────────────────────────────
+
+/** UI-only row — pairs a SysParam with a transient checkbox state. */
+@Immutable
+private data class SelectParamRow(val id: Int, val name: String, val checked: Boolean)
+
+@Composable
+fun SelectParamModal(
+    onDismiss: () -> Unit,
+    profiles: List<SysParam>,
+    activeId: Int?,
+    onAccept: (selectedIds: List<Int>) -> Unit,
+    onNew: () -> Unit,
+    onDelete: (id: Int) -> Unit,
+    onImport: () -> Unit,
+    onExport: (id: Int) -> Unit,
+) {
+    val c = pdaColors()
+
+    // Local UI state. We re-key the items list on the incoming `profiles`
+    // identity so a New/Delete/Import refresh upstream causes the modal's
+    // checkbox map to reset cleanly. The initial `checked` flag mirrors
+    // the active profile, matching the JSX `selected: true` on row 34.
+    val items = remember(profiles, activeId) {
+        mutableStateListOf<SelectParamRow>().apply {
+            profiles.forEach { p ->
+                add(SelectParamRow(p.id, p.name, checked = p.id == activeId))
+            }
+        }
+    }
+    var highlightedId by remember(profiles, activeId) {
+        mutableStateOf<Int?>(activeId ?: profiles.firstOrNull()?.id)
+    }
+    var query by remember { mutableStateOf("") }
+    var askDeleteFor by remember { mutableStateOf<SelectParamRow?>(null) }
+
+    val q = query.trim()
+    val filtered = items.filter {
+        q.isEmpty() ||
+            it.id.toString().contains(q) ||
+            it.name.contains(q, ignoreCase = true)
+    }
+    val checkedCount = items.count { it.checked }
+
+    PdaModal(
+        onDismiss = onDismiss,
+        title = "Select Parameter",
+        icon = Icons.Outlined.Folder,
+        width = 540.dp,
+        headerExtra = {
+            PdaPill(
+                text = "$checkedCount selected",
+                kind = PdaPillKind.Violet,
+            )
+        },
+        footer = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(Icons.Outlined.Info, null, tint = c.ink3, modifier = Modifier.size(11.dp))
+                Text(
+                    "Right-click a row to Import .dmp · Export · New · Delete",
+                    fontSize = 11.5f.sp,
+                    color = c.ink3,
+                )
+            }
+            Box(Modifier.weight(1f))
+            PdaBtn(label = "Cancel", onClick = onDismiss, size = PdaBtnSize.Small)
+            PdaBtn(
+                label = "Accept",
+                onClick = {
+                    onAccept(items.filter { it.checked }.map { it.id })
+                    onDismiss()
+                },
+                size = PdaBtnSize.Small,
+                variant = PdaBtnVariant.Primary,
+                leadingIcon = { Icon(Icons.Outlined.Check, null, Modifier.size(12.dp)) },
+            )
+        },
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            // ── Filter row ──────────────────────────────────────────
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    Icons.Outlined.Search,
+                    null,
+                    tint = c.ink3,
+                    modifier = Modifier.size(13.dp),
+                )
+                Box(Modifier.weight(1f)) {
+                    PdaTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = "Filter by ID or name…",
+                        height = 28.dp,
+                    )
+                }
+                Text(
+                    text = "${filtered.size} of ${items.size}",
+                    fontSize = 11.sp,
+                    color = c.ink4,
+                )
+            }
+            androidx.compose.material3.HorizontalDivider(color = c.hairline2, thickness = 1.dp)
+            // ── Table header ────────────────────────────────────────
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .background(c.surface2)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.width(46.dp))
+                Box(Modifier.width(70.dp)) {
+                    Text(
+                        "ID",
+                        color = c.ink2,
+                        fontSize = 10.5f.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.05f.sp,
+                    )
+                }
+                Box(Modifier.weight(1f)) {
+                    Text(
+                        "NAME",
+                        color = c.ink2,
+                        fontSize = 10.5f.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.05f.sp,
+                    )
+                }
+            }
+            androidx.compose.material3.HorizontalDivider(color = c.hairline, thickness = 1.dp)
+
+            // ── Body ────────────────────────────────────────────────
+            if (filtered.isEmpty()) {
+                // Empty state still exposes a context menu so the user can
+                // import or create the very first profile. `Delete` /
+                // `Export` are omitted — there is no row to act upon.
+                ContextMenuArea(
+                    items = {
+                        listOf(
+                            ContextMenuItem("New") { onNew() },
+                            ContextMenuItem("Import…") { onImport() },
+                        )
+                    },
+                ) {
+                    Box(
+                        Modifier.fillMaxSize().padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (items.isEmpty()) {
+                                "No parameters yet — right-click to New / Import"
+                            } else {
+                                "No matches for \"$q\""
+                            },
+                            color = c.ink4,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    itemsIndexed(filtered, key = { _, row -> row.id }) { i, row ->
+                        // Right-click context menu lives on a wrapper around
+                        // the row. ContextMenuArea also performs the "set as
+                        // highlighted" behaviour by routing through its own
+                        // press-to-show path — but we explicitly mirror the
+                        // JSX behaviour by setting [highlightedId] inside
+                        // each menu action's [onClick] so the row clearly
+                        // reflects which profile the action targets.
+                        ContextMenuArea(
+                            items = {
+                                listOf(
+                                    ContextMenuItem("New") {
+                                        highlightedId = row.id
+                                        onNew()
+                                    },
+                                    ContextMenuItem("Delete") {
+                                        highlightedId = row.id
+                                        askDeleteFor = row
+                                    },
+                                    ContextMenuItem("Import (.dmp)") {
+                                        highlightedId = row.id
+                                        onImport()
+                                    },
+                                    ContextMenuItem("Export (.dmp)") {
+                                        highlightedId = row.id
+                                        onExport(row.id)
+                                    },
+                                )
+                            },
+                        ) {
+                            SelectParamRowView(
+                                row = row,
+                                even = i % 2 == 0,
+                                highlighted = highlightedId == row.id,
+                                onRowClick = { highlightedId = row.id },
+                                onRowDoubleClick = {
+                                    onAccept(listOf(row.id))
+                                    onDismiss()
+                                },
+                                onCheckboxToggle = {
+                                    val absoluteIdx = items.indexOfFirst { it.id == row.id }
+                                    if (absoluteIdx >= 0) {
+                                        items[absoluteIdx] = items[absoluteIdx].copy(
+                                            checked = !items[absoluteIdx].checked,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Delete confirmation — verbatim string from the original PDA.
+    askDeleteFor?.let { target ->
+        ConfirmModal(
+            title = "Delete Parameter",
+            message = "Are you sure to delete parameter ${target.name} ?",
+            onConfirm = {
+                onDelete(target.id)
+                askDeleteFor = null
+            },
+            onDismiss = { askDeleteFor = null },
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SelectParamRowView(
+    row: SelectParamRow,
+    even: Boolean,
+    highlighted: Boolean,
+    onRowClick: () -> Unit,
+    onRowDoubleClick: () -> Unit,
+    onCheckboxToggle: () -> Unit,
+) {
+    val c = pdaColors()
+    val bg = when {
+        highlighted -> c.accentSoft
+        even -> c.surface
+        else -> c.surface2
+    }
+    // The row's outer Row is NOT clickable — instead each non-checkbox cell
+    // owns its own click handler. This mirrors `e.stopPropagation()` from
+    // the JSX: a click on the checkbox box must NOT bubble up to set the
+    // highlighted row, while a click anywhere else does. Compose pointer
+    // events route to the topmost hit-tested clickable, so giving the
+    // checkbox its own clickable Box and routing the rest through a
+    // dedicated "row body" Box keeps the two interactions independent.
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .background(bg),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // ── Checkbox cell (col 1, ~46dp) ────────────────────────────
+        Box(
+            Modifier
+                .width(46.dp)
+                .fillMaxHeight()
+                .clickable { onCheckboxToggle() }
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(
+                Modifier
+                    .size(14.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(if (row.checked) c.accent else Color.Transparent)
+                    .border(
+                        1.5f.dp,
+                        if (row.checked) c.accent else c.hairlineStrong,
+                        RoundedCornerShape(3.dp),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (row.checked) {
+                    Icon(
+                        Icons.Outlined.Check,
+                        null,
+                        tint = c.accentFg,
+                        modifier = Modifier.size(10.dp),
+                    )
+                }
+            }
+        }
+        // ── Row body (id + name) — single combined click target ─────
+        Row(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .combinedClickable(
+                    onClick = onRowClick,
+                    onDoubleClick = onRowDoubleClick,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.width(70.dp).padding(start = 0.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = row.id.toString(),
+                    color = if (highlighted) c.accentText else c.ink3,
+                    fontSize = 12.sp,
+                    fontFamily = pdaFonts().mono,
+                    fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
+                )
+            }
+            Box(
+                Modifier.weight(1f).padding(end = 14.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = row.name,
+                    color = if (highlighted || row.checked) c.accentText else c.ink2,
+                    fontSize = 12.5f.sp,
+                    fontWeight = if (row.checked) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+    androidx.compose.material3.HorizontalDivider(color = c.hairline2, thickness = 1.dp)
 }
 
 // ─────────────────────────────────────────────────────────────────────────
