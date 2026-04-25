@@ -29,7 +29,7 @@ class TagLookup private constructor(
          * out of MVP scope.
          */
         fun fromDao(dao: EmvTagDao): TagLookup = TagLookup { tag ->
-            dao.findByTag(tag).firstOrNull()?.name
+            dao.findByTag(tag).firstOrNull()?.comment
         }
 
         /** In-memory lookup used by tests. */
