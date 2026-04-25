@@ -30,6 +30,8 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -59,6 +61,10 @@ import cross.pda.app.ui.components.PdaTag
 import cross.pda.app.ui.components.PdaTagKind
 import cross.pda.app.ui.components.PdaTextArea
 import cross.pda.app.ui.components.PdaTextField
+import cross.pda.app.ui.dialogs.BitDataModal
+import cross.pda.app.ui.dialogs.Iso8583BitsModal
+import cross.pda.app.ui.dialogs.SetDataModal
+import cross.pda.app.ui.dialogs.SetRuleModal
 import cross.pda.app.ui.theme.pdaColors
 import cross.pda.app.ui.theme.pdaFonts
 
@@ -105,6 +111,15 @@ fun NacPage(onLog: (LogLevel, String) -> Unit) {
     var header by remember { mutableStateOf("") }
     var keyHex by remember { mutableStateOf("") }
 
+    // --- Modal state ----------------------------------------------------
+    var iso8583ModalOpen by remember { mutableStateOf(false) }
+
+    // --- Rsp Data menu / modal state ------------------------------------
+    var rspMenuOpen by remember { mutableStateOf(false) }
+    var setRuleOpen by remember { mutableStateOf(false) }
+    var setDataOpen by remember { mutableStateOf(false) }
+    var bitDataOpenFor by remember { mutableStateOf<String?>(null) }
+
     // --- Connection footer state ----------------------------------------
     var transport by remember { mutableStateOf("tcp") } // "tcp" | "rs232"
     var host by remember { mutableStateOf("10.21.0.4") }
@@ -115,194 +130,223 @@ fun NacPage(onLog: (LogLevel, String) -> Unit) {
     var useSsl by remember { mutableStateOf(false) }
     var clientAuth by remember { mutableStateOf(false) }
 
-    Column(
-        Modifier.fillMaxSize().background(c.bg).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        // ---------- Top toolbar row (title + small fields + Load Param) --
-        TopToolbarRow(
-            header = header,
-            onHeaderChange = { header = it },
-            keyHex = keyHex,
-            onKeyHexChange = { keyHex = it },
-        )
+    Box(Modifier.fillMaxSize().background(c.bg)) {
+        Column(
+            Modifier.fillMaxSize().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // ---------- Top toolbar row (title + small fields + Load Param) --
+            TopToolbarRow(
+                header = header,
+                onHeaderChange = { header = it },
+                keyHex = keyHex,
+                onKeyHexChange = { keyHex = it },
+            )
 
-        // ---------- Recv pane --------------------------------------------
-        PdaPanel(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            Column(Modifier.fillMaxSize()) {
-                RecvHeaderRow(
-                    unpack = recvUnpack,
-                    onUnpackToggle = { recvUnpack = !recvUnpack },
-                    bcdLen = recvBcdLen,
-                    onBcdLenToggle = { recvBcdLen = !recvBcdLen },
-                    noLen = recvNoLen,
-                    onNoLenToggle = { recvNoLen = !recvNoLen },
-                    displayMode = recvDisplayMode,
-                    onDisplayModeChange = { recvDisplayMode = it },
-                    onCopy = {},
-                    onClear = {
-                        recvHex = ""
-                        parsedText = ""
-                    },
-                    onIso8583 = {},
-                    onUnPack = {
-                        NacPageState.parseRecv(
-                            hex = recvHex,
-                            specs = DefaultIso8583Specs.specs,
-                            headerHex = header,
-                            autoStripTpdu = !recvNoLen,
-                        ).fold(
-                            onSuccess = {
-                                parsedText = it
-                                onLog(LogLevel.INFO, "Nac UnPack: ${it.lines().size} lines")
-                            },
-                            onFailure = {
-                                val msg = errorMessageOf(it)
-                                parsedText = "// ERROR: $msg"
-                                onLog(LogLevel.ERROR, "Nac UnPack: $msg")
-                            },
-                        )
-                    },
-                )
-                Row(Modifier.fillMaxWidth().weight(1f)) {
-                    // Raw bytes (hex) input — left half
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    ) {
-                        SubHeaderStrip(
-                            title = "Raw bytes",
-                            pillText = "${recvHex.replace(Regex("\\s"), "").length / 2} bytes",
-                            pillKind = PdaPillKind.Green,
-                            pillDot = true,
-                            details = "TPDU 60 00 00 05 55 · MTI 0110 · Bitmap 38 01 00 0E 80 06 81 31",
-                            trailing = "received 14:31:08.214",
-                            background = c.surface2,
-                        )
-                        PdaTextArea(
-                            value = recvHex,
-                            onValueChange = { recvHex = it },
-                            modifier = Modifier.fillMaxSize(),
-                            mono = true,
-                            code = false,
-                            placeholder = "Paste 8583 wire hex bytes",
-                        )
-                    }
-                    // Right border between two halves
-                    Box(Modifier.fillMaxHeight().width(1.dp).background(c.hairline))
-                    // Parsed bits — right half
-                    Column(Modifier.weight(1f).fillMaxHeight().background(c.surface2)) {
-                        SubHeaderStrip(
-                            title = "Unpacked fields",
-                            pillText = "${parsedBitsCount(parsedText)} bits set",
-                            pillKind = PdaPillKind.Violet,
-                            pillDot = false,
-                            details = null,
-                            secondaryPill = "MAC OK",
-                            secondaryPillKind = PdaPillKind.Green,
-                            secondaryPillDot = true,
-                            trailing = "MTI ${extractMti(parsedText)} · RC 00",
-                            background = c.surface,
-                        )
-                        ParsedBitsList(
-                            structured = parsedText,
-                        )
+            // ---------- Recv pane --------------------------------------------
+            PdaPanel(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                Column(Modifier.fillMaxSize()) {
+                    RecvHeaderRow(
+                        unpack = recvUnpack,
+                        onUnpackToggle = { recvUnpack = !recvUnpack },
+                        bcdLen = recvBcdLen,
+                        onBcdLenToggle = { recvBcdLen = !recvBcdLen },
+                        noLen = recvNoLen,
+                        onNoLenToggle = { recvNoLen = !recvNoLen },
+                        displayMode = recvDisplayMode,
+                        onDisplayModeChange = { recvDisplayMode = it },
+                        onCopy = {},
+                        onClear = {
+                            recvHex = ""
+                            parsedText = ""
+                        },
+                        onIso8583 = { iso8583ModalOpen = true },
+                        onUnPack = {
+                            NacPageState.parseRecv(
+                                hex = recvHex,
+                                specs = DefaultIso8583Specs.specs,
+                                headerHex = header,
+                                autoStripTpdu = !recvNoLen,
+                            ).fold(
+                                onSuccess = {
+                                    parsedText = it
+                                    onLog(LogLevel.INFO, "Nac UnPack: ${it.lines().size} lines")
+                                },
+                                onFailure = {
+                                    val msg = errorMessageOf(it)
+                                    parsedText = "// ERROR: $msg"
+                                    onLog(LogLevel.ERROR, "Nac UnPack: $msg")
+                                },
+                            )
+                        },
+                    )
+                    Row(Modifier.fillMaxWidth().weight(1f)) {
+                        // Raw bytes (hex) input — left half
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        ) {
+                            SubHeaderStrip(
+                                title = "Raw bytes",
+                                pillText = "${recvHex.replace(Regex("\\s"), "").length / 2} bytes",
+                                pillKind = PdaPillKind.Green,
+                                pillDot = true,
+                                details = "TPDU 60 00 00 05 55 · MTI 0110 · Bitmap 38 01 00 0E 80 06 81 31",
+                                trailing = "received 14:31:08.214",
+                                background = c.surface2,
+                            )
+                            PdaTextArea(
+                                value = recvHex,
+                                onValueChange = { recvHex = it },
+                                modifier = Modifier.fillMaxSize(),
+                                mono = true,
+                                code = false,
+                                placeholder = "Paste 8583 wire hex bytes",
+                            )
+                        }
+                        // Right border between two halves
+                        Box(Modifier.fillMaxHeight().width(1.dp).background(c.hairline))
+                        // Parsed bits — right half
+                        Column(Modifier.weight(1f).fillMaxHeight().background(c.surface2)) {
+                            SubHeaderStrip(
+                                title = "Unpacked fields",
+                                pillText = "${parsedBitsCount(parsedText)} bits set",
+                                pillKind = PdaPillKind.Violet,
+                                pillDot = false,
+                                details = null,
+                                secondaryPill = "MAC OK",
+                                secondaryPillKind = PdaPillKind.Green,
+                                secondaryPillDot = true,
+                                trailing = "MTI ${extractMti(parsedText)} · RC 00",
+                                background = c.surface,
+                            )
+                            ParsedBitsList(
+                                structured = parsedText,
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        // ---------- Send pane --------------------------------------------
-        PdaPanel(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            Column(Modifier.fillMaxSize()) {
-                SendHeaderRow(
-                    auto = sendAuto, onAutoToggle = { sendAuto = !sendAuto },
-                    pack = sendPack, onPackToggle = { sendPack = !sendPack },
-                    bitName = sendBitName, onBitNameToggle = { sendBitName = !sendBitName },
-                    saveLog = sendSaveLog, onSaveLogToggle = { sendSaveLog = !sendSaveLog },
-                    plugin = sendPlugin, onPluginToggle = { sendPlugin = !sendPlugin },
-                    arqc = sendArqc, onArqcToggle = { sendArqc = !sendArqc },
-                    delay = delay, onDelayChange = { delay = it },
-                    idle = idle, onIdleChange = { idle = it },
-                    onRspData = {},
-                    enabledSend = connected,
-                    onSend = {
-                        // Pack -> hex
-                        NacPageState.packSend(
-                            structured = if (sendStructured.isBlank()) parsedText else sendStructured,
-                            specs = DefaultIso8583Specs.specs,
-                        ).fold(
-                            onSuccess = {
-                                packedHex = it
-                                onLog(LogLevel.INFO, "Nac Pack: ${it.length / 2} bytes")
-                            },
-                            onFailure = {
-                                val msg = errorMessageOf(it)
-                                packedHex = "// ERROR: $msg"
-                                onLog(LogLevel.ERROR, "Nac Pack: $msg")
-                            },
-                        )
-                    },
-                )
-                Row(Modifier.fillMaxWidth().weight(1f)) {
-                    // Bit editor — left, slightly wider
-                    Column(Modifier.weight(1.1f).fillMaxHeight().background(c.surface)) {
-                        BitEditorList(
-                            initial = sendStructured.ifBlank { parsedText },
-                            onChange = { sendStructured = it },
-                        )
-                    }
-                    Box(Modifier.fillMaxHeight().width(1.dp).background(c.hairline))
-                    // Packed wire bytes — right
-                    Column(Modifier.weight(1f).fillMaxHeight().background(c.bg2)) {
-                        SubHeaderStrip(
-                            title = "Wire bytes (auto-pack)",
-                            pillText = "${packedHex.replace(Regex("\\s"), "").length / 2} bytes",
-                            pillKind = PdaPillKind.Violet,
-                            pillDot = false,
-                            details = null,
-                            trailing = null,
-                            trailingSlot = {
-                                PdaSeg(
-                                    selected = packedDisplayMode,
-                                    options = listOf(
-                                        PdaSegOption.of("hex", "Hex"),
-                                        PdaSegOption.of("b64", "B64"),
-                                        PdaSegOption.of("ascii", "ASCII"),
-                                    ),
-                                    onSelect = { packedDisplayMode = it },
-                                    height = 24.dp,
-                                )
-                            },
-                            background = c.surface,
-                        )
-                        PackedHexGrid(packedHex = packedHex)
+            // ---------- Send pane --------------------------------------------
+            PdaPanel(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                Column(Modifier.fillMaxSize()) {
+                    SendHeaderRow(
+                        auto = sendAuto, onAutoToggle = { sendAuto = !sendAuto },
+                        pack = sendPack, onPackToggle = { sendPack = !sendPack },
+                        bitName = sendBitName, onBitNameToggle = { sendBitName = !sendBitName },
+                        saveLog = sendSaveLog, onSaveLogToggle = { sendSaveLog = !sendSaveLog },
+                        plugin = sendPlugin, onPluginToggle = { sendPlugin = !sendPlugin },
+                        arqc = sendArqc, onArqcToggle = { sendArqc = !sendArqc },
+                        delay = delay, onDelayChange = { delay = it },
+                        idle = idle, onIdleChange = { idle = it },
+                        onRspData = { rspMenuOpen = true },
+                        rspMenuExpanded = rspMenuOpen,
+                        onRspMenuDismiss = { rspMenuOpen = false },
+                        onPickSetRule = { rspMenuOpen = false; setRuleOpen = true },
+                        onPickSetData = { rspMenuOpen = false; setDataOpen = true },
+                        onPickSetPlugin = { rspMenuOpen = false /* placeholder — no modal yet */ },
+                        enabledSend = connected,
+                        onSend = {
+                            // Pack -> hex
+                            NacPageState.packSend(
+                                structured = if (sendStructured.isBlank()) parsedText else sendStructured,
+                                specs = DefaultIso8583Specs.specs,
+                            ).fold(
+                                onSuccess = {
+                                    packedHex = it
+                                    onLog(LogLevel.INFO, "Nac Pack: ${it.length / 2} bytes")
+                                },
+                                onFailure = {
+                                    val msg = errorMessageOf(it)
+                                    packedHex = "// ERROR: $msg"
+                                    onLog(LogLevel.ERROR, "Nac Pack: $msg")
+                                },
+                            )
+                        },
+                    )
+                    Row(Modifier.fillMaxWidth().weight(1f)) {
+                        // Bit editor — left, slightly wider
+                        Column(Modifier.weight(1.1f).fillMaxHeight().background(c.surface)) {
+                            BitEditorList(
+                                initial = sendStructured.ifBlank { parsedText },
+                                onChange = { sendStructured = it },
+                            )
+                        }
+                        Box(Modifier.fillMaxHeight().width(1.dp).background(c.hairline))
+                        // Packed wire bytes — right
+                        Column(Modifier.weight(1f).fillMaxHeight().background(c.bg2)) {
+                            SubHeaderStrip(
+                                title = "Wire bytes (auto-pack)",
+                                pillText = "${packedHex.replace(Regex("\\s"), "").length / 2} bytes",
+                                pillKind = PdaPillKind.Violet,
+                                pillDot = false,
+                                details = null,
+                                trailing = null,
+                                trailingSlot = {
+                                    PdaSeg(
+                                        selected = packedDisplayMode,
+                                        options = listOf(
+                                            PdaSegOption.of("hex", "Hex"),
+                                            PdaSegOption.of("b64", "B64"),
+                                            PdaSegOption.of("ascii", "ASCII"),
+                                        ),
+                                        onSelect = { packedDisplayMode = it },
+                                        height = 24.dp,
+                                    )
+                                },
+                                background = c.surface,
+                            )
+                            PackedHexGrid(packedHex = packedHex)
+                        }
                     }
                 }
             }
-        }
 
-        // ---------- Connection footer ------------------------------------
-        ConnectionFooter(
-            transport = transport,
-            onTransportChange = { transport = it },
-            host = host,
-            onHostChange = { host = it },
-            port = port,
-            onPortChange = { port = it },
-            client = client,
-            onClientChange = { client = it },
-            oneTxn = oneTxn,
-            onOneTxnToggle = { oneTxn = !oneTxn },
-            useSsl = useSsl,
-            onSslToggle = { useSsl = !useSsl },
-            clientAuth = clientAuth,
-            onClientAuthToggle = { clientAuth = !clientAuth },
-            connected = connected,
-            onListen = {},
-            onConnectToggle = { connected = !connected },
-        )
+            // ---------- Connection footer ------------------------------------
+            ConnectionFooter(
+                transport = transport,
+                onTransportChange = { transport = it },
+                host = host,
+                onHostChange = { host = it },
+                port = port,
+                onPortChange = { port = it },
+                client = client,
+                onClientChange = { client = it },
+                oneTxn = oneTxn,
+                onOneTxnToggle = { oneTxn = !oneTxn },
+                useSsl = useSsl,
+                onSslToggle = { useSsl = !useSsl },
+                clientAuth = clientAuth,
+                onClientAuthToggle = { clientAuth = !clientAuth },
+                connected = connected,
+                onListen = {},
+                onConnectToggle = { connected = !connected },
+            )
+        }
+        // --- Modal stack ---
+        if (iso8583ModalOpen) {
+            Iso8583BitsModal(onDismiss = { iso8583ModalOpen = false })
+        }
+        if (setRuleOpen) {
+            SetRuleModal(
+                onDismiss = { setRuleOpen = false },
+                onPick = { /* picked: $it; future: apply rule preset */ },
+            )
+        }
+        if (setDataOpen) {
+            SetDataModal(
+                onDismiss = { setDataOpen = false },
+                onOpen = { name -> setDataOpen = false; bitDataOpenFor = name },
+            )
+        }
+        bitDataOpenFor?.let { name ->
+            BitDataModal(
+                onDismiss = { bitDataOpenFor = null },
+                name = name,
+            )
+        }
     }
 }
 
@@ -455,6 +499,11 @@ private fun SendHeaderRow(
     delay: String, onDelayChange: (String) -> Unit,
     idle: String, onIdleChange: (String) -> Unit,
     onRspData: () -> Unit,
+    rspMenuExpanded: Boolean,
+    onRspMenuDismiss: () -> Unit,
+    onPickSetRule: () -> Unit,
+    onPickSetData: () -> Unit,
+    onPickSetPlugin: () -> Unit,
     enabledSend: Boolean,
     onSend: () -> Unit,
 ) {
@@ -502,13 +551,23 @@ private fun SendHeaderRow(
         PdaCheckChip("Plugin", plugin, onPluginToggle)
         PdaCheckChip("ARQC", arqc, onArqcToggle)
         Box(Modifier.weight(1f))
-        PdaBtn(
-            label = "Rsp Data",
-            onClick = onRspData,
-            size = PdaBtnSize.Small,
-            leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(12.dp)) },
-            trailingIcon = { Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(12.dp)) },
-        )
+        Box {
+            PdaBtn(
+                label = "Rsp Data",
+                onClick = onRspData,
+                size = PdaBtnSize.Small,
+                leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(12.dp)) },
+                trailingIcon = { Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(12.dp)) },
+            )
+            DropdownMenu(
+                expanded = rspMenuExpanded,
+                onDismissRequest = onRspMenuDismiss,
+            ) {
+                DropdownMenuItem(text = { Text("Set Rule") }, onClick = onPickSetRule)
+                DropdownMenuItem(text = { Text("Set Data") }, onClick = onPickSetData)
+                DropdownMenuItem(text = { Text("Set Plugin") }, onClick = onPickSetPlugin)
+            }
+        }
         PdaBtn(
             label = "Send",
             onClick = onSend,
