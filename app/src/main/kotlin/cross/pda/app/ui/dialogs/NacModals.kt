@@ -658,10 +658,15 @@ fun SetRuleModal(
                 Modifier.fillMaxWidth().background(c.surface2).height(34.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TableTh("Message", Modifier.width(70.dp), color = c.accentText)
+                // Header & cell widths must stay in lock-step with
+                // [EditableRuleRow] below — the same dp values appear there.
+                // MESSAGE (~7 chars bold) and OFFSET (~6 chars) need a few
+                // extra dp over the input width so the uppercase header text
+                // doesn't get clipped by the 10dp horizontal padding.
+                TableTh("Message", Modifier.width(82.dp), color = c.accentText)
                 TableTh("ProCode", Modifier.width(80.dp), color = c.accentText)
                 TableTh("Bit", Modifier.width(70.dp), color = c.tagTemplate)
-                TableTh("Offset", Modifier.width(58.dp), color = c.tagTemplate)
+                TableTh("Offset", Modifier.width(72.dp), color = c.tagTemplate)
                 TableTh("Len", Modifier.width(46.dp), color = c.tagTemplate)
                 TableTh("Criteria", Modifier.width(78.dp), color = c.tagTemplate)
                 TableTh("Matched Value", Modifier.width(150.dp), color = c.tagTemplate)
@@ -721,7 +726,7 @@ private fun EditableRuleRow(
             .padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        EditableCell(rule.msg, Modifier.width(70.dp)) { onUpdate(rule.copy(msg = it)) }
+        EditableCell(rule.msg, Modifier.width(82.dp)) { onUpdate(rule.copy(msg = it)) }
         EditableCell(rule.proc, Modifier.width(80.dp)) { onUpdate(rule.copy(proc = it)) }
         BitDropdownCell(
             current = rule.bit,
@@ -729,7 +734,7 @@ private fun EditableRuleRow(
             modifier = Modifier.width(70.dp),
             onSelect = { onUpdate(rule.copy(bit = it)) },
         )
-        EditableCell(rule.off, Modifier.width(58.dp)) { onUpdate(rule.copy(off = it)) }
+        EditableCell(rule.off, Modifier.width(72.dp)) { onUpdate(rule.copy(off = it)) }
         EditableCell(rule.len, Modifier.width(46.dp)) { onUpdate(rule.copy(len = it)) }
         EditableCell(rule.crit, Modifier.width(78.dp)) { onUpdate(rule.copy(crit = it)) }
         EditableCell(rule.value, Modifier.width(150.dp)) { onUpdate(rule.copy(value = it)) }
@@ -1558,6 +1563,13 @@ private fun TableTh(
             fontSize = 10.5f.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = (0.05f).sp,
+            // Headers must stay on a single line — narrow columns like
+            // "MESSAGE" / "OFFSET" otherwise wrap to two rows and visually
+            // collide with the row beneath. softWrap=false plus maxLines=1
+            // hard-clips on overflow, which is what we want here (the column
+            // is widened below where space allows).
+            softWrap = false,
+            maxLines = 1,
         )
     }
 }

@@ -737,9 +737,14 @@ private fun TopToolbarRow(
     onLoadParam: () -> Unit,
 ) {
     val c = pdaColors()
+    // Bottom-align the row so the title, the two label+input fields and the
+    // Load Param button share a single baseline at the input's bottom edge —
+    // CenterVertically here would float the single-line title and button to
+    // the row centre while the taller PdaField (label-on-top) clipped its
+    // bottom inputs below them, breaking visual alignment.
     Row(
         Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
@@ -747,6 +752,9 @@ private fun TopToolbarRow(
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             color = c.ink,
+            // Nudge the title baseline down so it sits flush with the input
+            // bottoms instead of the descender of the label text above them.
+            modifier = Modifier.padding(bottom = 4.dp),
         )
         // TODO: replace with active profile name once profile system is wired
         Box(Modifier.weight(1f))
