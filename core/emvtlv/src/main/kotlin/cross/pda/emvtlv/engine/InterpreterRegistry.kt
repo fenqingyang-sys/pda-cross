@@ -3,8 +3,20 @@ package cross.pda.emvtlv.engine
 import cross.pda.emvtlv.dict.BitFieldDict
 import cross.pda.emvtlv.dict.InternalLookupDict
 import cross.pda.emvtlv.dict.TagEnumDict
+import cross.pda.emvtlv.handler.AciAosaDirectHandler
 import cross.pda.emvtlv.handler.AflDirectHandler
+import cross.pda.emvtlv.handler.AmexCardInterfaceDirectHandler
+import cross.pda.emvtlv.handler.ArcDirectHandler
 import cross.pda.emvtlv.handler.CidDirectHandler
+import cross.pda.emvtlv.handler.CvmListDirectHandler
+import cross.pda.emvtlv.handler.CvmResultsDirectHandler
+import cross.pda.emvtlv.handler.IssuerScriptResultsDirectHandler
+import cross.pda.emvtlv.handler.KernelIdentifierDirectHandler
+import cross.pda.emvtlv.handler.McErrorIndicationDirectHandler
+import cross.pda.emvtlv.handler.McOutcomeParameterSetDirectHandler
+import cross.pda.emvtlv.handler.McUiRequestDataDirectHandler
+import cross.pda.emvtlv.handler.PciiDirectHandler
+import cross.pda.emvtlv.handler.ThirdPartyDataDirectHandler
 
 /**
  * Built-in EMV TLV interpreter registry.
@@ -70,6 +82,21 @@ class InterpreterRegistry(
             val seed = listOf(
                 DirectHandlerEntry("9F27", 1, CidDirectHandler),
                 DirectHandlerEntry("94", 1, AflDirectHandler),
+                // ---- EV3-Medium ----
+                DirectHandlerEntry("8A", 1, ArcDirectHandler),
+                DirectHandlerEntry("8E", 1, CvmListDirectHandler),
+                DirectHandlerEntry("9F34", 1, CvmResultsDirectHandler),
+                DirectHandlerEntry("DF4B", 4, PciiDirectHandler),
+                DirectHandlerEntry("DF31", 1, IssuerScriptResultsDirectHandler),
+                DirectHandlerEntry("9F5B", 8, IssuerScriptResultsDirectHandler),
+                DirectHandlerEntry("9F6E", 1, ThirdPartyDataDirectHandler),
+                DirectHandlerEntry("9F5D", 1, AciAosaDirectHandler),
+                DirectHandlerEntry("9F2A", 1, KernelIdentifierDirectHandler),
+                DirectHandlerEntry("9F70", 32, AmexCardInterfaceDirectHandler),
+                DirectHandlerEntry("DF8115", 4, McErrorIndicationDirectHandler),
+                DirectHandlerEntry("DF8116", 4, McUiRequestDataDirectHandler),
+                DirectHandlerEntry("DF8129", 4, McOutcomeParameterSetDirectHandler),
+                // ---- end EV3-Medium ----
             )
             return InterpreterRegistry(
                 direct = seed + extraDirect,
