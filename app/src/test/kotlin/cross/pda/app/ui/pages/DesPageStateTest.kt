@@ -225,4 +225,171 @@ class DesPageStateTest : StringSpec({
         result.isFailure shouldBe true
         result.exceptionOrNull()!!.message!! should contain("AES key")
     }
+
+    // ---- run() — UI label dispatch (mirrors the new design's labels) -------
+
+    "run: Single + ECB + Encrypt matches FIPS 81 first block" {
+        val result = DesPageState.run(
+            algoLabel = "Single",
+            modeLabel = "ECB",
+            operLabel = "Encrypt",
+            x952 = false,
+            dataHex = "4e6f772069732074",
+            keyHex = "0123456789abcdef",
+        )
+        result.getOrThrow() shouldBe "3FA40E8A984D4815"
+    }
+
+    "run: Triple without X9.52 expects a 16-byte key" {
+        val result = DesPageState.run(
+            algoLabel = "Triple",
+            modeLabel = "ECB",
+            operLabel = "Encrypt",
+            x952 = false,
+            dataHex = "0011223344556677",
+            keyHex = "0123456789ABCDEF23456789ABCDEF01", // 16 bytes
+        )
+        // 2-key TDES expands K1||K2 to K1||K2||K1, so this must succeed.
+        result.isSuccess shouldBe true
+        result.getOrThrow().length shouldBe 16
+    }
+
+    "run: Triple without X9.52 rejects a 24-byte key" {
+        val result = DesPageState.run(
+            algoLabel = "Triple",
+            modeLabel = "ECB",
+            operLabel = "Encrypt",
+            x952 = false,
+            dataHex = "0011223344556677",
+            keyHex = "0123456789ABCDEF23456789ABCDEF01456789ABCDEF0123",
+        )
+        result.isFailure shouldBe true
+        result.exceptionOrNull()!!.message!! should contain("16-byte")
+    }
+
+    "run: Triple with X9.52 matches the 24-byte 3-key vector" {
+        val result = DesPageState.run(
+            algoLabel = "Triple",
+            modeLabel = "ECB",
+            operLabel = "Encrypt",
+            x952 = true,
+            dataHex = "5468652071756663",
+            keyHex = "0123456789ABCDEF23456789ABCDEF01456789ABCDEF0123",
+        )
+        result.getOrThrow() shouldBe "A826FD8CE53B855F"
+    }
+
+    "run: Triple with X9.52 rejects a 16-byte key" {
+        val result = DesPageState.run(
+            algoLabel = "Triple",
+            modeLabel = "ECB",
+            operLabel = "Encrypt",
+            x952 = true,
+            dataHex = "5468652071756663",
+            keyHex = "0123456789ABCDEF23456789ABCDEF01",
+        )
+        result.isFailure shouldBe true
+        result.exceptionOrNull()!!.message!! should contain("24-byte")
+    }
+
+    "run: SM4 + ECB matches GB/T 32907-2016 vector" {
+        val result = DesPageState.run(
+            algoLabel = "SM4",
+            modeLabel = "ECB",
+            operLabel = "Encrypt",
+            x952 = false,
+            dataHex = "0123456789abcdeffedcba9876543210",
+            keyHex = "0123456789abcdeffedcba9876543210",
+        )
+        result.getOrThrow() shouldBe "681EDF34D206965E86B3E94F536E4246"
+    }
+
+    "run: AES + ECB matches NIST SP 800-38A F.1.1 block 1" {
+        val result = DesPageState.run(
+            algoLabel = "AES",
+            modeLabel = "ECB",
+            operLabel = "Encrypt",
+            x952 = false,
+            dataHex = "6bc1bee22e409f96e93d7e117393172a",
+            keyHex = "2b7e151628aed2a6abf7158809cf4f3c",
+        )
+        result.getOrThrow() shouldBe "3AD77BB40D7A3660A89ECAF32466EF97"
+    }
+
+    "run: 'None' mode is byte-identical to ECB-no-padding for aligned inputs" {
+        // Pending golden-vector verification against the legacy binary,
+        // we treat the legacy `None` cipher-mode as a synonym for raw ECB.
+        val none = DesPageState.run(
+            algoLabel = "Single",
+            modeLabel = "None",
+            operLabel = "Encrypt",
+            x952 = false,
+            dataHex = "4e6f772069732074",
+            keyHex = "0123456789abcdef",
+        ).getOrThrow()
+        val ecb = DesPageState.run(
+            algoLabel = "Single",
+            modeLabel = "ECB",
+            operLabel = "Encrypt",
+            x952 = false,
+            dataHex = "4e6f772069732074",
+            keyHex = "0123456789abcdef",
+        ).getOrThrow()
+        none shouldBe ecb
+    }
+
+    "run: CBC mode uses an all-zero IV of the algorithm's block size" {
+        val viaRun = DesPageState.run(
+            algoLabel = "Single",
+            modeLabel = "CBC",
+            operLabel = "Encrypt",
+            x952 = false,
+            dataHex = "0011223344556677",
+            keyHex = "0123456789abcdef",
+        ).getOrThrow()
+        val viaEncrypt = DesPageState.encrypt(
+            algorithm = DesPageState.Algorithm.DES,
+            keyHex = "0123456789abcdef",
+            ivHex = "0000000000000000", // 8-byte zero IV
+            dataHex = "0011223344556677",
+            mode = CipherMode.CBC,
+            padding = Padding.NO_PADDING,
+        ).getOrThrow()
+        viaRun shouldBe viaEncrypt
+    }
+
+    "run: Decrypt undoes Encrypt for the same labels" {
+        val ct = DesPageState.run(
+            algoLabel = "Triple",
+            modeLabel = "CBC",
+            operLabel = "Encrypt",
+            x952 = false,
+            dataHex = "0011223344556677",
+            keyHex = "0123456789ABCDEF23456789ABCDEF01",
+        ).getOrThrow()
+
+        val pt = DesPageState.run(
+            algoLabel = "Triple",
+            modeLabel = "CBC",
+            operLabel = "Decrypt",
+            x952 = false,
+            dataHex = ct,
+            keyHex = "0123456789ABCDEF23456789ABCDEF01",
+        ).getOrThrow()
+
+        pt shouldBe "0011223344556677"
+    }
+
+    "run: rejects an unknown algorithm label" {
+        val result = DesPageState.run(
+            algoLabel = "RC4",
+            modeLabel = "ECB",
+            operLabel = "Encrypt",
+            x952 = false,
+            dataHex = "00",
+            keyHex = "00",
+        )
+        result.isFailure shouldBe true
+        result.exceptionOrNull()!!.message!! should contain("RC4")
+    }
 })
