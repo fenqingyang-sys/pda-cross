@@ -77,9 +77,11 @@ import cross.pda.app.ui.dialogs.SetDataModal
 import cross.pda.app.ui.dialogs.SetRuleModal
 import cross.pda.app.ui.theme.pdaColors
 import cross.pda.app.ui.theme.pdaFonts
+import cross.pda.iso8583.Alignment as IsoAlignment
 import cross.pda.iso8583.BitSpec
 import cross.pda.iso8583.DataType
 import cross.pda.iso8583.Encoding
+import cross.pda.iso8583.LengthType
 import cross.pda.storage.Iso8583FieldProfile
 import cross.pda.storage.RuleData as StorageRuleData
 
@@ -372,12 +374,58 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
         }
         // --- Modal stack ---
         if (iso8583ModalOpen) {
+            // Hold the editable copy locally so Cancel reverts cleanly. We
+            // re-key on `profileVersion` so a successful Accept-then-reopen
+            // pulls in the freshly-persisted rows without stale edits.
+            val editingRows = remember(profileVersion, iso8583ModalOpen) {
+                mutableStateListOf<FieldRow>().apply { addAll(profileRows) }
+            }
             Iso8583BitsModal(
                 onDismiss = { iso8583ModalOpen = false },
-                rows = profileRows,
+                rows = editingRows,
                 canEdit = profileId != null,
+                onAdd = {
+                    // Pick the smallest free bit in 2..128 (mirrors
+                    // FieldEditorState.addRow). Bit 1 is reserved for the
+                    // secondary-bitmap flag and never edited.
+                    val used = editingRows.map { it.bit }.toSet()
+                    val nextBit = (2..128).firstOrNull { it !in used }
+                    if (nextBit != null) {
+                        editingRows.add(
+                            FieldRow(
+                                bit = nextBit,
+                                name = "",
+                                dataType = DataType.N,
+                                lengthType = LengthType.LLVAR,
+                                maxLength = 1,
+                                alignment = IsoAlignment.AUTO,
+                                padding = "",
+                            ),
+                        )
+                        // Keep the user-facing list bit-sorted to match the
+                        // PDA's `ORDER BY abs(bitno) ASC` query.
+                        val sorted = editingRows.sortedBy { kotlin.math.abs(it.bit) }
+                        editingRows.clear()
+                        editingRows.addAll(sorted)
+                    }
+                },
+                onUpdate = { idx, r ->
+                    if (idx in editingRows.indices) {
+                        editingRows[idx] = r
+                        // Re-sort defensively so a renumber settles on the
+                        // next render, matching FieldEditorState.updateRow.
+                        val sorted = editingRows.sortedBy { kotlin.math.abs(it.bit) }
+                        editingRows.clear()
+                        editingRows.addAll(sorted)
+                    }
+                },
+                onDelete = { idx ->
+                    if (idx in editingRows.indices) editingRows.removeAt(idx)
+                },
                 onSave = { newRows ->
                     profileId?.let { id ->
+                        // TODO: surface validation failures inline once we
+                        // wire FieldEditorState's checks into the modal.
                         runCatching { services.iso8583FieldDao.saveProfile(id, rowsToProfile(newRows)) }
                             .onSuccess {
                                 profileVersion++
