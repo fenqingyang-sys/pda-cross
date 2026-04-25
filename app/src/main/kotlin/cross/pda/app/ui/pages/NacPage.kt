@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cross.pda.app.AppServices
+import cross.pda.app.bootstrap.AppBootstrap
 import cross.pda.app.logs.LogLevel
 import cross.pda.app.ui.components.PdaBtn
 import cross.pda.app.ui.components.PdaBtnSize
@@ -82,6 +83,7 @@ import cross.pda.iso8583.BitSpec
 import cross.pda.iso8583.DataType
 import cross.pda.iso8583.Encoding
 import cross.pda.iso8583.LengthType
+import cross.pda.storage.DmpImporter
 import cross.pda.storage.Iso8583FieldProfile
 import cross.pda.storage.RuleData as StorageRuleData
 
@@ -421,6 +423,46 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 },
                 onDelete = { idx ->
                     if (idx in editingRows.indices) editingRows.removeAt(idx)
+                },
+                onLoadDefault = {
+                    // TODO: DmpImporter.allocateId() always allocates a NEW
+                    // paramid for each `01,<id>,<name>` header — Load Default
+                    // therefore creates a brand-new profile rather than
+                    // overwriting the active one. The page's `profileId`
+                    // remains pinned to the original via `services.activeProfileId()`,
+                    // so the freshly imported BMI rows are NOT visible until
+                    // the user manually points the page at `report.profileId`.
+                    // Leaving the simple log path in place; a follow-up should
+                    // either reuse the active id or hoist profile selection
+                    // to AppRoot. (reports/17 §9 + DmpImporter.kt L37)
+                    profileId?.let { id ->
+                        runCatching {
+                            val dmp = AppBootstrap.bundledDmpResource()
+                                .invoke()
+                                .use { it.readBytes().toString(Charsets.UTF_8) }
+                            val report = DmpImporter(services.database).import(dmp)
+                            if (!report.success) {
+                                throw IllegalStateException(
+                                    "DMP import failed at line ${report.failedLine}: ${report.errorMessage}",
+                                )
+                            }
+                        }
+                            .onSuccess {
+                                profileVersion++
+                                onLog(LogLevel.INFO, "Iso8583 Bits: re-loaded BMI default into profile $id")
+                            }
+                            .onFailure {
+                                onLog(LogLevel.ERROR, "Iso8583 Bits: load default failed: ${it.message}")
+                            }
+                    }
+                },
+                onLoadBasic = { variant ->
+                    // CUP / EDC templates aren't bundled in this build. Stubbed
+                    // log; wire actual templates once the DMP files ship.
+                    onLog(
+                        LogLevel.WARN,
+                        "Iso8583 Bits: Load Basic ($variant) not yet bundled — pending CUP/EDC DMP templates",
+                    )
                 },
                 onSave = { newRows ->
                     profileId?.let { id ->

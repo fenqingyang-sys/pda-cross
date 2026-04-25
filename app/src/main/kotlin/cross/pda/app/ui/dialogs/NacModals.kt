@@ -1,5 +1,7 @@
 package cross.pda.app.ui.dialogs
 
+import androidx.compose.foundation.ContextMenuArea
+import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.TooltipArea
 import androidx.compose.foundation.background
@@ -98,10 +100,20 @@ fun Iso8583BitsModal(
     onAdd: () -> Unit,
     onUpdate: (index: Int, row: FieldRow) -> Unit,
     onDelete: (index: Int) -> Unit,
+    onLoadDefault: () -> Unit,
+    onLoadBasic: (variant: String) -> Unit,
     onSave: (List<FieldRow>) -> Unit,
 ) {
     val c = pdaColors()
+    // Right-click confirmation flows — match the original Windows PDA's
+    // context menu Add/Delete/Reset behaviour (reports/17 §6, §9). Hoisted
+    // here so each menu item just flips the flag and the corresponding
+    // ConfirmModal renders on top.
+    var askDeleteFor by remember { mutableStateOf<Int?>(null) }
+    var askLoadDefault by remember { mutableStateOf(false) }
+    var askLoadBasic by remember { mutableStateOf<String?>(null) } // "CUP" | "EDC" | null
     PdaModal(
+        // TODO: cancel-without-save confirm — reports/17 §9
         onDismiss = onDismiss,
         title = "Iso8583 Bits Setting",
         sub = "${rows.size} bits configured",
@@ -124,7 +136,7 @@ fun Iso8583BitsModal(
         footer = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Icons.Outlined.Info, null, tint = c.ink3, modifier = Modifier.size(11.dp))
-                Text("Edit cells inline · ⌘S to save preset", fontSize = 11.5f.sp, color = c.ink3)
+                Text("Edit cells inline · right-click for menu · ⌘S to save preset", fontSize = 11.5f.sp, color = c.ink3)
             }
             Box(Modifier.weight(1f))
             PdaBtn(label = "Cancel", onClick = onDismiss, size = PdaBtnSize.Small)
@@ -143,27 +155,126 @@ fun Iso8583BitsModal(
         Column(Modifier.fillMaxSize()) {
             BitTableHeader()
             if (rows.isEmpty()) {
-                Box(
-                    Modifier.fillMaxSize().padding(24.dp),
-                    contentAlignment = Alignment.Center,
+                // Empty state still exposes the right-click menu so the user
+                // can `New` / `Load Default` into a fresh table. `Delete` is
+                // omitted — there is no row to delete.
+                ContextMenuArea(
+                    items = {
+                        listOf(
+                            ContextMenuItem("New") { onAdd() },
+                            ContextMenuItem("Load Default") { askLoadDefault = true },
+                            ContextMenuItem("Load Basic — CUP") { askLoadBasic = "CUP" },
+                            ContextMenuItem("Load Basic — EDC") { askLoadBasic = "EDC" },
+                        )
+                    },
                 ) {
-                    Text(
-                        "No fields defined for the active profile.",
-                        color = c.ink4, fontSize = 12.sp,
-                    )
+                    Box(
+                        Modifier.fillMaxSize().padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "No fields defined for the active profile.",
+                            color = c.ink4, fontSize = 12.sp,
+                        )
+                    }
                 }
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
                     itemsIndexed(rows) { i, row ->
-                        BitTableRow(
-                            row = row,
-                            even = i % 2 == 0,
-                            onUpdate = { updated -> onUpdate(i, updated) },
-                            onDelete = { onDelete(i) },
-                        )
+                        ContextMenuArea(
+                            items = {
+                                listOf(
+                                    ContextMenuItem("New") { onAdd() },
+                                    ContextMenuItem("Delete") { askDeleteFor = i },
+                                    ContextMenuItem("Load Default") { askLoadDefault = true },
+                                    ContextMenuItem("Load Basic — CUP") { askLoadBasic = "CUP" },
+                                    ContextMenuItem("Load Basic — EDC") { askLoadBasic = "EDC" },
+                                )
+                            },
+                        ) {
+                            BitTableRow(
+                                row = row,
+                                even = i % 2 == 0,
+                                onUpdate = { updated -> onUpdate(i, updated) },
+                                onDelete = { onDelete(i) },
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+    // Stack confirm modals on top of the main shell. Each is a thin
+    // Yes/No wrapper around PdaModal — see [ConfirmModal] below.
+    askDeleteFor?.let { idx ->
+        ConfirmModal(
+            title = "Delete Bit",
+            message = "Are you sure to delete current row ?",
+            onConfirm = {
+                onDelete(idx)
+                askDeleteFor = null
+            },
+            onDismiss = { askDeleteFor = null },
+        )
+    }
+    if (askLoadDefault) {
+        ConfirmModal(
+            title = "Load Default",
+            message = "Are you sure to load default setting ?",
+            onConfirm = {
+                onLoadDefault()
+                askLoadDefault = false
+            },
+            onDismiss = { askLoadDefault = false },
+        )
+    }
+    askLoadBasic?.let { variant ->
+        ConfirmModal(
+            title = "Load Basic — $variant",
+            message = "Are you sure to load $variant default setting ?",
+            onConfirm = {
+                onLoadBasic(variant)
+                askLoadBasic = null
+            },
+            onDismiss = { askLoadBasic = null },
+        )
+    }
+}
+
+/**
+ * Small Yes/No confirmation modal modelled on [PdaModal].
+ *
+ * Used for the right-click flows in [Iso8583BitsModal] (Delete row, Load
+ * Default, Load Basic — CUP/EDC) so the prompts mirror the original
+ * Windows PDA's verbatim strings (reports/17 §9). ESC / scrim click
+ * routes through [onDismiss] like every other PdaModal.
+ */
+@Composable
+fun ConfirmModal(
+    title: String,
+    message: String,
+    confirmLabel: String = "Yes",
+    cancelLabel: String = "No",
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    PdaModal(
+        onDismiss = onDismiss,
+        title = title,
+        width = 360.dp,
+        footer = {
+            Box(Modifier.weight(1f))
+            PdaBtn(label = cancelLabel, onClick = onDismiss, size = PdaBtnSize.Small)
+            PdaBtn(
+                label = confirmLabel,
+                onClick = onConfirm,
+                size = PdaBtnSize.Small,
+                variant = PdaBtnVariant.Primary,
+            )
+        },
+    ) {
+        Box(Modifier.padding(18.dp)) {
+            Text(message, fontSize = 12.sp, color = pdaColors().ink2)
         }
     }
 }
