@@ -21,6 +21,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cross.pda.app.logs.LogLevel
+import cross.pda.app.ui.dialogs.FieldEditorDialog
+import cross.pda.storage.Database
 
 /**
  * Nac tab (Dialog 134 reimagined for macOS), offline subset.
@@ -48,6 +51,16 @@ fun NacPage(onLog: (LogLevel, String) -> Unit) {
     var sendStructured by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
+    // Field Editor state. The editor uses a tab-scoped in-memory SQLite
+    // database; .dmp Import/Export inside the dialog is the persistence
+    // story until Phase 5 wires a global on-disk profile store.
+    val editorDb = remember { Database.inMemory() }
+    DisposableEffect(editorDb) {
+        onDispose { editorDb.close() }
+    }
+    var fieldEditorOpen by remember { mutableStateOf(false) }
+    val editorParamId = 1
+
     // Offline mode — controls are rendered only to preserve the feature map
     // of the original Dialog 134. They are all disabled, so no user input
     // reaches these values; Phase 7 will promote them to real state.
@@ -63,7 +76,14 @@ fun NacPage(onLog: (LogLevel, String) -> Unit) {
         Modifier.fillMaxSize().padding(16.dp).verticalScroll(scroll),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("NAC Host Simulator", style = MaterialTheme.typography.headlineSmall)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("NAC Host Simulator", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.width(16.dp))
+            OutlinedButton(onClick = { fieldEditorOpen = true }) { Text("Field Editor") }
+        }
 
         // -------------- Recv pane --------------
         Text("Recv (hex)", style = MaterialTheme.typography.titleMedium)
@@ -192,6 +212,14 @@ fun NacPage(onLog: (LogLevel, String) -> Unit) {
                 Text("ClientAuth")
             }
         }
+    }
+
+    if (fieldEditorOpen) {
+        FieldEditorDialog(
+            database = editorDb,
+            paramId = editorParamId,
+            onClose = { fieldEditorOpen = false },
+        )
     }
 }
 
