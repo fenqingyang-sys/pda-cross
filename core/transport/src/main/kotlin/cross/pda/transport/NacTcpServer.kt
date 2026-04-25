@@ -1,0 +1,357 @@
+package cross.pda.transport
+
+import cross.pda.nac.FrameCodec
+import cross.pda.nac.FrameSpec
+import cross.pda.nac.LengthFormat
+import java.io.DataInputStream
+import java.io.EOFException
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
+import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLServerSocket
+
+/**
+ * NAC host simulator TCP/SSL server. Listens for POS connections, decodes
+ * each request frame using the configured [FrameSpec], delegates to a
+ * pluggable [NacResponder] for the reply payload, and writes the reply
+ * back wrapped in the same frame format.
+ *
+ * Mirrors reports/12 §3 ("Listen / Receive / Auto Response") at the
+ * transport layer. Higher-level concerns (rule matching, ARQC, plugins)
+ * live in the responder implementation.
+ *
+ * Threading model:
+ *  - one acceptor thread runs `accept()` in a tight loop;
+ *  - one cached executor handles each accepted connection on its own
+ *    worker thread;
+ *  - [stop] interrupts and joins everything; it is safe to call from any
+ *    thread, including the JVM shutdown hook.
+ *
+ * @param config    listen-side configuration; see [NacServerConfig].
+ * @param responder strategy that turns a request payload into a reply
+ *                  payload. Called on the worker thread.
+ * @param idleTimeoutMillisOverride **internal**. Tests pass a sub-second
+ *                  override here so they don't have to wait the
+ *                  config-default 60s. Production code leaves this null
+ *                  and the value comes from [NacServerConfig.idleTimeoutSeconds].
+ */
+class NacTcpServer(
+    private val config: NacServerConfig,
+    private val responder: NacResponder,
+    internal val idleTimeoutMillisOverride: Long? = null,
+) {
+    init {
+        require(config.frameSpec.lengthFormat != LengthFormat.NONE) {
+            "NacTcpServer requires a length-prefixed frame format; got NONE. " +
+                "Switch FrameSpec to BCD or ASCII (see reports/12 §4.3)."
+        }
+        require(config.idleTimeoutSeconds > 0) {
+            "idleTimeoutSeconds must be positive, got ${config.idleTimeoutSeconds}"
+        }
+        require(config.port in 0..65_535) {
+            "port must be 0..65535, got ${config.port}"
+        }
+    }
+
+    private val running = AtomicBoolean(false)
+    // CopyOnWriteArraySet gives snapshot-safe iteration in stop() while
+    // worker threads are concurrently removing themselves on disconnect.
+    private val activeSockets: MutableSet<Socket> = CopyOnWriteArraySet()
+
+    private var serverSocket: ServerSocket? = null
+    private var acceptorThread: Thread? = null
+    private var workers: ExecutorService? = null
+
+    /**
+     * Bound port. Available only after [start]; before that, returns -1.
+     * After [stop], the cached value is kept so callers can log it.
+     */
+    @Volatile
+    var boundPort: Int = -1
+        private set
+
+    private val idleTimeoutMillis: Int
+        get() {
+            val raw = idleTimeoutMillisOverride
+                ?: (config.idleTimeoutSeconds.toLong() * 1_000L)
+            // Clamp to Int range; sub-second overrides become small ints
+            // which Socket.setSoTimeout supports natively.
+            return raw.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+        }
+
+    /**
+     * Bind, start accepting, and return immediately. The accept loop runs
+     * on a daemon background thread until [stop] is called.
+     *
+     * Calling [start] more than once without an intervening [stop] throws.
+     */
+    fun start() {
+        check(running.compareAndSet(false, true)) {
+            "NacTcpServer already started; call stop() before start()."
+        }
+        val socket = try {
+            openServerSocket()
+        } catch (t: Throwable) {
+            running.set(false)
+            throw t
+        }
+        serverSocket = socket
+        boundPort = socket.localPort
+
+        // Cached pool: spawn-on-demand, reuse idle threads, daemons so
+        // they don't keep the JVM alive on shutdown hook paths.
+        val pool = Executors.newCachedThreadPool { r ->
+            Thread(r, "nac-tcp-worker").apply { isDaemon = true }
+        }
+        workers = pool
+
+        val accept = Thread({ runAcceptLoop(socket, pool) }, "nac-tcp-acceptor")
+        accept.isDaemon = true
+        acceptorThread = accept
+        accept.start()
+    }
+
+    /**
+     * Close the listening socket, close all live client sockets, and join
+     * the worker pool. Safe to call from any thread; idempotent (a second
+     * call is a no-op).
+     */
+    fun stop() {
+        if (!running.compareAndSet(true, false)) return
+
+        // 1. Close listening socket — unblocks the acceptor's accept().
+        try {
+            serverSocket?.close()
+        } catch (_: IOException) {
+            // best-effort: socket may already be closed.
+        }
+
+        // 2. Close all live client sockets — unblocks workers stuck on read.
+        val snapshot = activeSockets.toList()
+        for (s in snapshot) {
+            try {
+                s.close()
+            } catch (_: IOException) {
+                // best-effort.
+            }
+        }
+        activeSockets.clear()
+
+        // 3. Join acceptor thread.
+        acceptorThread?.let {
+            it.interrupt()
+            it.join(2_000)
+        }
+        acceptorThread = null
+
+        // 4. Shut down worker pool.
+        workers?.let { pool ->
+            pool.shutdownNow()
+            try {
+                pool.awaitTermination(2, TimeUnit.SECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+        workers = null
+        serverSocket = null
+    }
+
+    // ---- internals ---------------------------------------------------------
+
+    private fun openServerSocket(): ServerSocket {
+        val ssl = config.ssl
+        return if (ssl == null) {
+            ServerSocket(config.port)
+        } else {
+            buildSslServerSocket(ssl)
+        }
+    }
+
+    private fun buildSslServerSocket(ssl: SslConfig): SSLServerSocket {
+        val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
+        kmf.init(ssl.keyStore, ssl.keyStorePassword)
+        // No explicit TrustManager: rely on JVM defaults. mTLS callers who
+        // need a custom truststore should layer it onto the JVM's
+        // javax.net.ssl.trustStore property — keeps SslConfig minimal.
+        val ctx = SSLContext.getInstance("TLS")
+        ctx.init(kmf.keyManagers, null, java.security.SecureRandom())
+        val factory = ctx.serverSocketFactory
+        val sock = factory.createServerSocket(config.port) as SSLServerSocket
+        if (ssl.clientAuth) sock.needClientAuth = true
+        return sock
+    }
+
+    private fun runAcceptLoop(socket: ServerSocket, pool: ExecutorService) {
+        while (running.get() && !socket.isClosed) {
+            val client: Socket = try {
+                socket.accept()
+            } catch (_: SocketException) {
+                // Listening socket was closed — normal shutdown path.
+                break
+            } catch (_: IOException) {
+                // Other I/O failure on accept; bail out of the loop.
+                break
+            }
+            activeSockets.add(client)
+            try {
+                pool.execute { handleClient(client) }
+            } catch (re: java.util.concurrent.RejectedExecutionException) {
+                // Pool already shut down (stop() raced). Close the socket.
+                activeSockets.remove(client)
+                try { client.close() } catch (_: IOException) { /* best-effort */ }
+            }
+        }
+    }
+
+    private fun handleClient(client: Socket) {
+        try {
+            client.soTimeout = idleTimeoutMillis
+            val input = DataInputStream(client.getInputStream())
+            val output = client.getOutputStream()
+
+            while (running.get() && !client.isClosed) {
+                val request = try {
+                    readOneFrame(input, config.frameSpec) ?: break // EOF
+                } catch (_: InterruptedIOException) {
+                    // soTimeout fired with no bytes read — idle timeout.
+                    break
+                } catch (_: EOFException) {
+                    // Peer closed mid-frame; treat as disconnect.
+                    break
+                } catch (_: IOException) {
+                    break
+                }
+
+                val responsePayload = try {
+                    responder.respond(request)
+                } catch (_: Exception) {
+                    // Responder failure shouldn't take the server down;
+                    // close this connection only.
+                    break
+                }
+                val responseFrame = FrameCodec.encode(responsePayload, config.frameSpec)
+                try {
+                    output.write(responseFrame)
+                    output.flush()
+                } catch (_: IOException) {
+                    break
+                }
+
+                if (config.oneTxn) break
+            }
+        } finally {
+            activeSockets.remove(client)
+            try { client.close() } catch (_: IOException) { /* best-effort */ }
+        }
+    }
+
+    /**
+     * Reads exactly one outer frame off [input] using [spec]'s header +
+     * length-prefix conventions, then hands the assembled bytes to
+     * [FrameCodec.decode] for validation. Returns the inner payload, or
+     * `null` if the stream ended cleanly before any frame began.
+     */
+    private fun readOneFrame(input: DataInputStream, spec: FrameSpec): ByteArray? {
+        val frame = readFrameBytes(input, spec) ?: return null
+        return FrameCodec.decode(frame, spec).payload
+    }
+
+    private fun readFrameBytes(input: DataInputStream, spec: FrameSpec): ByteArray? {
+        // 1. Header (if any): clean EOF here means peer hung up between
+        //    transactions, which is fine.
+        val header = if (spec.header.isNotEmpty()) {
+            val buf = ByteArray(spec.header.size)
+            val first = input.read()
+            if (first == -1) return null
+            buf[0] = first.toByte()
+            if (buf.size > 1) input.readFully(buf, 1, buf.size - 1)
+            buf
+        } else {
+            ByteArray(0)
+        }
+
+        // 2. Length prefix.
+        val (lenBytes, payloadLen) = when (spec.lengthFormat) {
+            LengthFormat.BCD -> {
+                val buf = ByteArray(2)
+                if (header.isEmpty()) {
+                    val first = input.read()
+                    if (first == -1) return null
+                    buf[0] = first.toByte()
+                    input.readFully(buf, 1, 1)
+                } else {
+                    input.readFully(buf)
+                }
+                buf to bcdToInt(buf)
+            }
+            LengthFormat.ASCII -> {
+                val buf = ByteArray(4)
+                if (header.isEmpty()) {
+                    val first = input.read()
+                    if (first == -1) return null
+                    buf[0] = first.toByte()
+                    input.readFully(buf, 1, 3)
+                } else {
+                    input.readFully(buf)
+                }
+                buf to asciiToInt(buf)
+            }
+            LengthFormat.NONE -> {
+                // Guarded by the init { } require() above. Reaching here
+                // would be a bug in the class.
+                error("unreachable: NONE rejected at construction")
+            }
+        }
+
+        // 3. Payload.
+        val payload = ByteArray(payloadLen)
+        if (payloadLen > 0) input.readFully(payload)
+
+        // 4. Reassemble for FrameCodec.decode (single source of truth on
+        //    bounds / digit validation).
+        val out = ByteArray(header.size + lenBytes.size + payload.size)
+        var offset = 0
+        header.copyInto(out, offset); offset += header.size
+        lenBytes.copyInto(out, offset); offset += lenBytes.size
+        payload.copyInto(out, offset)
+        return out
+    }
+
+    private companion object {
+        private fun bcdToInt(b: ByteArray): Int {
+            val n0 = (b[0].toInt() ushr 4) and 0xF
+            val n1 = b[0].toInt() and 0xF
+            val n2 = (b[1].toInt() ushr 4) and 0xF
+            val n3 = b[1].toInt() and 0xF
+            // Defer digit-range validation to FrameCodec.decode; if a nibble
+            // is >9 the assembled frame round-trip will throw and the
+            // worker exits cleanly.
+            return (n0 and 0xF) * 1000 + (n1 and 0xF) * 100 +
+                (n2 and 0xF) * 10 + (n3 and 0xF)
+        }
+
+        private fun asciiToInt(b: ByteArray): Int {
+            var v = 0
+            for (i in 0 until 4) {
+                val ch = b[i].toInt() and 0xFF
+                if (ch in 0x30..0x39) {
+                    v = v * 10 + (ch - 0x30)
+                } else {
+                    // Same comment as bcdToInt: let FrameCodec validate.
+                    return 0
+                }
+            }
+            return v
+        }
+    }
+}
