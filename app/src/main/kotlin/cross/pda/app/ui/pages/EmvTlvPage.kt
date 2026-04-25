@@ -10,9 +10,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -25,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -34,8 +39,10 @@ import cross.pda.app.logs.LogLevel
 import cross.pda.codec.Hex
 import cross.pda.emvtlv.TlvNode
 import cross.pda.storage.Database
+import cross.pda.storage.EmvSpec
 import cross.pda.storage.EmvTagDao
 import cross.pda.storage.EmvTagSeed
+import cross.pda.storage.PageParamDao
 
 /**
  * EmvTLV analyser tab — a thin Compose shell over [EmvTlvPageState].
@@ -58,6 +65,7 @@ import cross.pda.storage.EmvTagSeed
 fun EmvTlvPage(onLog: (LogLevel, String) -> Unit) {
     val database = remember { Database.inMemory() }
     val dao = remember(database) { EmvTagDao(database) }
+    val pageParamDao = remember(database) { PageParamDao(database) }
     DisposableEffect(database) {
         onDispose { database.close() }
     }
@@ -67,7 +75,12 @@ fun EmvTlvPage(onLog: (LogLevel, String) -> Unit) {
             onLog(LogLevel.INFO, "EmvTLV: seeded $inserted dictionary rows")
         }
     }
-    val state = remember(dao) { EmvTlvPageState(tagLookup = TagLookup.fromDao(dao)) }
+    val state = remember(dao, pageParamDao) {
+        EmvTlvPageState(
+            tagLookup = TagLookup.fromDao(dao),
+            params = PageParamEmvTlvParams(pageParamDao),
+        )
+    }
     EmvTlvPageContent(state = state, onLog = onLog)
 }
 
@@ -96,6 +109,12 @@ internal fun EmvTlvPageContent(
             highlightedTagPath = state.highlightedTagPath,
             interpreterResult = state.interpreterResult,
             errorMessage = state.errorMessage,
+            currentSpec = state.currentSpec,
+            ffAsNull = state.ffAsNull,
+            isoMode = state.isoMode,
+            isoLen = state.isoLen,
+            bcdLen = state.bcdLen,
+            showComment = state.showComment,
         )
     }
 
@@ -108,11 +127,34 @@ internal fun EmvTlvPageContent(
         Text("EMV TLV Analyser", style = MaterialTheme.typography.headlineSmall)
 
         Text(
-            "ISO/BER-TLV mode. FF padding is treated as null. Interpret is " +
-                "data-driven: bit-field, enum and direct handlers come from the " +
-                "bundled PDA dump (38 bit-field tags, 9 enum tags, plus CID/AFL).",
+            "ISO/BER-TLV mode. Interpret is data-driven: bit-field, enum and " +
+                "direct handlers come from the bundled PDA dump (~30 (tag, spec) " +
+                "pairs across General/PBOC-UP/MasterCard/VISA/JCB/AMEX/Discover).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        // ---- Settings row (page-9 params) -------------------------------
+        EmvTlvSettingsRow(
+            currentSpec = snapshot.currentSpec,
+            ffAsNull = snapshot.ffAsNull,
+            showComment = snapshot.showComment,
+            isoMode = snapshot.isoMode,
+            isoLen = snapshot.isoLen,
+            bcdLen = snapshot.bcdLen,
+            onSpecChange = { spec ->
+                state.setSpec(spec)
+                revision++
+                onLog(LogLevel.INFO, "EmvTLV Spec: ${spec.name}")
+            },
+            onFfAsNullChange = { value ->
+                state.setFfAsNull(value)
+                revision++
+            },
+            onShowCommentChange = { value ->
+                state.setShowComment(value)
+                revision++
+            },
         )
 
         // ---- Hex input ---------------------------------------------------
@@ -250,7 +292,109 @@ private data class EmvTlvSnapshot(
     val highlightedTagPath: List<Int>?,
     val interpreterResult: String?,
     val errorMessage: String?,
+    val currentSpec: EmvSpec,
+    val ffAsNull: Boolean,
+    val isoMode: Int,
+    val isoLen: Int,
+    val bcdLen: Boolean,
+    val showComment: Boolean,
 )
+
+/**
+ * The 6-control "Settings" row above the hex input. Three controls
+ * (`Spec`, `FF as null`, `Show comment`) are live; the remaining three
+ * (`IsoMode`, `IsoLen`, `BcdLen`) render as disabled placeholders so
+ * the feature map matches the reverse-engineering docs. Wiring those
+ * three is a follow-up once the parser supports non-ISO modes.
+ */
+@Composable
+private fun EmvTlvSettingsRow(
+    currentSpec: EmvSpec,
+    ffAsNull: Boolean,
+    showComment: Boolean,
+    isoMode: Int,
+    isoLen: Int,
+    bcdLen: Boolean,
+    onSpecChange: (EmvSpec) -> Unit,
+    onFfAsNullChange: (Boolean) -> Unit,
+    onShowCommentChange: (Boolean) -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        SpecDropdown(currentSpec = currentSpec, onSpecChange = onSpecChange)
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = ffAsNull, onCheckedChange = onFfAsNullChange)
+            Text("FF as null", style = MaterialTheme.typography.bodySmall)
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = showComment, onCheckedChange = onShowCommentChange)
+            Text("Show comment", style = MaterialTheme.typography.bodySmall)
+        }
+
+        // Disabled placeholders — wiring lands when the parser supports
+        // these modes. Rendered to keep the layout aligned with the
+        // reverse-engineered PDA tab.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = bcdLen, onCheckedChange = {}, enabled = false)
+            Text(
+                "BcdLen (TODO)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Text(
+            "IsoMode=$isoMode · IsoLen=$isoLen (TODO)",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * Plain Compose dropdown for [EmvSpec]. Uses a Button + [DropdownMenu]
+ * rather than `ExposedDropdownMenuBox` to avoid the experimental
+ * Material3 API on desktop. Items are listed in [EmvSpec.entries]
+ * declaration order, which matches the ascending bitmask code in the
+ * legacy PDA dropdown.
+ */
+@Composable
+private fun SpecDropdown(
+    currentSpec: EmvSpec,
+    onSpecChange: (EmvSpec) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(
+            onClick = { expanded = true },
+            modifier = Modifier.width(220.dp),
+        ) {
+            Text(
+                "Spec: ${currentSpec.name} (code=${currentSpec.code})",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            for (spec in EmvSpec.entries) {
+                DropdownMenuItem(
+                    text = { Text("${spec.name}  (code=${spec.code})") },
+                    onClick = {
+                        onSpecChange(spec)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun GraphPane(

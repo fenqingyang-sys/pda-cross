@@ -1,6 +1,7 @@
 package cross.pda.app.ui.pages
 
 import cross.pda.storage.Database
+import cross.pda.storage.EmvSpec
 import cross.pda.storage.EmvTagDao
 import cross.pda.storage.EmvTagSeed
 import io.kotest.core.spec.style.StringSpec
@@ -33,11 +34,21 @@ class EmvTlvPageStateTest : StringSpec({
             "5004" + "56495341" +
             "9F3806" + "9F02069F1A02"
 
-    fun newState(): EmvTlvPageState {
+    /**
+     * Build a fresh state holder for each test. We seed the dictionary
+     * so name lookups exercise the production path, and pin
+     * `ffAsNull = true` via an in-memory params store to preserve the
+     * behaviour the original test suite was written against
+     * (the production default is `false`, matching the EXE's
+     * `t_paramitem` default of 0).
+     */
+    fun newState(
+        params: EmvTlvParams = InMemoryEmvTlvParams(EmvTlvParamSet(ffAsNull = true)),
+    ): EmvTlvPageState {
         val db = Database.inMemory()
         val dao = EmvTagDao(db)
         EmvTagSeed.seedIfEmpty(dao)
-        return EmvTlvPageState(tagLookup = TagLookup.fromDao(dao))
+        return EmvTlvPageState(tagLookup = TagLookup.fromDao(dao), params = params)
     }
 
     // ---------------------------------------------------------------
@@ -372,4 +383,163 @@ class EmvTlvPageStateTest : StringSpec({
         state.setSearchQuery("9F02")
         state.searchQuery shouldBe "9F02"
     }
+
+    // ---------------------------------------------------------------
+    // EV3-Wire: page-9 parameters
+    // ---------------------------------------------------------------
+
+    "interpret with spec=GENERAL still resolves TVR through bit-field handler" {
+        val state = newState()
+        state.setSpec(EmvSpec.GENERAL)
+        state.setInputHex("9505" + "8000048000")
+        state.analyse()
+        state.interpret("95") shouldBe true
+
+        val out = state.interpreterResult!!
+        out shouldContain "Byte 1 Bit 8"
+    }
+
+    "interpret on tag 9F71 dispatches via spec=AMEX direct handler" {
+        val state = newState()
+        state.setSpec(EmvSpec.AMEX)
+        // Mobile CVM Results: 3-byte AMEX direct handler (PDA EV3-Easy).
+        state.setInputHex("9F7103" + "000000")
+        state.analyse()
+        state.interpret("9F71") shouldBe true
+
+        val out = state.interpreterResult!!
+        out shouldContainIgnoringCase "Mobile CVM"
+    }
+
+    "interpret on tag 9F10 (IAD) returns BOTH VSDC and PBOC views" {
+        val state = newState()
+        state.setSpec(EmvSpec.GENERAL)
+        // 7-byte VSDC-shaped IAD: byte 1 length=06, then 6 bytes.
+        state.setInputHex("9F1007" + "06010A0300000F")
+        state.analyse()
+        state.interpret("9F10") shouldBe true
+
+        val out = state.interpreterResult!!
+        // The hard handler's output contains both the VSDC and PBOC
+        // section headers.
+        out shouldContainIgnoringCase "VSDC"
+        out shouldContainIgnoringCase "PBOC"
+    }
+
+    "setSpec persists immediately via the params backing store" {
+        val backing = RecordingParams()
+        val state = newState(params = backing)
+        state.setSpec(EmvSpec.MASTERCARD)
+
+        state.currentSpec shouldBe EmvSpec.MASTERCARD
+        backing.lastSaved shouldNotBe null
+        backing.lastSaved!!.emvSpec shouldBe EmvSpec.MASTERCARD
+        backing.saveCalls shouldBe 1
+    }
+
+    "setFfAsNull persists immediately and changes parser behaviour" {
+        val backing = RecordingParams(initial = EmvTlvParamSet(ffAsNull = true))
+        val state = newState(params = backing)
+
+        // Default loaded state honours ffAsNull=true: trailing FF is padding.
+        state.setInputHex("9F0206" + "000000010000" + "FFFF")
+        state.analyse()
+        state.errorMessage shouldBe null
+
+        // Flip to false -> trailing FF triggers a parse error.
+        state.setFfAsNull(false)
+        backing.lastSaved!!.ffAsNull shouldBe false
+        state.analyse()
+        state.errorMessage shouldNotBe null
+    }
+
+    "setShowComment persists" {
+        val backing = RecordingParams()
+        val state = newState(params = backing)
+        state.setShowComment(false)
+
+        state.showComment shouldBe false
+        backing.lastSaved!!.showComment shouldBe false
+    }
+
+    "setIsoMode / setIsoLen / setBcdLen persist (placeholders for future feature)" {
+        val backing = RecordingParams()
+        val state = newState(params = backing)
+        state.setIsoMode(2)
+        state.setIsoLen(3)
+        state.setBcdLen(true)
+
+        state.isoMode shouldBe 2
+        state.isoLen shouldBe 3
+        state.bcdLen shouldBe true
+
+        val saved = backing.lastSaved!!
+        saved.isoMode shouldBe 2
+        saved.isoLen shouldBe 3
+        saved.bcdLen shouldBe true
+    }
+
+    "constructor honours the params.load() values for every field" {
+        val initial = EmvTlvParamSet(
+            emvSpec = EmvSpec.JCB,
+            ffAsNull = true,
+            isoMode = 1,
+            isoLen = 2,
+            bcdLen = true,
+            showComment = false,
+        )
+        val state = newState(params = InMemoryEmvTlvParams(initial))
+        state.currentSpec shouldBe EmvSpec.JCB
+        state.ffAsNull shouldBe true
+        state.isoMode shouldBe 1
+        state.isoLen shouldBe 2
+        state.bcdLen shouldBe true
+        state.showComment shouldBe false
+    }
+
+    "clear preserves persisted parameters" {
+        val backing = RecordingParams(
+            initial = EmvTlvParamSet(emvSpec = EmvSpec.VISA, ffAsNull = true),
+        )
+        val state = newState(params = backing)
+        state.setInputHex("9F0206000000010000")
+        state.analyse()
+        state.clear()
+
+        state.currentSpec shouldBe EmvSpec.VISA
+        state.ffAsNull shouldBe true
+    }
+
+    "interpret error message names the current spec for diagnosis" {
+        val state = newState()
+        state.setSpec(EmvSpec.AMEX)
+        // 9F02 has no registered interpreter at any spec; expect the
+        // error to mention the selected spec by name so the user can
+        // course-correct.
+        state.setInputHex("9F0206" + "000000010000")
+        state.analyse()
+        state.interpret("9F02") shouldBe false
+        state.errorMessage!! shouldContain "AMEX"
+    }
 })
+
+/**
+ * Test double for [EmvTlvParams] that records every save() and
+ * surfaces the latest snapshot. Initial state is configurable so a
+ * test can verify both the load-time and save-time contracts.
+ */
+private class RecordingParams(
+    private val initial: EmvTlvParamSet = EmvTlvParamSet(),
+) : EmvTlvParams {
+    var saveCalls: Int = 0
+        private set
+    var lastSaved: EmvTlvParamSet? = null
+        private set
+
+    override fun load(): EmvTlvParamSet = lastSaved ?: initial
+
+    override fun save(set: EmvTlvParamSet) {
+        saveCalls++
+        lastSaved = set
+    }
+}

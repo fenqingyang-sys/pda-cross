@@ -4,6 +4,7 @@ import cross.pda.codec.Hex
 import cross.pda.emvtlv.TlvNode
 import cross.pda.emvtlv.TlvParser
 import cross.pda.emvtlv.engine.InterpreterRegistry
+import cross.pda.storage.EmvSpec
 import cross.pda.storage.EmvTagDao
 
 /**
@@ -35,6 +36,21 @@ class TagLookup private constructor(
 }
 
 /**
+ * In-memory [EmvTlvParams] used as a default when callers do not pass
+ * a backing store (e.g. legacy tests). Holds a single [EmvTlvParamSet]
+ * and never throws on save.
+ */
+internal class InMemoryEmvTlvParams(
+    initial: EmvTlvParamSet = EmvTlvParamSet(),
+) : EmvTlvParams {
+    private var current: EmvTlvParamSet = initial
+    override fun load(): EmvTlvParamSet = current
+    override fun save(set: EmvTlvParamSet) {
+        current = set
+    }
+}
+
+/**
  * Pure-logic state for the EmvTLV analyser tab.
  *
  * The page itself is a thin Compose shell; all parsing, search and
@@ -46,23 +62,28 @@ class TagLookup private constructor(
  * read the field". Each method documents its post-conditions.
  *
  * MVP scope (per reports/13 §2-7):
- * - ISO/BER-TLV parsing with FF-as-padding (default).
+ * - ISO/BER-TLV parsing with FF-as-padding (gated by [ffAsNull]).
  * - Graph + Text output forms.
  * - Search by tag (first occurrence only).
  * - Interpret via [InterpreterRegistry] (data-driven; backed by JSON
  *   dumps from the real PDA reverse-engineering). Tags currently
  *   covered out of the box: TVR (95), TSI (9B), CID (9F27), IAC
- *   (9F0D/9F0E/9F0F), AFL (94), plus every other (tag, spec=1) entry
- *   present in the bundled bit-field and tag-enum dictionaries.
- * - Tag-name lookup via [TagLookup].
+ *   (9F0D/9F0E/9F0F), AFL (94), plus every other (tag, spec) entry
+ *   present in the bundled bit-field, enum and direct dictionaries.
  *
- * NOT in MVP: non-ISO/DIY parsing, ASN.1, ICC log, spec filter,
- * Set Log Info dialog. The DIY editor lives in a sibling `dialogs/`
- * file owned by another agent — no surface area here.
+ * EV3-Wire: 6 user-facing parameters now persist via [EmvTlvParams]
+ * (mapped to `t_paramitem.page = 9` in production). Setters write
+ * through immediately so the next `load()` picks up the change; no
+ * debouncing because the controls are toggles/dropdowns, not free
+ * text.
+ *
+ * NOT in MVP: non-ISO/DIY parsing, ASN.1, ICC log, Set Log Info dialog.
+ * The DIY editor lives in a sibling `dialogs/` file owned by another
+ * agent — no surface area here.
  */
 class EmvTlvPageState(
     private val tagLookup: TagLookup,
-    private val ffAsNull: Boolean = true,
+    private val params: EmvTlvParams = InMemoryEmvTlvParams(),
     private val registry: InterpreterRegistry = InterpreterRegistry.bundled(),
 ) {
 
@@ -92,12 +113,41 @@ class EmvTlvPageState(
     var errorMessage: String? = null
         private set
 
-    /**
-     * Currently selected interpretation spec. The Spec dropdown lands in
-     * EV3-Wire; until then we hardcode 1 (EMV) which matches PDA's
-     * default and the legacy interpreter behaviour.
-     */
-    private val currentSpec: Int = 1
+    // ---- Page-9 parameters (EV3-Wire) ----------------------------------
+
+    /** Currently selected interpretation spec. Default: [EmvSpec.GENERAL]. */
+    var currentSpec: EmvSpec = EmvSpec.GENERAL
+        private set
+
+    /** Pass-through to [TlvParser.parse]. */
+    var ffAsNull: Boolean = false
+        private set
+
+    /** ISO mode placeholder. Future feature; non-zero values are TODO. */
+    var isoMode: Int = 0
+        private set
+
+    /** Length-mode placeholder. Future feature; non-zero values are TODO. */
+    var isoLen: Int = 0
+        private set
+
+    /** BCD-length placeholder. Future feature. */
+    var bcdLen: Boolean = false
+        private set
+
+    /** Whether the Graph view shows the dictionary comment per tag. */
+    var showComment: Boolean = true
+        private set
+
+    init {
+        val loaded = params.load()
+        currentSpec = loaded.emvSpec
+        ffAsNull = loaded.ffAsNull
+        isoMode = loaded.isoMode
+        isoLen = loaded.isoLen
+        bcdLen = loaded.bcdLen
+        showComment = loaded.showComment
+    }
 
     // ------------------------------------------------------------------
     // Inputs
@@ -118,6 +168,53 @@ class EmvTlvPageState(
     fun lookupTagName(tag: String): String? = tagLookup.lookup(tag)
 
     // ------------------------------------------------------------------
+    // Parameter setters — persist immediately
+    // ------------------------------------------------------------------
+
+    fun setSpec(spec: EmvSpec) {
+        currentSpec = spec
+        persist()
+    }
+
+    fun setFfAsNull(value: Boolean) {
+        ffAsNull = value
+        persist()
+    }
+
+    fun setIsoMode(value: Int) {
+        isoMode = value
+        persist()
+    }
+
+    fun setIsoLen(value: Int) {
+        isoLen = value
+        persist()
+    }
+
+    fun setBcdLen(value: Boolean) {
+        bcdLen = value
+        persist()
+    }
+
+    fun setShowComment(value: Boolean) {
+        showComment = value
+        persist()
+    }
+
+    private fun persist() {
+        params.save(
+            EmvTlvParamSet(
+                emvSpec = currentSpec,
+                ffAsNull = ffAsNull,
+                isoMode = isoMode,
+                isoLen = isoLen,
+                bcdLen = bcdLen,
+                showComment = showComment,
+            )
+        )
+    }
+
+    // ------------------------------------------------------------------
     // analyse()
     // ------------------------------------------------------------------
 
@@ -126,6 +223,9 @@ class EmvTlvPageState(
      * success, populates [parsedTree] and [textOutput] and clears
      * [errorMessage]. On failure, [parsedTree] and [textOutput] are
      * cleared and [errorMessage] carries a short, user-facing message.
+     *
+     * Honours [ffAsNull] verbatim — the parameter checkbox flips this
+     * directly; no automatic FF-handling.
      */
     fun analyse() {
         // Reset outputs for both success and failure paths so callers
@@ -219,9 +319,8 @@ class EmvTlvPageState(
      *
      * Dispatch is delegated to [InterpreterRegistry] which mirrors the
      * 4-step PDA dispatch: direct -> bit-field -> enum -> direct(spec
-     * fallback). When the registry returns null we surface a clear
-     * "no interpreter" error rather than a silent miss so the UI's
-     * Inter button always tells the user something happened.
+     * fallback). The selected [currentSpec] drives which (tag, spec)
+     * pair the registry tries first.
      */
     fun interpret(tag: String): Boolean {
         val tree = parsedTree
@@ -238,9 +337,9 @@ class EmvTlvPageState(
             return false
         }
         return try {
-            val rendered = registry.interpret(needle, currentSpec, node.value)
+            val rendered = registry.interpret(needle, currentSpec.code, node.value)
             if (rendered == null) {
-                errorMessage = "No interpreter registered for tag $needle"
+                errorMessage = "no interpreter for tag $needle at spec ${currentSpec.name}"
                 false
             } else {
                 interpreterResult = rendered
@@ -269,7 +368,11 @@ class EmvTlvPageState(
     // clear()
     // ------------------------------------------------------------------
 
-    /** Reset every public field to its initial value. */
+    /**
+     * Reset transient analyser state. Persisted parameters
+     * (spec, ffAsNull, …) are intentionally preserved — Clear is the
+     * UI's "fresh hex input" button, not a "reset preferences" button.
+     */
     fun clear() {
         inputHex = ""
         parsedTree = null
