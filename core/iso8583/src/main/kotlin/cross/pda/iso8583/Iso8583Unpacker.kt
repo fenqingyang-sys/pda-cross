@@ -246,17 +246,7 @@ object Iso8583Unpacker {
                         "bit $bit: payload truncated (need $wireBytes BCD bytes, have ${bytes.size - offset})"
                     }
                     val slice = bytes.copyOfRange(offset, offset + wireBytes)
-                    // When the digit count is odd the trailing nibble must be
-                    // the pad nibble `F`. `Bcd.decode(digits=…)` only inspects
-                    // the significant nibbles, so without this check a
-                    // corrupt nibble like `0x1A` would silently decode as `1`.
-                    if (naturalLength > 0 && naturalLength % 2 == 1) {
-                        val lastNibble = slice[slice.size - 1].toInt() and 0x0F
-                        require(lastNibble == 0x0F) {
-                            "bit $bit: BCD pad nibble must be 0xF for odd-length field, got 0x%X".format(lastNibble)
-                        }
-                    }
-                    val digits = Bcd.decode(slice, digits = naturalLength, padOnRight = true)
+                    val digits = decodeBcdPayload(bit, slice, naturalLength)
                     digits.toByteArray(Charsets.US_ASCII) to wireBytes
                 }
                 Encoding.ASCII -> {
@@ -295,6 +285,23 @@ object Iso8583Unpacker {
                     "bit $bit: data encoding ${spec.dataEncoding} is invalid for B; use BINARY"
                 )
             }
+        }
+    }
+
+    private fun decodeBcdPayload(bit: Int, slice: ByteArray, naturalLength: Int): String {
+        if (naturalLength <= 0 || naturalLength % 2 == 0) {
+            return Bcd.decode(slice, digits = naturalLength, padOnRight = true)
+        }
+
+        val firstNibble = (slice.first().toInt() ushr 4) and 0x0F
+        val lastNibble = slice.last().toInt() and 0x0F
+        return when {
+            lastNibble == 0x0F -> Bcd.decode(slice, digits = naturalLength, padOnRight = true)
+            firstNibble == 0x00 -> Bcd.decode(slice, digits = naturalLength, padOnRight = false)
+            else -> throw IllegalArgumentException(
+                "bit $bit: BCD pad nibble must be trailing 0xF or leading 0x0 for odd-length field, got first=0x%X last=0x%X"
+                    .format(firstNibble, lastNibble)
+            )
         }
     }
 

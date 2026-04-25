@@ -36,6 +36,25 @@ class NacPageStateTest : StringSpec({
             "111F" +
             "3730303134303930"
 
+    val legacyPdaHex =
+        "6000000555" +
+            "0110" +
+            "303801000E800681" +
+            "310000" +
+            "000000000000" +
+            "000010" +
+            "115335" +
+            "0424" +
+            "0555" +
+            "303432343032383736313738" +
+            "383736313738" +
+            "3030" +
+            "3730303134303930" +
+            "0020333030313436324430303030303030303139393636" +
+            "0012910AB8FFA17E5858D0073030" +
+            "0086303030324646463030303030303030303031303130323034303030303030303030303030303030303030303030323031303130383730303134303930303030303030303337413742386C7541554F59424467683D" +
+            "5C1228481BB7E065"
+
     val screenshotStructured = listOf(
         "Message = 0810",
         "Bitmap = 20 18 01 00 00 80 00 00",
@@ -81,7 +100,22 @@ class NacPageStateTest : StringSpec({
                 "0008" + // LLLVAR BCD prefix (4 nibbles -> 2 bytes) for 8
                 "9F26088D0E5A3F9C" // 8-byte payload
         val out = NacPageState.parseRecv(wire, specs).getOrThrow()
-        out should contain("Bit 55 = 9F26088D0E5A3F9C")
+        out should contain("Bit 55 = (8)9F 26 08 8D 0E 5A 3F 9C")
+    }
+
+    "parseRecv decodes the legacy PDA NAC sample with TPDU and extended fields" {
+        val out = NacPageState.parseRecv(legacyPdaHex, DefaultIso8583Specs.specs).getOrThrow()
+        out should contain("Message = 0110")
+        out should contain("Bitmap = 30 38 01 00 0E 80 06 81")
+        out should contain("Bit 3 = 310000")
+        out should contain("Bit 4 = 000000000000")
+        out should contain("Bit 11 = 000010")
+        out should contain("Bit 24 = 555")
+        out should contain("Bit 37 = 042402876178")
+        out should contain("Bit 54 = (20)3001462D0000000019966")
+        out should contain("Bit 55 = (12)91 0A B8 FF A1 7E 58 58 D0 07 30 30")
+        out should contain("Bit 57 = (86)0002FFF00000000001010204000000000000000000000201010870014090000000037A7B8luAUOYBDgh=")
+        out should contain("Bit 64 = 5C 12 28 48 1B B7 E0 65")
     }
 
     "parseRecv renders a 16-byte secondary bitmap when bits 65..128 are present" {
@@ -103,8 +137,8 @@ class NacPageStateTest : StringSpec({
                 "414243444546" // "ABCDEF"
         val out = NacPageState.parseRecv(wire, specs).getOrThrow()
         out should contain("Bitmap = C0 00 00 00 00 00 00 00 00 00 00 00 04 00 00 00")
-        out should contain("Bit 2 = 123")
-        out should contain("Bit 102 = ABCDEF")
+        out should contain("Bit 2 = (3)123")
+        out should contain("Bit 102 = (6)ABCDEF")
     }
 
     // ---------------------------------------------------------------

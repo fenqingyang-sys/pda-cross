@@ -15,7 +15,7 @@ import io.kotest.matchers.shouldBe
 class DefaultIso8583SpecsTest : StringSpec({
 
     "default specs cover the screenshot bits exactly" {
-        DefaultIso8583Specs.specs.keys shouldBe setOf(3, 12, 13, 24, 41)
+        DefaultIso8583Specs.specs.keys shouldBe setOf(3, 4, 11, 12, 13, 24, 37, 38, 39, 41, 54, 55, 57, 64)
     }
 
     "sample hex unpacks against the default specs and yields MTI 0810" {

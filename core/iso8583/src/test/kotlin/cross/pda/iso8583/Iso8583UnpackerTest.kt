@@ -339,4 +339,11 @@ class Iso8583UnpackerTest : StringSpec({
         val msg = Iso8583Unpacker.unpack(bytes, specs)
         msg[24] shouldBe "111".toByteArray(US_ASCII)
     }
+
+    "accepts a leading-zero BCD pad nibble on an odd-length N field" {
+        val bytes = Hex.decode("0200" + "0000010000000000" + "0555")
+        val specs = mapOf(24 to BitSpec(DataType.N, LengthType.FIXED, 3, Encoding.BCD))
+        val msg = Iso8583Unpacker.unpack(bytes, specs)
+        msg[24] shouldBe "555".toByteArray(US_ASCII)
+    }
 })

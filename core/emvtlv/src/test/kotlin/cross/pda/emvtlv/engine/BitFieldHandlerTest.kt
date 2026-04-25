@@ -6,7 +6,6 @@ import cross.pda.emvtlv.dict.BitFieldSpecial
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
-import io.kotest.matchers.string.shouldNotContain
 
 private fun h(s: String): ByteArray {
     val clean = s.replace(" ", "").replace("\n", "")
@@ -37,11 +36,18 @@ class BitFieldHandlerTest : StringSpec({
         out shouldBe "(no defined bits set)"
     }
 
-    "RFU bits are filtered out of the output" {
-        // 0x01 in byte 1 of TVR is RFU.
+    "TVR renders set RFU bits like the legacy PDA graph view" {
+        // 0x01 in byte 1 of TVR is RFU. The original PDA still shows it
+        // when the RFU bit is set instead of treating it as unparsed data.
         val out = handler.interpret("95", 1, h("01 00 00 00 00"))!!
-        out shouldBe "(no defined bits set)"
-        out shouldNotContain "RFU"
+        out shouldBe "Byte 1 Bit 1: RFU"
+    }
+
+    "TVR all-ones includes trailing byte 5 RFU rows" {
+        val out = handler.interpret("95", 1, h("FF FF FF FF FF"))!!
+        out shouldContain "Byte 5 Bit 5: Script processing failed after final Generate AC"
+        out shouldContain "Byte 5 Bit 4: RFU"
+        out shouldContain "Byte 5 Bit 1: RFU"
     }
 
     "AIP (82, spec=1) emits the magstripe special unconditionally" {
@@ -78,7 +84,7 @@ class BitFieldHandlerTest : StringSpec({
         )
         val h = BitFieldHandler(mem)
         val out = h.interpret("AA", 1, byteArrayOf(0xC0.toByte()))!!
-        // Bit 7 is RFU and must be filtered; bit 8 is rendered; special appended.
-        out shouldBe "Byte 1 Bit 8: flag eight\nextra rule line"
+        // Bit 7 is RFU and is rendered when set; special appended.
+        out shouldBe "Byte 1 Bit 8: flag eight\nByte 1 Bit 7: RFU\nextra rule line"
     }
 })

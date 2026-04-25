@@ -146,7 +146,12 @@ fun NacPage(onLog: (LogLevel, String) -> Unit) {
                     },
                     onIso8583 = {},
                     onUnPack = {
-                        NacPageState.parseRecv(recvHex, DefaultIso8583Specs.specs).fold(
+                        NacPageState.parseRecv(
+                            hex = recvHex,
+                            specs = DefaultIso8583Specs.specs,
+                            headerHex = header,
+                            autoStripTpdu = !recvNoLen,
+                        ).fold(
                             onSuccess = {
                                 parsedText = it
                                 onLog(LogLevel.INFO, "Nac UnPack: ${it.lines().size} lines")
@@ -597,6 +602,7 @@ private fun ParsedBitsList(structured: String) {
             }
             return@Column
         }
+        var renderedAny = false
         for (line in structured.lines()) {
             val parsed = parseStructuredLine(line) ?: continue
             BitRow(
@@ -605,6 +611,17 @@ private fun ParsedBitsList(structured: String) {
                 value = parsed.value,
                 isMtiOrBitmap = parsed.isMtiOrBitmap,
             )
+            renderedAny = true
+        }
+        if (!renderedAny) {
+            Text(
+                text = structured,
+                fontSize = 11.5f.sp,
+                color = if (structured.trimStart().startsWith("// ERROR")) c.red else c.ink2,
+                fontFamily = pdaFonts().mono,
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+            )
+            return@Column
         }
         // Friendly footer hint
         Row(

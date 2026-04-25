@@ -8,6 +8,7 @@ import cross.pda.iso8583.Encoding
 import cross.pda.iso8583.Iso8583Message
 import cross.pda.iso8583.Iso8583Packer
 import cross.pda.iso8583.Iso8583Unpacker
+import cross.pda.iso8583.LengthType
 
 /**
  * Pure-logic state for the offline Nac tab.
@@ -40,8 +41,10 @@ object NacPageState {
         hex: String,
         specs: Map<Int, BitSpec>,
         mtiEncoding: Encoding = Encoding.BCD,
+        headerHex: String = "",
+        autoStripTpdu: Boolean = true,
     ): Result<String> = runCatching {
-        val bytes = parseHex(hex)
+        val bytes = stripHeader(parseHex(hex), headerHex, autoStripTpdu)
         val message = Iso8583Unpacker.unpack(bytes, specs, mtiEncoding = mtiEncoding)
         formatMessage(message, specs)
     }
@@ -72,18 +75,36 @@ object NacPageState {
         for (bit in bits) {
             val spec = specs[bit]
                 ?: throw IllegalArgumentException("bit $bit: no BitSpec defined")
-            val display = naturalToDisplay(message.fields.getValue(bit), spec)
+            val display = naturalToDisplay(bit, message.fields.getValue(bit), spec)
             out.append('\n').append("Bit ").append(bit).append(" = ").append(display)
         }
         return out.toString()
     }
 
-    private fun naturalToDisplay(bytes: ByteArray, spec: BitSpec): String = when (spec.dataType) {
+    private fun naturalToDisplay(bit: Int, bytes: ByteArray, spec: BitSpec): String {
+        if (bit == 54 && bytes.size >= 2 && bytes[0] == 0.toByte() && isBcdByte(bytes[1].toInt() and 0xFF)) {
+            val declaredLength = "%02X".format(bytes[1].toInt() and 0xFF).toInt()
+            val payload = bytes.copyOfRange(2, bytes.size)
+            return "($declaredLength)" + String(payload, Charsets.US_ASCII)
+        }
+        if (bit == 57 && bytes.size >= 2 && bytes[0] == 0.toByte() && isBcdByte(bytes[1].toInt() and 0xFF)) {
+            val declaredLength = "%02X".format(bytes[1].toInt() and 0xFF).toInt()
+            val payload = bytes.copyOfRange(2, bytes.size)
+            return "($declaredLength)" + String(payload, Charsets.US_ASCII)
+        }
+        if (bit == 64 && spec.dataType == DataType.B) {
+            return Hex.encode(bytes, uppercase = true).chunked(2).joinToString(" ")
+        }
+        val rendered = naturalToDisplayValue(bytes, spec)
+        return if (spec.lengthType == LengthType.FIXED) rendered else "(${bytes.size})$rendered"
+    }
+
+    private fun naturalToDisplayValue(bytes: ByteArray, spec: BitSpec): String = when (spec.dataType) {
         // N / Z / A / AN / ANS share "bytes == ASCII text" natural form coming
         // out of Iso8583Unpacker, so display is a direct String decode.
         DataType.N, DataType.Z, DataType.A, DataType.AN, DataType.ANS ->
             String(bytes, Charsets.US_ASCII)
-        DataType.B -> Hex.encode(bytes, uppercase = true)
+        DataType.B -> Hex.encode(bytes, uppercase = true).chunked(2).joinToString(" ")
     }
 
     // ------------------------------------------------------------------------
@@ -95,6 +116,36 @@ object NacPageState {
     } catch (e: IllegalArgumentException) {
         throw IllegalArgumentException("hex: ${e.message}", e)
     }
+
+    private fun stripHeader(bytes: ByteArray, headerHex: String, autoStripTpdu: Boolean): ByteArray {
+        val header = headerHex.trim()
+        if (header.isNotEmpty()) {
+            val headerBytes = parseHex(header)
+            require(bytes.size >= headerBytes.size) {
+                "header: input shorter than configured header (${headerBytes.size} bytes)"
+            }
+            require(bytes.copyOfRange(0, headerBytes.size).contentEquals(headerBytes)) {
+                "header: input does not start with configured header ${Hex.encode(headerBytes, uppercase = true)}"
+            }
+            return bytes.copyOfRange(headerBytes.size, bytes.size)
+        }
+
+        if (autoStripTpdu && looksLikeTpduPrefixed(bytes)) {
+            return bytes.copyOfRange(TPDU_LENGTH_BYTES, bytes.size)
+        }
+        return bytes
+    }
+
+    private fun looksLikeTpduPrefixed(bytes: ByteArray): Boolean {
+        if (bytes.size < TPDU_LENGTH_BYTES + 2 + 8) return false
+        if ((bytes[0].toInt() and 0xFF) != 0x60) return false
+        val mti0 = bytes[TPDU_LENGTH_BYTES].toInt() and 0xFF
+        val mti1 = bytes[TPDU_LENGTH_BYTES + 1].toInt() and 0xFF
+        return isBcdByte(mti0) && isBcdByte(mti1)
+    }
+
+    private fun isBcdByte(value: Int): Boolean =
+        ((value ushr 4) and 0x0F) <= 9 && (value and 0x0F) <= 9
 
     // ------------------------------------------------------------------------
     // Parsing: structured text -> Iso8583Message
@@ -146,23 +197,43 @@ object NacPageState {
     private fun valueToNatural(bit: Int, raw: String, spec: BitSpec): ByteArray =
         when (spec.dataType) {
             DataType.N, DataType.Z -> {
-                require(raw.all { it in '0'..'9' }) {
+                val value = stripDisplayLength(raw)
+                require(value.all { it in '0'..'9' }) {
                     "bit $bit: ${spec.dataType} field requires decimal digits, got '$raw'"
                 }
-                raw.toByteArray(Charsets.US_ASCII)
+                value.toByteArray(Charsets.US_ASCII)
             }
             DataType.A, DataType.AN, DataType.ANS -> {
+                val value = stripDisplayLength(raw)
                 // Printable ASCII guard keeps the error message close to the
                 // input; Iso8583Packer itself permits any byte for A/AN/ANS.
-                require(raw.all { it.code in 0x20..0x7E }) {
+                require(value.all { it.code in 0x20..0x7E }) {
                     "bit $bit: ${spec.dataType} field must be printable ASCII, got '$raw'"
                 }
-                raw.toByteArray(Charsets.US_ASCII)
+                value.toByteArray(Charsets.US_ASCII)
             }
-            DataType.B -> try {
-                Hex.decode(raw)
-            } catch (e: IllegalArgumentException) {
-                throw IllegalArgumentException("bit $bit: B field requires hex, ${e.message}", e)
+            DataType.B -> {
+                val legacyPrivate = Regex("""^\((\d+)\)(.*)$""").matchEntire(raw)
+                if (bit == 57 && legacyPrivate != null) {
+                    try {
+                        val declared = legacyPrivate.groupValues[1].toInt()
+                        val payload = legacyPrivate.groupValues[2].toByteArray(Charsets.US_ASCII)
+                        byteArrayOf(0x00, declared.toByte()) + payload
+                    } catch (e: RuntimeException) {
+                        throw IllegalArgumentException("bit $bit: B field requires hex, ${e.message}", e)
+                    }
+                } else {
+                    try {
+                        Hex.decode(stripDisplayLength(raw).replace(Regex("\\s+"), ""))
+                    } catch (e: IllegalArgumentException) {
+                        throw IllegalArgumentException("bit $bit: B field requires hex, ${e.message}", e)
+                    }
+                }
             }
         }
+
+    private fun stripDisplayLength(raw: String): String =
+        raw.replace(Regex("""^\(\d+\)"""), "")
+
+    private const val TPDU_LENGTH_BYTES = 5
 }
