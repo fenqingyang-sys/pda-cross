@@ -24,6 +24,7 @@ include(
     ":core:crypto",
     ":core:iso8583",
     ":core:emv",
+    ":core:emvtlv",
     ":core:transport",
     ":core:icc",
     ":core:nac",
