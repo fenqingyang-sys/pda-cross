@@ -4,7 +4,11 @@ import cross.pda.emvtlv.dict.BitFieldDict
 import cross.pda.emvtlv.dict.InternalLookupDict
 import cross.pda.emvtlv.dict.TagEnumDict
 import cross.pda.emvtlv.handler.AflDirectHandler
+import cross.pda.emvtlv.handler.Card9F69DirectHandler
 import cross.pda.emvtlv.handler.CidDirectHandler
+import cross.pda.emvtlv.handler.IadDirectHandler
+import cross.pda.emvtlv.handler.PbocCardProduct9F63DirectHandler
+import cross.pda.emvtlv.handler.PhoneMessageTable9F8131DirectHandler
 
 /**
  * Built-in EMV TLV interpreter registry.
@@ -66,14 +70,21 @@ class InterpreterRegistry(
             val bitFieldDict = BitFieldDict.loadBundled()
             val enumDict = TagEnumDict.loadBundled()
             val lookups = InternalLookupDict.loadBundled()
+            val bitField = BitFieldHandler(bitFieldDict)
 
             val seed = listOf(
                 DirectHandlerEntry("9F27", 1, CidDirectHandler),
                 DirectHandlerEntry("94", 1, AflDirectHandler),
+                // ---- EV3-Hard ----
+                DirectHandlerEntry("9F10", 1, IadDirectHandler),
+                DirectHandlerEntry("9F63", 2, PbocCardProduct9F63DirectHandler),
+                DirectHandlerEntry("9F69", 2, Card9F69DirectHandler(bitField)),
+                DirectHandlerEntry("DF8131", 4, PhoneMessageTable9F8131DirectHandler),
+                // ---- end EV3-Hard ----
             )
             return InterpreterRegistry(
                 direct = seed + extraDirect,
-                bitField = BitFieldHandler(bitFieldDict),
+                bitField = bitField,
                 tagEnum = EnumHandler(enumDict),
                 lookups = lookups,
             )
