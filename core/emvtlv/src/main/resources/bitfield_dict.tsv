@@ -1,0 +1,817 @@
+tag	spec	byte	bit	text
+82	1	1	8	RFU
+82	1	1	7	SDA supported
+82	1	1	6	DDA supported
+82	1	1	5	Cardholder verification is supported
+82	1	1	4	Terminal risk management is to be performed
+82	1	1	3	Issuer authentication is supported
+82	1	1	2	On device cardholder verification is supported (MasterCard)
+82	1	1	1	CDA supported
+82	1	2	8	EMV mode is supported (EMV Contactless) - MSD supported (PBOC/VISA) - EMV and Mag-Stripe Modes Supported(AMEX)
+82	1	2	7	OTA capable mobile device(JCB) - Mobile phone(VISA) - Contactless Mobile supported(AMEX)
+82	1	2	6	HCE is supported(AMEX)
+82	1	2	5	RFU
+82	1	2	4	RFU
+82	1	2	3	RFU
+82	1	2	2	RFU
+82	1	2	1	Relay resistance protocol is supported(MasterCard)
+95	1	1	8	Offline data authentication was not performed
+95	1	1	7	SDA failed
+95	1	1	6	ICC data missing
+95	1	1	5	Card appears on terminal exception file
+95	1	1	4	DDA failed
+95	1	1	3	CDA failed
+95	1	1	2	SDA selected
+95	1	1	1	RFU
+95	1	2	8	ICC and terminal have different application versions
+95	1	2	7	Expired application
+95	1	2	6	Application not yet effective
+95	1	2	5	Requested service not allowed for card product
+95	1	2	4	New card
+95	1	2	3	RFU
+95	1	2	2	RFU
+95	1	2	1	RFU
+95	1	3	8	Cardholder verification was not successful
+95	1	3	7	Unrecognised CVM
+95	1	3	6	PIN try limit exceeded
+95	1	3	5	PIN entry required and PIN pad not present or not working
+95	1	3	4	PIN entry required, PIN pad present, but PIN was not entered
+95	1	3	3	Online PIN entered
+95	1	3	2	RFU
+95	1	3	1	RFU
+95	1	4	8	Transaction exceeds floor limit
+95	1	4	7	Lower consecutive offline limit exceeded
+95	1	4	6	Upper consecutive offline limit exceeded
+95	1	4	5	Transaction selected randomly for online processing
+95	1	4	4	Merchant forced transaction online
+95	1	4	3	RFU
+95	1	4	2	RFU
+95	1	4	1	RFU
+95	1	5	8	Default TDOL used
+95	1	5	7	Issuer authentication was unsuccessful
+95	1	5	6	Script processing failed before final Generate AC
+95	1	5	5	Script processing failed after final Generate AC
+95	1	5	4	RFU
+95	1	5	3	RFU
+95	1	5	2	RFU
+95	1	5	1	RFU
+9F0D	1	1	8	Offline data authentication was not performed
+9F0D	1	1	7	SDA failed
+9F0D	1	1	6	ICC data missing
+9F0D	1	1	5	Card appears on terminal exception file
+9F0D	1	1	4	DDA failed
+9F0D	1	1	3	CDA failed
+9F0D	1	1	2	SDA selected
+9F0D	1	1	1	RFU
+9F0D	1	2	8	ICC and terminal have different application versions
+9F0D	1	2	7	Expired application
+9F0D	1	2	6	Application not yet effective
+9F0D	1	2	5	Requested service not allowed for card product
+9F0D	1	2	4	New card
+9F0D	1	2	3	RFU
+9F0D	1	2	2	RFU
+9F0D	1	2	1	RFU
+9F0D	1	3	8	Cardholder verification was not successful
+9F0D	1	3	7	Unrecognised CVM
+9F0D	1	3	6	PIN try limit exceeded
+9F0D	1	3	5	PIN entry required and PIN pad not present or not working
+9F0D	1	3	4	PIN entry required, PIN pad present, but PIN was not entered
+9F0D	1	3	3	Online PIN entered
+9F0D	1	3	2	RFU
+9F0D	1	3	1	RFU
+9F0D	1	4	8	Transaction exceeds floor limit
+9F0D	1	4	7	Lower consecutive offline limit exceeded
+9F0D	1	4	6	Upper consecutive offline limit exceeded
+9F0D	1	4	5	Transaction selected randomly for online processing
+9F0D	1	4	4	Merchant forced transaction online
+9F0D	1	4	3	RFU
+9F0D	1	4	2	RFU
+9F0D	1	4	1	RFU
+9F0D	1	5	8	Default TDOL used
+9F0D	1	5	7	Issuer authentication was unsuccessful
+9F0D	1	5	6	Script processing failed before final Generate AC
+9F0D	1	5	5	Script processing failed after final Generate AC
+9F0D	1	5	4	RFU
+9F0D	1	5	3	RFU
+9F0D	1	5	2	RFU
+9F0D	1	5	1	RFU
+9F0E	1	1	8	Offline data authentication was not performed
+9F0E	1	1	7	SDA failed
+9F0E	1	1	6	ICC data missing
+9F0E	1	1	5	Card appears on terminal exception file
+9F0E	1	1	4	DDA failed
+9F0E	1	1	3	CDA failed
+9F0E	1	1	2	SDA selected
+9F0E	1	1	1	RFU
+9F0E	1	2	8	ICC and terminal have different application versions
+9F0E	1	2	7	Expired application
+9F0E	1	2	6	Application not yet effective
+9F0E	1	2	5	Requested service not allowed for card product
+9F0E	1	2	4	New card
+9F0E	1	2	3	RFU
+9F0E	1	2	2	RFU
+9F0E	1	2	1	RFU
+9F0E	1	3	8	Cardholder verification was not successful
+9F0E	1	3	7	Unrecognised CVM
+9F0E	1	3	6	PIN try limit exceeded
+9F0E	1	3	5	PIN entry required and PIN pad not present or not working
+9F0E	1	3	4	PIN entry required, PIN pad present, but PIN was not entered
+9F0E	1	3	3	Online PIN entered
+9F0E	1	3	2	RFU
+9F0E	1	3	1	RFU
+9F0E	1	4	8	Transaction exceeds floor limit
+9F0E	1	4	7	Lower consecutive offline limit exceeded
+9F0E	1	4	6	Upper consecutive offline limit exceeded
+9F0E	1	4	5	Transaction selected randomly for online processing
+9F0E	1	4	4	Merchant forced transaction online
+9F0E	1	4	3	RFU
+9F0E	1	4	2	RFU
+9F0E	1	4	1	RFU
+9F0E	1	5	8	Default TDOL used
+9F0E	1	5	7	Issuer authentication was unsuccessful
+9F0E	1	5	6	Script processing failed before final Generate AC
+9F0E	1	5	5	Script processing failed after final Generate AC
+9F0E	1	5	4	RFU
+9F0E	1	5	3	RFU
+9F0E	1	5	2	RFU
+9F0E	1	5	1	RFU
+9F0F	1	1	8	Offline data authentication was not performed
+9F0F	1	1	7	SDA failed
+9F0F	1	1	6	ICC data missing
+9F0F	1	1	5	Card appears on terminal exception file
+9F0F	1	1	4	DDA failed
+9F0F	1	1	3	CDA failed
+9F0F	1	1	2	SDA selected
+9F0F	1	1	1	RFU
+9F0F	1	2	8	ICC and terminal have different application versions
+9F0F	1	2	7	Expired application
+9F0F	1	2	6	Application not yet effective
+9F0F	1	2	5	Requested service not allowed for card product
+9F0F	1	2	4	New card
+9F0F	1	2	3	RFU
+9F0F	1	2	2	RFU
+9F0F	1	2	1	RFU
+9F0F	1	3	8	Cardholder verification was not successful
+9F0F	1	3	7	Unrecognised CVM
+9F0F	1	3	6	PIN try limit exceeded
+9F0F	1	3	5	PIN entry required and PIN pad not present or not working
+9F0F	1	3	4	PIN entry required, PIN pad present, but PIN was not entered
+9F0F	1	3	3	Online PIN entered
+9F0F	1	3	2	RFU
+9F0F	1	3	1	RFU
+9F0F	1	4	8	Transaction exceeds floor limit
+9F0F	1	4	7	Lower consecutive offline limit exceeded
+9F0F	1	4	6	Upper consecutive offline limit exceeded
+9F0F	1	4	5	Transaction selected randomly for online processing
+9F0F	1	4	4	Merchant forced transaction online
+9F0F	1	4	3	RFU
+9F0F	1	4	2	RFU
+9F0F	1	4	1	RFU
+9F0F	1	5	8	Default TDOL used
+9F0F	1	5	7	Issuer authentication was unsuccessful
+9F0F	1	5	6	Script processing failed before final Generate AC
+9F0F	1	5	5	Script processing failed after final Generate AC
+9F0F	1	5	4	RFU
+9F0F	1	5	3	RFU
+9F0F	1	5	2	RFU
+9F0F	1	5	1	RFU
+DF11	1	1	8	Offline data authentication was not performed
+DF11	1	1	7	SDA failed
+DF11	1	1	6	ICC data missing
+DF11	1	1	5	Card appears on terminal exception file
+DF11	1	1	4	DDA failed
+DF11	1	1	3	CDA failed
+DF11	1	1	2	SDA selected
+DF11	1	1	1	RFU
+DF11	1	2	8	ICC and terminal have different application versions
+DF11	1	2	7	Expired application
+DF11	1	2	6	Application not yet effective
+DF11	1	2	5	Requested service not allowed for card product
+DF11	1	2	4	New card
+DF11	1	2	3	RFU
+DF11	1	2	2	RFU
+DF11	1	2	1	RFU
+DF11	1	3	8	Cardholder verification was not successful
+DF11	1	3	7	Unrecognised CVM
+DF11	1	3	6	PIN try limit exceeded
+DF11	1	3	5	PIN entry required and PIN pad not present or not working
+DF11	1	3	4	PIN entry required, PIN pad present, but PIN was not entered
+DF11	1	3	3	Online PIN entered
+DF11	1	3	2	RFU
+DF11	1	3	1	RFU
+DF11	1	4	8	Transaction exceeds floor limit
+DF11	1	4	7	Lower consecutive offline limit exceeded
+DF11	1	4	6	Upper consecutive offline limit exceeded
+DF11	1	4	5	Transaction selected randomly for online processing
+DF11	1	4	4	Merchant forced transaction online
+DF11	1	4	3	RFU
+DF11	1	4	2	RFU
+DF11	1	4	1	RFU
+DF11	1	5	8	Default TDOL used
+DF11	1	5	7	Issuer authentication was unsuccessful
+DF11	1	5	6	Script processing failed before final Generate AC
+DF11	1	5	5	Script processing failed after final Generate AC
+DF11	1	5	4	RFU
+DF11	1	5	3	RFU
+DF11	1	5	2	RFU
+DF11	1	5	1	RFU
+DF12	1	1	8	Offline data authentication was not performed
+DF12	1	1	7	SDA failed
+DF12	1	1	6	ICC data missing
+DF12	1	1	5	Card appears on terminal exception file
+DF12	1	1	4	DDA failed
+DF12	1	1	3	CDA failed
+DF12	1	1	2	SDA selected
+DF12	1	1	1	RFU
+DF12	1	2	8	ICC and terminal have different application versions
+DF12	1	2	7	Expired application
+DF12	1	2	6	Application not yet effective
+DF12	1	2	5	Requested service not allowed for card product
+DF12	1	2	4	New card
+DF12	1	2	3	RFU
+DF12	1	2	2	RFU
+DF12	1	2	1	RFU
+DF12	1	3	8	Cardholder verification was not successful
+DF12	1	3	7	Unrecognised CVM
+DF12	1	3	6	PIN try limit exceeded
+DF12	1	3	5	PIN entry required and PIN pad not present or not working
+DF12	1	3	4	PIN entry required, PIN pad present, but PIN was not entered
+DF12	1	3	3	Online PIN entered
+DF12	1	3	2	RFU
+DF12	1	3	1	RFU
+DF12	1	4	8	Transaction exceeds floor limit
+DF12	1	4	7	Lower consecutive offline limit exceeded
+DF12	1	4	6	Upper consecutive offline limit exceeded
+DF12	1	4	5	Transaction selected randomly for online processing
+DF12	1	4	4	Merchant forced transaction online
+DF12	1	4	3	RFU
+DF12	1	4	2	RFU
+DF12	1	4	1	RFU
+DF12	1	5	8	Default TDOL used
+DF12	1	5	7	Issuer authentication was unsuccessful
+DF12	1	5	6	Script processing failed before final Generate AC
+DF12	1	5	5	Script processing failed after final Generate AC
+DF12	1	5	4	RFU
+DF12	1	5	3	RFU
+DF12	1	5	2	RFU
+DF12	1	5	1	RFU
+DF13	1	1	8	Offline data authentication was not performed
+DF13	1	1	7	SDA failed
+DF13	1	1	6	ICC data missing
+DF13	1	1	5	Card appears on terminal exception file
+DF13	1	1	4	DDA failed
+DF13	1	1	3	CDA failed
+DF13	1	1	2	SDA selected
+DF13	1	1	1	RFU
+DF13	1	2	8	ICC and terminal have different application versions
+DF13	1	2	7	Expired application
+DF13	1	2	6	Application not yet effective
+DF13	1	2	5	Requested service not allowed for card product
+DF13	1	2	4	New card
+DF13	1	2	3	RFU
+DF13	1	2	2	RFU
+DF13	1	2	1	RFU
+DF13	1	3	8	Cardholder verification was not successful
+DF13	1	3	7	Unrecognised CVM
+DF13	1	3	6	PIN try limit exceeded
+DF13	1	3	5	PIN entry required and PIN pad not present or not working
+DF13	1	3	4	PIN entry required, PIN pad present, but PIN was not entered
+DF13	1	3	3	Online PIN entered
+DF13	1	3	2	RFU
+DF13	1	3	1	RFU
+DF13	1	4	8	Transaction exceeds floor limit
+DF13	1	4	7	Lower consecutive offline limit exceeded
+DF13	1	4	6	Upper consecutive offline limit exceeded
+DF13	1	4	5	Transaction selected randomly for online processing
+DF13	1	4	4	Merchant forced transaction online
+DF13	1	4	3	RFU
+DF13	1	4	2	RFU
+DF13	1	4	1	RFU
+DF13	1	5	8	Default TDOL used
+DF13	1	5	7	Issuer authentication was unsuccessful
+DF13	1	5	6	Script processing failed before final Generate AC
+DF13	1	5	5	Script processing failed after final Generate AC
+DF13	1	5	4	RFU
+DF13	1	5	3	RFU
+DF13	1	5	2	RFU
+DF13	1	5	1	RFU
+DF8120	4	1	8	Offline data authentication was not performed
+DF8120	4	1	7	SDA failed
+DF8120	4	1	6	ICC data missing
+DF8120	4	1	5	Card appears on terminal exception file
+DF8120	4	1	4	DDA failed
+DF8120	4	1	3	CDA failed
+DF8120	4	1	2	SDA selected
+DF8120	4	1	1	RFU
+DF8120	4	2	8	ICC and terminal have different application versions
+DF8120	4	2	7	Expired application
+DF8120	4	2	6	Application not yet effective
+DF8120	4	2	5	Requested service not allowed for card product
+DF8120	4	2	4	New card
+DF8120	4	2	3	RFU
+DF8120	4	2	2	RFU
+DF8120	4	2	1	RFU
+DF8120	4	3	8	Cardholder verification was not successful
+DF8120	4	3	7	Unrecognised CVM
+DF8120	4	3	6	PIN try limit exceeded
+DF8120	4	3	5	PIN entry required and PIN pad not present or not working
+DF8120	4	3	4	PIN entry required, PIN pad present, but PIN was not entered
+DF8120	4	3	3	Online PIN entered
+DF8120	4	3	2	RFU
+DF8120	4	3	1	RFU
+DF8120	4	4	8	Transaction exceeds floor limit
+DF8120	4	4	7	Lower consecutive offline limit exceeded
+DF8120	4	4	6	Upper consecutive offline limit exceeded
+DF8120	4	4	5	Transaction selected randomly for online processing
+DF8120	4	4	4	Merchant forced transaction online
+DF8120	4	4	3	RFU
+DF8120	4	4	2	RFU
+DF8120	4	4	1	RFU
+DF8120	4	5	8	Default TDOL used
+DF8120	4	5	7	Issuer authentication was unsuccessful
+DF8120	4	5	6	Script processing failed before final Generate AC
+DF8120	4	5	5	Script processing failed after final Generate AC
+DF8120	4	5	4	RFU
+DF8120	4	5	3	RFU
+DF8120	4	5	2	RFU
+DF8120	4	5	1	RFU
+DF8121	4	1	8	Offline data authentication was not performed
+DF8121	4	1	7	SDA failed
+DF8121	4	1	6	ICC data missing
+DF8121	4	1	5	Card appears on terminal exception file
+DF8121	4	1	4	DDA failed
+DF8121	4	1	3	CDA failed
+DF8121	4	1	2	SDA selected
+DF8121	4	1	1	RFU
+DF8121	4	2	8	ICC and terminal have different application versions
+DF8121	4	2	7	Expired application
+DF8121	4	2	6	Application not yet effective
+DF8121	4	2	5	Requested service not allowed for card product
+DF8121	4	2	4	New card
+DF8121	4	2	3	RFU
+DF8121	4	2	2	RFU
+DF8121	4	2	1	RFU
+DF8121	4	3	8	Cardholder verification was not successful
+DF8121	4	3	7	Unrecognised CVM
+DF8121	4	3	6	PIN try limit exceeded
+DF8121	4	3	5	PIN entry required and PIN pad not present or not working
+DF8121	4	3	4	PIN entry required, PIN pad present, but PIN was not entered
+DF8121	4	3	3	Online PIN entered
+DF8121	4	3	2	RFU
+DF8121	4	3	1	RFU
+DF8121	4	4	8	Transaction exceeds floor limit
+DF8121	4	4	7	Lower consecutive offline limit exceeded
+DF8121	4	4	6	Upper consecutive offline limit exceeded
+DF8121	4	4	5	Transaction selected randomly for online processing
+DF8121	4	4	4	Merchant forced transaction online
+DF8121	4	4	3	RFU
+DF8121	4	4	2	RFU
+DF8121	4	4	1	RFU
+DF8121	4	5	8	Default TDOL used
+DF8121	4	5	7	Issuer authentication was unsuccessful
+DF8121	4	5	6	Script processing failed before final Generate AC
+DF8121	4	5	5	Script processing failed after final Generate AC
+DF8121	4	5	4	RFU
+DF8121	4	5	3	RFU
+DF8121	4	5	2	RFU
+DF8121	4	5	1	RFU
+DF8122	4	1	8	Offline data authentication was not performed
+DF8122	4	1	7	SDA failed
+DF8122	4	1	6	ICC data missing
+DF8122	4	1	5	Card appears on terminal exception file
+DF8122	4	1	4	DDA failed
+DF8122	4	1	3	CDA failed
+DF8122	4	1	2	SDA selected
+DF8122	4	1	1	RFU
+DF8122	4	2	8	ICC and terminal have different application versions
+DF8122	4	2	7	Expired application
+DF8122	4	2	6	Application not yet effective
+DF8122	4	2	5	Requested service not allowed for card product
+DF8122	4	2	4	New card
+DF8122	4	2	3	RFU
+DF8122	4	2	2	RFU
+DF8122	4	2	1	RFU
+DF8122	4	3	8	Cardholder verification was not successful
+DF8122	4	3	7	Unrecognised CVM
+DF8122	4	3	6	PIN try limit exceeded
+DF8122	4	3	5	PIN entry required and PIN pad not present or not working
+DF8122	4	3	4	PIN entry required, PIN pad present, but PIN was not entered
+DF8122	4	3	3	Online PIN entered
+DF8122	4	3	2	RFU
+DF8122	4	3	1	RFU
+DF8122	4	4	8	Transaction exceeds floor limit
+DF8122	4	4	7	Lower consecutive offline limit exceeded
+DF8122	4	4	6	Upper consecutive offline limit exceeded
+DF8122	4	4	5	Transaction selected randomly for online processing
+DF8122	4	4	4	Merchant forced transaction online
+DF8122	4	4	3	RFU
+DF8122	4	4	2	RFU
+DF8122	4	4	1	RFU
+DF8122	4	5	8	Default TDOL used
+DF8122	4	5	7	Issuer authentication was unsuccessful
+DF8122	4	5	6	Script processing failed before final Generate AC
+DF8122	4	5	5	Script processing failed after final Generate AC
+DF8122	4	5	4	RFU
+DF8122	4	5	3	RFU
+DF8122	4	5	2	RFU
+DF8122	4	5	1	RFU
+9B	1	1	8	Offline data authentication was performed
+9B	1	1	7	Cardholder verification was performed
+9B	1	1	6	Card risk management was performed
+9B	1	1	5	Issuer authentication was performed
+9B	1	1	4	Terminal risk management was performed
+9B	1	1	3	Issuer script processing was performed
+9B	1	1	2	RFU
+9B	1	1	1	RFU
+9B	1	2	8	RFU
+9B	1	2	7	RFU
+9B	1	2	6	RFU
+9B	1	2	5	RFU
+9B	1	2	4	RFU
+9B	1	2	3	RFU
+9B	1	2	2	RFU
+9B	1	2	1	RFU
+9F07	1	1	8	Valid for domestic cash transactions
+9F07	1	1	7	Valid for international cash transactions
+9F07	1	1	6	Valid for domestic goods
+9F07	1	1	5	Valid for international goods
+9F07	1	1	4	Valid for domestic services
+9F07	1	1	3	Valid for international services
+9F07	1	1	2	Valid at ATMs
+9F07	1	1	1	Valid at terminals other than ATMs
+9F07	1	2	8	Domestic cashback allowed
+9F07	1	2	7	International cashback allowed
+9F07	1	2	6	RFU
+9F07	1	2	5	RFU
+9F07	1	2	4	RFU
+9F07	1	2	3	RFU
+9F07	1	2	2	RFU
+9F07	1	2	1	RFU
+9F33	1	1	8	Manual Key Entry
+9F33	1	1	7	Magnetic Stripe
+9F33	1	1	6	IC With Contacts
+9F33	1	1	5	RFU
+9F33	1	1	4	RFU
+9F33	1	1	3	RFU
+9F33	1	1	2	RFU
+9F33	1	1	1	RFU
+9F33	1	2	8	Plaintext PIN for Offline ICC Verification
+9F33	1	2	7	Enciphered PIN for Online Verification
+9F33	1	2	6	Signature (paper)
+9F33	1	2	5	Enciphered PIN for Offline ICC Verification
+9F33	1	2	4	No CVM Required
+9F33	1	2	3	RFU
+9F33	1	2	2	RFU
+9F33	1	2	1	Cardholder Certificate Verification - PBOC
+9F33	1	3	8	Offline Static Data Authentication(SDA)
+9F33	1	3	7	Offline Dynamic Data Authentication(DDA)
+9F33	1	3	6	Card Capture
+9F33	1	3	5	RFU
+9F33	1	3	4	Combined DDA/AC Generation(CDA)
+9F33	1	3	3	RFU
+9F33	1	3	2	RFU
+9F33	1	3	1	RFU
+9F40	1	1	8	Cash
+9F40	1	1	7	Goods
+9F40	1	1	6	Services
+9F40	1	1	5	Cashback
+9F40	1	1	4	Inquiry
+9F40	1	1	3	Transfer
+9F40	1	1	2	Payment
+9F40	1	1	1	Administrative
+9F40	1	2	8	Cash Deposit
+9F40	1	2	7	RFU
+9F40	1	2	6	RFU
+9F40	1	2	5	RFU
+9F40	1	2	4	RFU
+9F40	1	2	3	RFU
+9F40	1	2	2	RFU
+9F40	1	2	1	RFU
+9F40	1	3	8	Numeric keys
+9F40	1	3	7	Alphabetic and special character keys
+9F40	1	3	6	Command keys
+9F40	1	3	5	Function keys
+9F40	1	3	4	RFU
+9F40	1	3	3	RFU
+9F40	1	3	2	RFU
+9F40	1	3	1	RFU
+9F40	1	4	8	Print, attendant
+9F40	1	4	7	Print, cardholder
+9F40	1	4	6	Display, attendant
+9F40	1	4	5	Display, cardholder
+9F40	1	4	4	RFU
+9F40	1	4	3	RFU
+9F40	1	4	2	Code table 10
+9F40	1	4	1	Code table 9
+9F40	1	5	8	Code table 8
+9F40	1	5	7	Code table 7
+9F40	1	5	6	Code table 6
+9F40	1	5	5	Code table 5
+9F40	1	5	4	Code table 4
+9F40	1	5	3	Code table 3
+9F40	1	5	2	Code table 2
+9F40	1	5	1	Code table 1
+9F52	2	1	8	If issuer authentication fails, go online on next transaction
+9F52	2	1	7	If issuer authentication executed but fail, reject transaction
+9F52	2	1	6	If issuer authentication is must but no ARPC, reject transaction
+9F52	2	1	5	If reject transaction, generate advice
+9F52	2	1	4	If PIN retry counter exceed and transaction is rejected, generate advice
+9F52	2	1	3	If transaction is rejected is because of issuer authentication failed or not executed, generate advice
+9F52	2	1	2	If new card, go online
+9F52	2	1	1	If new card and go online failed, reject transaction
+9F52	2	2	8	If PIN retry counter exceed, block application
+9F52	2	2	7	If PIN retry counter exceed, reject transaction
+9F52	2	2	6	If PIN retry counter exceed, go online
+9F52	2	2	5	If PIN retry counter exceed and go online failed, reject transaction
+9F52	2	2	4	If Issuer Script command in the previous transaction failed, go online
+9F52	2	2	3	If PIN retry counter exceed, reject transaction and block application
+9F52	2	2	2	RFU
+9F52	2	2	1	RFU
+9F5F	4	1	8	Permanent slot type
+9F5F	4	1	7	Volatile slot type
+9F5F	4	1	6	RFU
+9F5F	4	1	5	RFU
+9F5F	4	1	4	RFU
+9F5F	4	1	3	RFU
+9F5F	4	1	2	RFU
+9F5F	4	1	1	RFU
+9F66	1	1	8	Proximity MSD Supported(PBOC 2.0)/RFU(PBOC 3.0)
+9F66	1	1	7	Proximity PBOC Supported
+9F66	1	1	6	Proximity qPBOC Supported/qVSDC Supported(Paywave)
+9F66	1	1	5	Contacted PBOC Supported/EMV Contact Chip Supported(Paywave)
+9F66	1	1	4	Offline Only Terminal
+9F66	1	1	3	Online PIN Supported
+9F66	1	1	2	Signature Supported
+9F66	1	1	1	RFU(PBOC)/Offline Data Authentication(ODA) for Online Authorizations Supported(Paywave)
+9F66	1	2	8	Need ARQC
+9F66	1	2	7	Need CVM
+9F66	1	2	6	RFU(PBOC)/(Contact Chip) Offline PIN Supported(Paywave/Discover)
+9F66	1	2	5	RFU
+9F66	1	2	4	RFU
+9F66	1	2	3	RFU
+9F66	1	2	2	RFU
+9F66	1	2	1	RFU
+9F66	1	3	8	RFU(PBOC)/Issuer Update Processing Supported(Paywave/Discover)
+9F66	1	3	7	RFU(PBOC)/Mobile Functionality Supported(Consumer Device CVM)(Paywave/Discover)
+9F66	1	3	6	RFU
+9F66	1	3	5	RFU
+9F66	1	3	4	RFU(PBOC)/Consumer Device CVM required(Discover)
+9F66	1	3	3	RFU
+9F66	1	3	2	RFU
+9F66	1	3	1	RFU
+9F66	1	4	8	Support fDDA version 01
+9F66	1	4	7	RFU
+9F66	1	4	6	RFU
+9F66	1	4	5	RFU
+9F66	1	4	4	RFU
+9F66	1	4	3	RFU
+9F66	1	4	2	RFU
+9F66	1	4	1	RFU
+9F6C	1	1	8	Online PIN Required
+9F6C	1	1	7	Signature Required
+9F6C	1	1	6	If Offline Data Authentication(ODA) fails on online terminal, goes online
+9F6C	1	1	5	If Offline Data Authentication(ODA) fails on PBOC enable terminal, terminate transaction(PBOC)/Switch interface if ODA fails and Reader support VIS(Paywave)
+9F6C	1	1	4	RFU(PBOC)/Go Online if Application Expired(Paywave)
+9F6C	1	1	3	RFU(PBOC)/Switch Interface for Cash Transaction(Paywave)
+9F6C	1	1	2	RFU(PBOC)/Switch Interface for Cashback Transaction(Paywave)
+9F6C	1	1	1	RFU
+9F6C	1	2	8	Consumer Device CVM(CDCVM) Performed
+9F6C	1	2	7	RFU(PBOC)/Card supports Issuer Update Processing at the POS(Paywave)
+9F6C	1	2	6	RFU
+9F6C	1	2	5	RFU
+9F6C	1	2	4	RFU
+9F6C	1	2	3	RFU
+9F6C	1	2	2	RFU
+9F6C	1	2	1	RFU
+9F68	1	1	8	Support Low Value Check
+9F68	1	1	7	Support Low Value and CTTA Check
+9F68	1	1	6	Support Low Value or CTTA Check
+9F68	1	1	5	Support New Card Check
+9F68	1	1	4	Support PIN Retry Count Check
+9F68	1	1	3	Allow Offline Transaction When Currency Code is NOT matched
+9F68	1	1	2	Priority to Select Contacted debit/credit Online
+9F68	1	1	1	Return Available Offline Spending Amount
+9F68	1	2	8	Support Prepaid
+9F68	1	2	7	Not Allow Non-matching Currency Transaction
+9F68	1	2	6	Reject Transaction for New Card on Offline-only Terminal
+9F68	1	2	5	Card Records Transaction Log if Offline Approved
+9F68	1	2	4	RFU
+9F68	1	2	3	RFU
+9F68	1	2	2	RFU
+9F68	1	2	1	RFU
+9F68	1	3	8	Support Online PIN for Matching Currency Transaction
+9F68	1	3	7	Support Online PIN for Non-matching Currency Transaction
+9F68	1	3	6	Need CVM for Non-matching Currency Transaction
+9F68	1	3	5	Support Signature
+9F68	1	3	4	RFU
+9F68	1	3	3	RFU
+9F68	1	3	2	RFU
+9F68	1	3	1	RFU
+9F68	1	4	8	
+9F68	1	4	7	Bidirectional Authentication Required for the First/Default Currency
+9F68	1	4	6	Bidirectional Authentication Required for the Second Currency
+9F68	1	4	5	RFU
+9F68	1	4	4	RFU
+9F68	1	4	3	RFU
+9F68	1	4	2	RFU
+9F68	1	4	1	RFU
+9F6F	4	1	8	Permanent slot type
+9F6F	4	1	7	Volatile slot type
+9F6F	4	1	6	Low volatility
+9F6F	4	1	5	Locked slot
+9F6F	4	1	4	RFU
+9F6F	4	1	3	RFU
+9F6F	4	1	2	RFU
+9F6F	4	1	1	Deactivated slot
+9F7E	4	1	8	RFU
+9F7E	4	1	7	RFU
+9F7E	4	1	6	RFU
+9F7E	4	1	5	RFU
+9F7E	4	1	4	RFU
+9F7E	4	1	3	RFU
+9F7E	4	1	2	Offline PIN Required
+9F7E	4	1	1	Mobile supported
+DF61	2	1	8	Support R-MAC for CAPP record data
+DF61	2	1	7	Support Online ODA Function(UICS)
+DF61	2	1	6	RFU
+DF61	2	1	5	RFU
+DF61	2	1	4	Support Hibernation Card Management(UICS)
+DF61	2	1	3	Support Bidirectional Security Authentication(UICS)
+DF61	2	1	2	Support Section Purchase And Offline Pre-authorisation
+DF61	2	1	1	Only Support Section Purchase
+DF62	4	1	8	Permanent slot type
+DF62	4	1	7	Volatile slot type
+DF62	4	1	6	Low volatility
+DF62	4	1	5	Decline payment transaction in case of data storage error
+DF62	4	1	4	RFU
+DF62	4	1	3	RFU
+DF62	4	1	2	RFU
+DF62	4	1	1	RFU
+DF810A	4	1	8	Usable for TC
+DF810A	4	1	7	Usable for ARQC
+DF810A	4	1	6	Usable for AAC
+DF810A	4	1	5	RFU
+DF810A	4	1	4	RFU
+DF810A	4	1	3	Stop if no DS ODS Term
+DF810A	4	1	2	Stop if write failed
+DF810A	4	1	1	RFU
+DF810B	4	1	8	Successful Read
+DF810B	4	1	7	Successful Write
+DF810B	4	1	6	RFU
+DF810B	4	1	5	RFU
+DF810B	4	1	4	RFU
+DF810B	4	1	3	RFU
+DF810B	4	1	2	RFU
+DF810B	4	1	1	RFU
+DF810E	4	1	8	Completed
+DF810E	4	1	7	RFU
+DF810E	4	1	6	RFU
+DF810E	4	1	5	RFU
+DF810E	4	1	4	RFU
+DF810E	4	1	3	RFU
+DF810E	4	1	2	RFU
+DF810E	4	1	1	RFU
+DF810F	4	1	8	Completed
+DF810F	4	1	7	RFU
+DF810F	4	1	6	RFU
+DF810F	4	1	5	RFU
+DF810F	4	1	4	RFU
+DF810F	4	1	3	RFU
+DF810F	4	1	2	RFU
+DF810F	4	1	1	RFU
+DF8117	4	1	8	Manual Key Entry
+DF8117	4	1	7	Magnetic Stripe
+DF8117	4	1	6	IC With Contacts
+DF8117	4	1	5	RFU
+DF8117	4	1	4	RFU
+DF8117	4	1	3	RFU
+DF8117	4	1	2	RFU
+DF8117	4	1	1	RFU
+DF8118	4	1	8	Plaintext PIN for ICC Verification
+DF8118	4	1	7	Enciphered PIN for Online Verification
+DF8118	4	1	6	Signature (paper)
+DF8118	4	1	5	Enciphered PIN for Offline Verification
+DF8118	4	1	4	No CVM Required
+DF8118	4	1	3	RFU
+DF8118	4	1	2	RFU
+DF8118	4	1	1	RFU
+DF8119	4	1	8	Plaintext PIN for ICC Verification
+DF8119	4	1	7	Enciphered PIN for Online Verification
+DF8119	4	1	6	Signature (paper)
+DF8119	4	1	5	Enciphered PIN for Offline Verification
+DF8119	4	1	4	No CVM Required
+DF8119	4	1	3	RFU
+DF8119	4	1	2	RFU
+DF8119	4	1	1	RFU
+DF811F	4	1	8	SDA
+DF811F	4	1	7	DDA
+DF811F	4	1	6	Card capture
+DF811F	4	1	5	RFU
+DF811F	4	1	4	CDA
+DF811F	4	1	3	RFU
+DF811F	4	1	2	RFU
+DF811F	4	1	1	RFU
+DF8128	4	1	8	Read
+DF8128	4	1	7	Write
+DF8128	4	1	6	RFU
+DF8128	4	1	5	RFU
+DF8128	4	1	4	RFU
+DF8128	4	1	3	RFU
+DF8128	4	1	2	RFU
+DF8128	4	1	1	RFU
+9F52	16	1	8	RFU
+9F52	16	1	7	RFU
+9F52	16	1	6	RFU
+9F52	16	1	5	RFU
+9F52	16	1	4	RFU
+9F52	16	1	3	RFU
+9F52	16	1	2	EMV Mode Supported
+9F52	16	1	1	Magstripe Mode Supported
+9F53	16	1	8	CVM required by reader
+9F53	16	1	7	Signature supported
+9F53	16	1	6	Online PIN supported
+9F53	16	1	5	On-Device CVM supported
+9F53	16	1	4	RFU
+9F53	16	1	3	Reader is a Transit Reader
+9F53	16	1	2	EMV contact chip supported
+9F53	16	1	1	Offline PIN supported(Contact Chip)
+9F53	16	2	8	Issuer Update supported
+9F53	16	2	7	RFU
+9F53	16	2	6	RFU
+9F53	16	2	5	RFU
+9F53	16	2	4	RFU
+9F53	16	2	3	RFU
+9F53	16	2	2	RFU
+9F53	16	2	1	RFU
+9F53	16	3	8	RFU
+9F53	16	3	7	RFU
+9F53	16	3	6	RFU
+9F53	16	3	5	RFU
+9F53	16	3	4	RFU
+9F53	16	3	3	RFU
+9F53	16	3	2	RFU
+9F53	16	3	1	RFU
+9F6E	32	1	8	Contact mode supported
+9F6E	32	1	7	Contactless Mag-Stripe Mode supported
+9F6E	32	1	6	Contactless EMV full online mode supported(legacy)
+9F6E	32	1	5	Contactless EMV partial online mode supported
+9F6E	32	1	4	Contactless Mobile Supported
+9F6E	32	1	3	RFU
+9F6E	32	1	2	RFU
+9F6E	32	1	1	RFU
+9F6E	32	2	8	Mobile CVM supported
+9F6E	32	2	7	Online PIN supported
+9F6E	32	2	6	Signature
+9F6E	32	2	5	Plaintext Offline PIN
+9F6E	32	2	4	RFU
+9F6E	32	2	3	RFU
+9F6E	32	2	2	RFU
+9F6E	32	2	1	RFU
+9F6E	32	3	8	Reader is offline only
+9F6E	32	3	7	CVM Required
+9F6E	32	3	6	RFU
+9F6E	32	3	5	RFU
+9F6E	32	3	4	RFU
+9F6E	32	3	3	RFU
+9F6E	32	3	2	RFU
+9F6E	32	3	1	RFU
+9F6E	32	4	8	RFU
+9F6E	32	4	7	RFU
+9F6E	32	4	6	RFU
+9F6E	32	4	5	RFU
+9F6E	32	4	4	RFU
+9F6E	32	4	3	RFU
+9F6E	32	4	2	RFU
+9F6E	32	4	1	RFU
+9F71	64	1	8	Online PIN required
+9F71	64	1	7	Signature required
+9F71	64	1	6	RFU
+9F71	64	1	5	Consumer Device CVM Performed
+9F71	64	1	4	RFU
+9F71	64	1	3	RFU
+9F71	64	1	2	RFU
+9F71	64	1	1	RFU
+9F71	64	2	8	Switch other interface if unable to process online
+9F71	64	2	7	Process online if CDA failed
+9F71	64	2	6	Decline/switch to other interface if CDA failed
+9F71	64	2	5	Issuer Update Processing supported
+9F71	64	2	4	Process online if card expired
+9F71	64	2	3	Decline if card expired
+9F71	64	2	2	CVM Fallback to Signature allowed
+9F71	64	2	1	CVM Fallback to No CVM allowed
+C0	64	1	8	MS Mode is the preferred contactless mode using EMV Mode
+C0	64	1	7	DCVV supported
+C0	64	1	6	PTC checking not supported (Dual-Interface implementation only)
+C0	64	1	5	Confirmation Code supported (Mobile implementation only)
+C0	64	1	4	Prepaid Product
+C0	64	1	3	RFU
+C0	64	1	2	Transaction Logging supported: Log all transactions
+C0	64	1	1	Domestic transaction(1: based on Country Code, 0: based on Currency Code)
+C0	64	2	8	AFL inclusion for online transaction
+C0	64	2	7	CVN for Application Cryptogram
+C0	64	2	6	Use of Issuer Discretionary Data (IDD)/ Issuer Application Data Object List (IADOL) in Issuer Application Data
+C0	64	2	5	Enable Issuer Defined Data Tags (IDDT)
+C0	64	2	4	Activate / Enable all predefined PDOL Checks
+C0	64	2	3	Mobile Only: Passcode Verification required for non-matching currency, 0 = Do not verify, 1 = Always verify
+C0	64	2	2	GET DATA only after GPO
+C0	64	2	1	Separate Key pair used for CDA computation over contactless interface

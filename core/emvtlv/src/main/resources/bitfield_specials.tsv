@@ -1,0 +1,4 @@
+tag	spec	text
+82	1	特殊：当 spec=MasterCard 且 Byte2 Bit8 未置位时，额外输出 `Magstripe Mode has been selected`。
+9F66	1	特殊：当 spec=EMV/qPBOC 且 Byte4 Bit8 未置位时，额外输出 `Only support fDDA version 00`。
+9F6C	1	特殊：当 spec=EMV/qPBOC 且 Byte2 Bit8 未置位时，额外输出 `CDCVM was not performed`。

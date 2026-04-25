@@ -108,8 +108,9 @@ internal fun EmvTlvPageContent(
         Text("EMV TLV Analyser", style = MaterialTheme.typography.headlineSmall)
 
         Text(
-            "ISO/BER-TLV mode. FF padding is treated as null. Interpret supports " +
-                "TVR (95), TSI (9B), CID (9F27), IAC (9F0D/9F0E/9F0F), AFL (94).",
+            "ISO/BER-TLV mode. FF padding is treated as null. Interpret is " +
+                "data-driven: bit-field, enum and direct handlers come from the " +
+                "bundled PDA dump (38 bit-field tags, 9 enum tags, plus CID/AFL).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

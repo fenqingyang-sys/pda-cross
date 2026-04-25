@@ -1,0 +1,60 @@
+tag	spec	value	text
+9C	1	0	Goods/Service
+9C	1	1	Cash
+9C	1	9	Cashback
+9C	1	49	Inquiry
+9C	1	64	Transfer
+9C	1	80	Payment
+9C	1	96	Administrative
+9C	1	112	Other
+9F35	1	17	Attended, online only, operated by financial institution
+9F35	1	18	Attended, offline with online capability, operated by financial institution
+9F35	1	19	Attended, offline only, operated by financial institution
+9F35	1	20	Unattended, online only, operated by financial institution
+9F35	1	21	Unattended, offline with online capability, operated by financial institution
+9F35	1	22	Unattended, offline only, operated by financial institution
+9F35	1	33	Attended, online only, operated by merchant
+9F35	1	34	Attended, offline with online capability, operated by merchant
+9F35	1	35	Attended, offline only, operated by merchant
+9F35	1	36	Unattended, online only, operated by merchant
+9F35	1	37	Unattended, offline with online capability, operated by merchant
+9F35	1	38	Unattended, offline only, operated by merchant
+9F35	1	52	Unattended, online only, operated by cardholder
+9F35	1	53	Unattended, offline with online capability, operated by cardholder
+9F35	1	54	Unattended, offline only, operated by cardholder
+9F53	1	67	CASH DESBUS
+9F53	1	90	ATM CASH
+9F53	1	79	COLLEGE SCHOOL
+9F53	1	72	HOTEL/SHIP
+9F53	1	88	TRANSFER
+9F53	1	65	AUTO MOBILE/RENTAL
+9F53	1	70	RESTAURANT
+9F53	1	84	TELEPHONE ORDER PREAUTH
+9F53	1	85	UNIQUE TRANS
+9F53	1	82	RENTAL/OTHER TRANS
+5F57	1	0	Default - unspecified
+5F57	1	16	Savings
+5F57	1	32	Cheque/Debit
+5F57	1	48	Credit
+9F7A	1	0	Not Support
+9F7A	1	1	Support
+9F7A	1	2	LVP only
+9F62	1	0	ID Card
+9F62	1	1	Military Officer Certificate
+9F62	1	2	Passport
+9F62	1	3	Proof of Entry
+9F62	1	4	Temporary ID Card
+9F62	1	5	Other Certificate
+DF06	2	1	SHA-1
+DF06	2	3	SHA-256 - RFU
+DF06	2	5	SHA-512 - RFU 
+DF06	2	7	SM3 - PBOC
+DF07	2	0	None
+DF07	2	1	RSA
+DF07	2	2	ECC(ECDSA) - RFU
+DF07	2	3	ECC(ECDSA) - RFU
+DF07	2	4	SM2 - PBOC
+DF60	2	0	Not support CAPP
+DF60	2	1	Select section purchase
+DF60	2	2	Select offline pre-authorisation
+DF60	2	3	Select offline authorisation

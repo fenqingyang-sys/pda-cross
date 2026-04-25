@@ -3,13 +3,7 @@ package cross.pda.app.ui.pages
 import cross.pda.codec.Hex
 import cross.pda.emvtlv.TlvNode
 import cross.pda.emvtlv.TlvParser
-import cross.pda.emvtlv.interpreter.AflInterpreter
-import cross.pda.emvtlv.interpreter.BitFlag
-import cross.pda.emvtlv.interpreter.CidInterpreter
-import cross.pda.emvtlv.interpreter.IacInterpreter
-import cross.pda.emvtlv.interpreter.IacKind
-import cross.pda.emvtlv.interpreter.TsiInterpreter
-import cross.pda.emvtlv.interpreter.TvrInterpreter
+import cross.pda.emvtlv.engine.InterpreterRegistry
 import cross.pda.storage.EmvTagDao
 
 /**
@@ -55,8 +49,11 @@ class TagLookup private constructor(
  * - ISO/BER-TLV parsing with FF-as-padding (default).
  * - Graph + Text output forms.
  * - Search by tag (first occurrence only).
- * - Interpret for TVR (95), TSI (9B), CID (9F27), IAC (9F0D/9F0E/9F0F),
- *   and AFL (94).
+ * - Interpret via [InterpreterRegistry] (data-driven; backed by JSON
+ *   dumps from the real PDA reverse-engineering). Tags currently
+ *   covered out of the box: TVR (95), TSI (9B), CID (9F27), IAC
+ *   (9F0D/9F0E/9F0F), AFL (94), plus every other (tag, spec=1) entry
+ *   present in the bundled bit-field and tag-enum dictionaries.
  * - Tag-name lookup via [TagLookup].
  *
  * NOT in MVP: non-ISO/DIY parsing, ASN.1, ICC log, spec filter,
@@ -66,6 +63,7 @@ class TagLookup private constructor(
 class EmvTlvPageState(
     private val tagLookup: TagLookup,
     private val ffAsNull: Boolean = true,
+    private val registry: InterpreterRegistry = InterpreterRegistry.bundled(),
 ) {
 
     var inputHex: String = ""
@@ -93,6 +91,13 @@ class EmvTlvPageState(
 
     var errorMessage: String? = null
         private set
+
+    /**
+     * Currently selected interpretation spec. The Spec dropdown lands in
+     * EV3-Wire; until then we hardcode 1 (EMV) which matches PDA's
+     * default and the legacy interpreter behaviour.
+     */
+    private val currentSpec: Int = 1
 
     // ------------------------------------------------------------------
     // Inputs
@@ -205,13 +210,18 @@ class EmvTlvPageState(
     // ------------------------------------------------------------------
 
     /**
-     * Run the interpreter that matches [tag] against the FIRST node in
-     * the tree carrying that tag. Returns true on success and stores a
-     * human-readable summary in [interpreterResult]. Returns false (and
-     * sets [errorMessage] for tags we know about but cannot decode)
-     * when the interpretation fails.
+     * Run the registered interpreter for [tag] against the FIRST node
+     * in the tree carrying that tag. Returns true on success and stores
+     * a human-readable summary in [interpreterResult]. Returns false
+     * (and sets [errorMessage] for tags we know about but cannot
+     * decode) when the interpretation fails or when no interpreter is
+     * registered for that tag.
      *
-     * Supported tags: 95, 9B, 9F27, 9F0D, 9F0E, 9F0F, 94.
+     * Dispatch is delegated to [InterpreterRegistry] which mirrors the
+     * 4-step PDA dispatch: direct -> bit-field -> enum -> direct(spec
+     * fallback). When the registry returns null we surface a clear
+     * "no interpreter" error rather than a silent miss so the UI's
+     * Inter button always tells the user something happened.
      */
     fun interpret(tag: String): Boolean {
         val tree = parsedTree
@@ -228,31 +238,15 @@ class EmvTlvPageState(
             return false
         }
         return try {
-            val rendered = when (needle) {
-                "95" -> renderActionCode("TVR", TvrInterpreter.decode(node.value).flags)
-                "9B" -> renderActionCode("TSI", TsiInterpreter.decode(node.value).flags)
-                "9F27" -> renderCid(CidInterpreter.decode(node.value))
-                "9F0D" -> renderActionCode(
-                    "IAC-Default",
-                    IacInterpreter.decode(node.value, IacKind.DEFAULT).flags,
-                )
-                "9F0E" -> renderActionCode(
-                    "IAC-Denial",
-                    IacInterpreter.decode(node.value, IacKind.DENIAL).flags,
-                )
-                "9F0F" -> renderActionCode(
-                    "IAC-Online",
-                    IacInterpreter.decode(node.value, IacKind.ONLINE).flags,
-                )
-                "94" -> renderAfl(AflInterpreter.decode(node.value))
-                else -> {
-                    errorMessage = "No interpreter registered for tag $needle"
-                    return false
-                }
+            val rendered = registry.interpret(needle, currentSpec, node.value)
+            if (rendered == null) {
+                errorMessage = "No interpreter registered for tag $needle"
+                false
+            } else {
+                interpreterResult = rendered
+                errorMessage = null
+                true
             }
-            interpreterResult = rendered
-            errorMessage = null
-            true
         } catch (e: RuntimeException) {
             errorMessage = e.message ?: e.javaClass.simpleName
             interpreterResult = null
@@ -310,48 +304,6 @@ class EmvTlvPageState(
             if (node.children.isNotEmpty()) {
                 appendText(sb, node.children, depth + 1)
             }
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Rendering helpers — interpreter results
-    // ------------------------------------------------------------------
-
-    private fun renderActionCode(label: String, flags: List<BitFlag>): String {
-        val sb = StringBuilder()
-        sb.append(label).append('\n')
-        if (flags.none { it.set }) {
-            sb.append("  (no defined bits set)")
-            return sb.toString()
-        }
-        for (flag in flags) {
-            if (!flag.set) continue
-            sb.append("  byte ").append(flag.byteIndex)
-                .append(" bit ").append(flag.bitNumber)
-                .append(": ").append(flag.name)
-                .append('\n')
-        }
-        return sb.toString().trimEnd('\n')
-    }
-
-    private fun renderCid(cid: cross.pda.emvtlv.interpreter.Cid): String = buildString {
-        append("CID\n")
-        append("  Cryptogram type: ").append(cid.cryptogramType.name).append('\n')
-        append("  Payment system bit: ").append(cid.paymentSystemBit).append('\n')
-        append("  Advice required: ").append(cid.adviceRequired).append('\n')
-        append("  Reason code: ").append(cid.reasonCode)
-            .append(" (").append(cid.reasonDescription).append(")")
-    }
-
-    private fun renderAfl(afl: cross.pda.emvtlv.interpreter.Afl): String = buildString {
-        append("AFL\n")
-        for ((i, entry) in afl.entries.withIndex()) {
-            append("  Entry ").append(i + 1)
-                .append(": SFI=").append(entry.sfi)
-                .append(", records ").append(entry.firstRecord)
-                .append("..").append(entry.lastRecord)
-                .append(", offlineAuth=").append(entry.offlineAuthRecords)
-            if (i < afl.entries.size - 1) append('\n')
         }
     }
 }

@@ -184,26 +184,31 @@ class EmvTlvPageStateTest : StringSpec({
     // interpret() — TVR / TSI / CID / IAC / AFL
     // ---------------------------------------------------------------
 
-    "interpret on tag 95 (TVR) produces non-empty interpretation" {
+    "interpret on tag 95 (TVR) goes through bit-field registry path" {
         val state = newState()
-        // TVR=8000048000 (5 bytes): bit 8 of byte 1 set, bits 6/4 of byte 4 set, etc.
+        // TVR=8000048000 (5 bytes): bit 8 of byte 1 set, bit 3 of byte 4 set.
+        // The data-driven bit-field handler renders "Byte X Bit Y: <label>"
+        // lines per set bit (no leading "TVR" header — that label lived in
+        // the old hand-rolled renderer and is not in the JSON dump).
         state.setInputHex("9505" + "8000048000")
         state.analyse()
         state.interpret("95") shouldBe true
 
         val out = state.interpreterResult!!
-        out shouldContainIgnoringCase "TVR"
+        out shouldContain "Byte 1 Bit 8"
         out shouldContainIgnoringCase "Offline data authentication"
     }
 
-    "interpret on tag 9B (TSI) produces non-empty interpretation" {
+    "interpret on tag 9B (TSI) goes through bit-field registry path" {
         val state = newState()
-        state.setInputHex("9B02" + "F800")
+        // 0xE0 = bits 8/7/6 of byte 1 set.
+        state.setInputHex("9B02" + "E000")
         state.analyse()
         state.interpret("9B") shouldBe true
 
         val out = state.interpreterResult!!
-        out shouldContainIgnoringCase "TSI"
+        out shouldContain "Byte 1 Bit 8"
+        out shouldContainIgnoringCase "Offline data authentication was performed"
     }
 
     "interpret on tag 9F27 (CID) reports cryptogram type" {
@@ -218,31 +223,33 @@ class EmvTlvPageStateTest : StringSpec({
         out shouldContainIgnoringCase "TC"
     }
 
-    "interpret on tag 9F0E (IAC-Denial) recognises the IAC layout" {
+    "interpret on tag 9F0E (IAC-Denial) renders bit-field rows" {
         val state = newState()
-        state.setInputHex("9F0E05" + "0000000000")
+        // 0x10 in byte 4 = bit 5 = "Transaction selected randomly for online"
+        state.setInputHex("9F0E05" + "0000001000")
         state.analyse()
         state.interpret("9F0E") shouldBe true
 
         val out = state.interpreterResult!!
-        out shouldContainIgnoringCase "IAC"
-        out shouldContainIgnoringCase "Denial"
+        out shouldContain "Byte 4 Bit 5"
     }
 
-    "interpret on tag 9F0D (IAC-Default) recognises the IAC layout" {
+    "interpret on tag 9F0D (IAC-Default) handles all-zero values" {
         val state = newState()
         state.setInputHex("9F0D05" + "0000000000")
         state.analyse()
         state.interpret("9F0D") shouldBe true
-        state.interpreterResult!! shouldContainIgnoringCase "Default"
+        // No bits set -> bit-field handler reports the no-bits sentinel.
+        state.interpreterResult!! shouldContainIgnoringCase "no defined bits set"
     }
 
-    "interpret on tag 9F0F (IAC-Online) recognises the IAC layout" {
+    "interpret on tag 9F0F (IAC-Online) handles set bits" {
         val state = newState()
-        state.setInputHex("9F0F05" + "0000000000")
+        // 0x80 in byte 1 = bit 8 = "Offline data authentication was not performed"
+        state.setInputHex("9F0F05" + "8000000000")
         state.analyse()
         state.interpret("9F0F") shouldBe true
-        state.interpreterResult!! shouldContainIgnoringCase "Online"
+        state.interpreterResult!! shouldContain "Byte 1 Bit 8"
     }
 
     "interpret on tag 94 (AFL) reports decoded entries" {
@@ -255,6 +262,18 @@ class EmvTlvPageStateTest : StringSpec({
         val out = state.interpreterResult!!
         out shouldContainIgnoringCase "AFL"
         out shouldContain "SFI"
+    }
+
+    "interpret on tag 9C (Transaction Type) goes through enum registry path" {
+        val state = newState()
+        // 9C value 0x00 = "Goods/Service" per the bundled enum dict.
+        state.setInputHex("9C01" + "00")
+        state.analyse()
+        state.interpret("9C") shouldBe true
+
+        val out = state.interpreterResult!!
+        out shouldContain "0x00"
+        out shouldContainIgnoringCase "Goods"
     }
 
     "interpret on a tag without a registered interpreter sets a clear error" {

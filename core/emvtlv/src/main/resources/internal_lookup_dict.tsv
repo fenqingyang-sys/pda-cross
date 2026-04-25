@@ -1,0 +1,169 @@
+slug	desc	value	text
+cryptogram_type_ac_type	Cryptogram Type / AC Type	0	AAC
+cryptogram_type_ac_type	Cryptogram Type / AC Type	1	TC
+cryptogram_type_ac_type	Cryptogram Type / AC Type	2	ARQC
+cryptogram_type_ac_type	Cryptogram Type / AC Type	3	RFU(AAR - EMV v4.0/4.1)
+cid_reason_advice_code	CID Reason/Advice Code	0	No information given
+cid_reason_advice_code	CID Reason/Advice Code	1	Service not allowed
+cid_reason_advice_code	CID Reason/Advice Code	2	PIN Try Limit exceeded
+cid_reason_advice_code	CID Reason/Advice Code	3	Issuer authentication failed
+cvr_second_cryptogram_type	CVR Second Cryptogram Type	0	AAC
+cvr_second_cryptogram_type	CVR Second Cryptogram Type	1	TC
+cvr_second_cryptogram_type	CVR Second Cryptogram Type	2	Not Requested
+cvr_second_cryptogram_type	CVR Second Cryptogram Type	3	RFU
+cvr_first_cryptogram_type	CVR First Cryptogram Type	0	AAC
+cvr_first_cryptogram_type	CVR First Cryptogram Type	1	TC
+cvr_first_cryptogram_type	CVR First Cryptogram Type	2	ARQC
+cvr_first_cryptogram_type	CVR First Cryptogram Type	3	AAR (Not Supported)
+emv_flow_online_decline_request	EMV Flow online/decline request	0	Decline Requested
+emv_flow_online_decline_request	EMV Flow online/decline request	128	Online Requested
+cvm_code	CVM Code	0	Fail CVM processing
+cvm_code	CVM Code	1	Plaintext PIN verification performed by ICC
+cvm_code	CVM Code	2	Enciphered PIN verified online
+cvm_code	CVM Code	3	Plaintext PIN verification performed by ICC and signature (paper)
+cvm_code	CVM Code	4	Enciphered PIN verification performed by ICC
+cvm_code	CVM Code	5	Enciphered PIN verification performed by ICC and signature (paper)
+cvm_code	CVM Code	30	Signature (paper)
+cvm_code	CVM Code	31	No CVM required
+cvm_code	CVM Code	32	Cardholder's certificate
+cvm_code	CVM Code	63	This value is not available for use
+cvm_condition_code	CVM Condition Code	0	Always
+cvm_condition_code	CVM Condition Code	1	If unattended cash
+cvm_condition_code	CVM Condition Code	2	If not unattended cash and not manual cash and not purchase with cashback
+cvm_condition_code	CVM Condition Code	3	If terminal supports the CVM
+cvm_condition_code	CVM Condition Code	4	If manual cash
+cvm_condition_code	CVM Condition Code	5	If purchase with cashback
+cvm_condition_code	CVM Condition Code	6	If transaction is in the application currency and is under X value
+cvm_condition_code	CVM Condition Code	7	If transaction is in the application currency and is over X value
+cvm_condition_code	CVM Condition Code	8	If transaction is in the application currency and is under Y value
+cvm_condition_code	CVM Condition Code	9	If transaction is in the application currency and is over Y value
+cvm_result	CVM Result	1	Fail
+cvm_result	CVM Result	2	Successful
+issuer_script_processing_result	Issuer Script Processing Result	0	Script not performed
+issuer_script_processing_result	Issuer Script Processing Result	1	Script processing failed
+issuer_script_processing_result	Issuer Script Processing Result	2	Script processing successful
+aci_version	ACI version	0	Version 0
+data_storage_version	Data Storage Version	0	Data Storage not supported
+data_storage_version	Data Storage Version	1	Versoin 1
+data_storage_version	Data Storage Version	2	Version 2
+sds_scheme_indicator	SDS Scheme Indicator	0	Undefined SDS configuration
+sds_scheme_indicator	SDS Scheme Indicator	1	All 10 tags 32 bytes
+sds_scheme_indicator	SDS Scheme Indicator	2	All 10 tags 48 bytes
+sds_scheme_indicator	SDS Scheme Indicator	3	All 10 tags 64 bytes
+sds_scheme_indicator	SDS Scheme Indicator	4	All 10 tags 96 bytes
+sds_scheme_indicator	SDS Scheme Indicator	5	All 10 tags 128 bytes
+sds_scheme_indicator	SDS Scheme Indicator	6	All 10 tags 160 bytes
+sds_scheme_indicator	SDS Scheme Indicator	7	All 10 tags 192 bytes
+sds_scheme_indicator	SDS Scheme Indicator	8	All SDS tags 32 bytes except '9F78' which is 64 bytes
+error_indication_l1	Error Indication L1	0	OK
+error_indication_l1	Error Indication L1	1	Timeout Error
+error_indication_l1	Error Indication L1	2	Transmission Error
+error_indication_l1	Error Indication L1	3	Protocol Error
+error_indication_l2	Error Indication L2	0	OK
+error_indication_l2	Error Indication L2	1	Card Data Missing
+error_indication_l2	Error Indication L2	2	CAM Failed
+error_indication_l2	Error Indication L2	3	Stauts Bytes
+error_indication_l2	Error Indication L2	4	Parsing Error
+error_indication_l2	Error Indication L2	5	Max Limit Exceeded
+error_indication_l2	Error Indication L2	6	Card Data Error
+error_indication_l2	Error Indication L2	7	Magstripe Not Supported
+error_indication_l2	Error Indication L2	8	No PPSE
+error_indication_l2	Error Indication L2	9	PPSE Fault
+error_indication_l2	Error Indication L2	10	Empty Candidate List
+error_indication_l2	Error Indication L2	11	IDS Read Error
+error_indication_l2	Error Indication L2	12	IDS Write Error
+error_indication_l2	Error Indication L2	13	IDS Data Error
+error_indication_l2	Error Indication L2	14	IDS No Matching Error
+error_indication_l2	Error Indication L2	15	Terminal Data Error
+error_indication_l3	Error Indication L3	0	OK
+error_indication_l3	Error Indication L3	1	Timeout
+error_indication_l3	Error Indication L3	2	Stop
+error_indication_l3	Error Indication L3	3	Amount Not Present
+message_identifier	Message Identifier	23	Card Read OK
+message_identifier	Message Identifier	33	Try Again
+message_identifier	Message Identifier	3	Approved
+message_identifier	Message Identifier	26	Approved - Sign
+message_identifier	Message Identifier	7	Declined
+message_identifier	Message Identifier	28	Error - Other Card
+message_identifier	Message Identifier	29	Insert Card
+message_identifier	Message Identifier	32	See Phone
+message_identifier	Message Identifier	27	Authorising - Please Wait
+message_identifier	Message Identifier	30	Clear Display
+message_identifier	Message Identifier	255	N/A
+cvm_capability	CVM Capability	0	No CVM
+cvm_capability	CVM Capability	1	Obtain Signature
+cvm_capability	CVM Capability	2	Online PIN
+cvm_capability	CVM Capability	3	Defined By Terminal
+cvm_capability	CVM Capability	15	N/A
+outcome_status	Outcome Status	1	Approved
+outcome_status	Outcome Status	2	Declined
+outcome_status	Outcome Status	3	Online Request
+outcome_status	Outcome Status	4	End Application
+outcome_status	Outcome Status	5	Select Next
+outcome_status	Outcome Status	6	Try Another Interface
+outcome_status	Outcome Status	7	Try Again
+outcome_status	Outcome Status	15	N/A
+outcome_start	Outcome Start	0	A
+outcome_start	Outcome Start	1	B
+outcome_start	Outcome Start	2	C
+outcome_start	Outcome Start	3	D
+outcome_start	Outcome Start	15	N/A
+outcome_online_response_data	Outcome Online Response Data	15	N/A
+outcome_cvm	Outcome CVM	0	No CVM
+outcome_cvm	Outcome CVM	1	Obtain Signature
+outcome_cvm	Outcome CVM	2	Online PIN
+outcome_cvm	Outcome CVM	3	Confirmation Code Verified
+outcome_cvm	Outcome CVM	15	N/A
+outcome_alternate_interface_preference	Outcome Alternate Interface Preference	15	N/A
+ui_status	UI Status	0	Not Ready
+ui_status	UI Status	1	Idle
+ui_status	UI Status	2	Read To Read
+ui_status	UI Status	3	Processing
+ui_status	UI Status	4	Card Read Successfully
+ui_status	UI Status	5	Processing Error
+ui_status	UI Status	255	N/A
+ui_value_qualifier	UI Value Qualifier	0	None
+ui_value_qualifier	UI Value Qualifier	1	Amount
+ui_value_qualifier	UI Value Qualifier	2	Balance
+algorithm_indicator	Algorithm Indicator	0	None
+algorithm_indicator	Algorithm Indicator	1	RSA
+algorithm_indicator	Algorithm Indicator	2	ECC(ECDSA) - RFU
+algorithm_indicator	Algorithm Indicator	3	ECC(ECDSA) - RFU
+algorithm_indicator	Algorithm Indicator	4	SM2 - PBOC
+pboc_card_product_type	PBOC Card Product Type	1	Standard Card
+pboc_card_product_type	PBOC Card Product Type	2	Innovative Card Based On Standard Card Form
+pboc_card_product_type	PBOC Card Product Type	3	Innovative Card Based On Non-standard Card Form (External Payment Product)
+pboc_card_product_type	PBOC Card Product Type	4	Mobile Device Card Based On HCE Technology
+pboc_card_product_type	PBOC Card Product Type	16	SE-based Mobile Device Card
+pboc_manufacturer	PBOC Manufacturer	0	Apple
+pboc_manufacturer	PBOC Manufacturer	1	Huawei
+pboc_manufacturer	PBOC Manufacturer	2	XiaoMi
+pboc_manufacturer	PBOC Manufacturer	3	Samsung
+pboc_manufacturer	PBOC Manufacturer	4	ZTE
+pboc_manufacturer	PBOC Manufacturer	5	Lenovo
+pboc_manufacturer	PBOC Manufacturer	6	Codoon
+pboc_manufacturer	PBOC Manufacturer	7	Meizu
+pboc_manufacturer	PBOC Manufacturer	8	OPPO
+pboc_manufacturer	PBOC Manufacturer	9	Gionee
+kernel_id_type	Kernel ID Type	0	An international kernel, assigned by EMVCo and coded in Short
+kernel_id_type	Kernel ID Type	1	RFU
+kernel_id_type	Kernel ID Type	2	A domestic kernel, EMVCo format, coded by Short and Extended
+kernel_id_type	Kernel ID Type	3	A domestic kernel, proprietary format, coded by Short and Extended
+jcb_cv_status_high_nibble	JCB CV Status high nibble	0	No CVM required
+jcb_cv_status_high_nibble	JCB CV Status high nibble	1	Signature (paper) is to be performed
+jcb_cv_status_high_nibble	JCB CV Status high nibble	2	Enciphered PIN verified online is to be performed
+jcb_cv_status_high_nibble	JCB CV Status high nibble	3	On-Device CVM has been successfully performed
+jcb_cv_status_low_nibble	JCB CV Status low nibble	0	No On-Device CVM performed
+jcb_cv_status_low_nibble	JCB CV Status low nibble	1	Confirmation Code entered on Mobile Device
+jcb_issuer_update_parameter	JCB Issuer Update Parameter	0	Issuer Update is not expected, card can be removed
+jcb_issuer_update_parameter	JCB Issuer Update Parameter	1	Issuer Update is expected, card shall be kept in RF field during authorisation process
+jcb_issuer_update_parameter	JCB Issuer Update Parameter	2	Issuer Update is expected, card shall be presented again if necessary after authorisation process
+jcb_issuer_update_parameter	JCB Issuer Update Parameter	17	RFU
+amex_mobile_cvm_byte1	AMEX Mobile CVM Byte1	1	Performed
+amex_mobile_cvm_byte1	AMEX Mobile CVM Byte1	63	No CVM Performed
+amex_mobile_cvm_byte2	AMEX Mobile CVM Byte2	0	Not Required
+amex_mobile_cvm_byte2	AMEX Mobile CVM Byte2	3	Terminal Required CVM
+amex_mobile_cvm_byte3	AMEX Mobile CVM Byte3	0	Unknown
+amex_mobile_cvm_byte3	AMEX Mobile CVM Byte3	1	Failed
+amex_mobile_cvm_byte3	AMEX Mobile CVM Byte3	2	Successful
+amex_mobile_cvm_byte3	AMEX Mobile CVM Byte3	3	Blocked

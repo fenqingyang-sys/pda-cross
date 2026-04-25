@@ -1,0 +1,69 @@
+slug	desc	bit	text
+iad_cvr_byte5_high_nibble_flags	IAD/CVR Byte5 high nibble flags	8	Issuer Authentication Performed and Failed
+iad_cvr_byte5_high_nibble_flags	IAD/CVR Byte5 high nibble flags	7	Offline PIN Verification Performed
+iad_cvr_byte5_high_nibble_flags	IAD/CVR Byte5 high nibble flags	6	Offline PIN Verification Failed
+iad_cvr_byte5_high_nibble_flags	IAD/CVR Byte5 high nibble flags	5	Unable to Go Online
+pboc_cvr_byte6_flags	PBOC CVR Byte6 flags	8	Last Online Transaction Not Complete
+pboc_cvr_byte6_flags	PBOC CVR Byte6 flags	7	Offline PIN Try Limit Exceeded
+pboc_cvr_byte6_flags	PBOC CVR Byte6 flags	6	Velocity Checking Counters Exceeded
+pboc_cvr_byte6_flags	PBOC CVR Byte6 flags	5	New Card
+pboc_cvr_byte6_flags	PBOC CVR Byte6 flags	4	Issuer Authentication Failed on Last Online Transaction
+pboc_cvr_byte6_flags	PBOC CVR Byte6 flags	3	Issuer Authentication Performed on Last Online Transaction
+pboc_cvr_byte6_flags	PBOC CVR Byte6 flags	2	Application Blocked Because PIN Try Limit Exceeded
+pboc_cvr_byte6_flags	PBOC CVR Byte6 flags	1	SDA Failed on Last Transaction and Transaction Declined Offline
+visa_cvr_byte6_flags	VISA CVR Byte6 flags	8	Last Online Transaction Not Complete
+visa_cvr_byte6_flags	VISA CVR Byte6 flags	7	Offline PIN Try Limit Exceeded
+visa_cvr_byte6_flags	VISA CVR Byte6 flags	6	Velocity Checking Counters Exceeded
+visa_cvr_byte6_flags	VISA CVR Byte6 flags	5	New Card
+visa_cvr_byte6_flags	VISA CVR Byte6 flags	4	Issuer Authentication Failed on Last Online Transaction
+visa_cvr_byte6_flags	VISA CVR Byte6 flags	3	Issuer Authentication was NOT Performed on Last Online Transaction
+visa_cvr_byte6_flags	VISA CVR Byte6 flags	2	Application Blocked Because PIN Try Limit Exceeded
+visa_cvr_byte6_flags	VISA CVR Byte6 flags	1	SDA Failed on Last Transaction and Transaction Declined Offline
+iad_cvr_byte7_high_nibble_flags	IAD/CVR Byte7 high nibble flags	8	Issuer Script Processing Failed on Last Transaction
+iad_cvr_byte7_high_nibble_flags	IAD/CVR Byte7 high nibble flags	7	DDA Failed on Last Transaction and Transaction Declined Offline
+iad_cvr_byte7_high_nibble_flags	IAD/CVR Byte7 high nibble flags	6	DDA performed
+iad_cvr_byte7_high_nibble_flags	IAD/CVR Byte7 high nibble flags	5	RFU
+9f63_card_product_identification_byte9_product_flags	9F63 Card Product Identification Byte9 product flags	8	Citizen Card
+9f63_card_product_identification_byte9_product_flags	9F63 Card Product Identification Byte9 product flags	7	Soldier Card
+9f63_card_product_identification_byte9_product_flags	9F63 Card Product Identification Byte9 product flags	6	Loyalty Card
+9f63_card_product_identification_byte9_product_flags	9F63 Card Product Identification Byte9 product flags	5	Traffic Card
+9f63_card_product_identification_byte9_product_flags	9F63 Card Product Identification Byte9 product flags	4	Social Insure Card
+9f63_card_product_identification_byte9_product_flags	9F63 Card Product Identification Byte9 product flags	3	Student Card
+9f63_card_product_identification_byte9_product_flags	9F63 Card Product Identification Byte9 product flags	2	Aviation Card
+9f63_card_product_identification_byte9_product_flags	9F63 Card Product Identification Byte9 product flags	1	Payment Cards
+df8129_outcome_parameter_set_byte5_flags	DF8129 Outcome Parameter Set Byte5 flags	8	UI Request on Outcome Present
+df8129_outcome_parameter_set_byte5_flags	DF8129 Outcome Parameter Set Byte5 flags	7	UI Request on Restart Present
+df8129_outcome_parameter_set_byte5_flags	DF8129 Outcome Parameter Set Byte5 flags	6	Data Record Present
+df8129_outcome_parameter_set_byte5_flags	DF8129 Outcome Parameter Set Byte5 flags	5	Discretionary Data Present
+df8129_outcome_parameter_set_byte5_flags	DF8129 Outcome Parameter Set Byte5 flags	4	Receipt - Yes
+df8129_outcome_parameter_set_byte5_flags	DF8129 Outcome Parameter Set Byte5 flags	3	RFU
+df8129_outcome_parameter_set_byte5_flags	DF8129 Outcome Parameter Set Byte5 flags	2	RFU
+df8129_outcome_parameter_set_byte5_flags	DF8129 Outcome Parameter Set Byte5 flags	1	RFU
+df4b_pcii_byte2_flags	DF4B PCII Byte2 flags	8	RFU
+df4b_pcii_byte2_flags	DF4B PCII Byte2 flags	7	RFU
+df4b_pcii_byte2_flags	DF4B PCII Byte2 flags	6	RFU
+df4b_pcii_byte2_flags	DF4B PCII Byte2 flags	5	Offline PIN verification successful
+df4b_pcii_byte2_flags	DF4B PCII Byte2 flags	4	Context is conflicting
+df4b_pcii_byte2_flags	DF4B PCII Byte2 flags	3	Offline change PIN required
+df4b_pcii_byte2_flags	DF4B PCII Byte2 flags	2	ACK required
+df4b_pcii_byte2_flags	DF4B PCII Byte2 flags	1	PIN required
+9f63_byte13_cardholder_authentication_method_flags	9F63 Byte13 cardholder authentication method flags	8	Device Password
+9f63_byte13_cardholder_authentication_method_flags	9F63 Byte13 cardholder authentication method flags	7	Signature Pad
+9f63_byte13_cardholder_authentication_method_flags	9F63 Byte13 cardholder authentication method flags	6	Hologram
+9f63_byte13_cardholder_authentication_method_flags	9F63 Byte13 cardholder authentication method flags	5	CVN2
+9f63_byte13_cardholder_authentication_method_flags	9F63 Byte13 cardholder authentication method flags	4	Bidirectional Verification
+9f63_byte13_cardholder_authentication_method_flags	9F63 Byte13 cardholder authentication method flags	3	RFU
+9f63_byte13_cardholder_authentication_method_flags	9F63 Byte13 cardholder authentication method flags	2	RFU
+9f63_byte13_cardholder_authentication_method_flags	9F63 Byte13 cardholder authentication method flags	1	RFU
+9f70_amex_interface_capabilities_byte1	9F70 AMEX interface capabilities Byte1	8	Keyed Data Entry Supported (Embossed or Printed PAN)
+9f70_amex_interface_capabilities_byte1	9F70 AMEX interface capabilities Byte1	7	Physical Magnetic Stripe Supported
+9f70_amex_interface_capabilities_byte1	9F70 AMEX interface capabilities Byte1	6	Contact EMV Interface Supported
+9f70_amex_interface_capabilities_byte1	9F70 AMEX interface capabilities Byte1	5	Contactless EMV Interface Supported
+9f70_amex_interface_capabilities_byte1	9F70 AMEX interface capabilities Byte1	4	Mobile Interface Supported
+9f70_amex_interface_capabilities_byte1	9F70 AMEX interface capabilities Byte1	3	RFU
+9f70_amex_interface_capabilities_byte1	9F70 AMEX interface capabilities Byte1	2	RFU
+9f70_amex_interface_capabilities_byte1	9F70 AMEX interface capabilities Byte1	1	RFU
+9f70_amex_payment_capabilities_byte2_high_nibble	9F70 AMEX payment capabilities Byte2 high nibble	8	Delayed authorisation usage information present
+9f70_amex_payment_capabilities_byte2_high_nibble	9F70 AMEX payment capabilities Byte2 high nibble	7	Valid at domestic terminals performing contactless delayed authorisation
+9f70_amex_payment_capabilities_byte2_high_nibble	9F70 AMEX payment capabilities Byte2 high nibble	6	Valid at international terminals performing contactless delayed authorisation
+9f70_amex_payment_capabilities_byte2_high_nibble	9F70 AMEX payment capabilities Byte2 high nibble	5	RFU
