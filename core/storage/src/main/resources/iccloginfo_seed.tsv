@@ -1,0 +1,36 @@
+type	data	action	comment
+1	APDU RESP:	3	
+1	APDU SEND:	2	
+1	CPU_APDU IN	2	
+1	CPU_APDU OUT	3	
+1	IccClose	1	icc close
+1	IccInit	1	icc reset
+1	IccIsoCommand(0)->	3	response of picc
+1	IccIsoCommand(0)<-	2	command send to icc
+1	IccIsoCommand(1)->	3	
+1	IccIsoCommand(1)<-	2	
+1	IccIsoCommand(128)->	3	
+1	IccIsoCommand(128)<-	2	
+1	IccIsoCommand(192)->	3	
+1	IccIsoCommand(192)<-	2	
+1	IccIsoCommand(2)->	3	
+1	IccIsoCommand(2)<-	2	
+1	IccIsoCommand(255)->	3	
+1	IccIsoCommand(255)<-	2	
+1	IccIsoCommand(3)->	3	
+1	IccIsoCommand(3)<-	2	
+1	IccIsoCommand(4)->	3	
+1	IccIsoCommand(4)<-	2	
+1	IccIsoCommand(64)->	3	
+1	IccIsoCommand(64)<-	2	
+1	IccIsoCommand(ff)->	3	
+1	IccIsoCommand(ff)<-	2	
+1	IsoCommand(0)->	3	
+1	IsoCommand(0)<-	2	
+1	PIccIsoCommand(0)->	3	response of picc
+1	PIccIsoCommand(0)<-	2	command send to picc
+1	SWA=	4	4,10,status word
+1	Status=	4	7,9,status word
+1	recv	3	
+1	send	2	
+2	5357413D	4	4,11,status word
