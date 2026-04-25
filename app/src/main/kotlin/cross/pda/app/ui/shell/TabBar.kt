@@ -23,13 +23,10 @@ import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GridOn
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Tune
@@ -49,11 +46,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cross.pda.app.navigation.Tab
-import cross.pda.app.ui.components.PdaIconButton
 import cross.pda.app.ui.theme.pdaColors
 import cross.pda.app.ui.theme.pdaDims
 
-/** Top tab bar with brand on the left, tabs in the middle, and quick-action icons on the right. */
+/** Top tab bar with brand on the left and tabs filling the remaining width. */
 @Composable
 fun PdaTabBar(
     selected: Tab,
@@ -87,15 +83,6 @@ fun PdaTabBar(
                     TabButton(tab, selected == tab) { onSelect(tab) }
                 }
             }
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(horizontal = 4.dp),
-        ) {
-            PdaIconButton(onClick = {}) { Icon(Icons.Outlined.Search, null, tint = c.ink3, modifier = Modifier.size(14.dp)) }
-            PdaIconButton(onClick = {}) { Icon(Icons.Outlined.History, null, tint = c.ink3, modifier = Modifier.size(14.dp)) }
-            PdaIconButton(onClick = {}) { Icon(Icons.Outlined.Settings, null, tint = c.ink3, modifier = Modifier.size(14.dp)) }
         }
     }
     HorizontalDivider(color = c.hairline, thickness = 1.dp)
