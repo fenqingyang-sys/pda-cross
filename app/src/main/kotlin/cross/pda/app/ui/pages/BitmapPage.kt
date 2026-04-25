@@ -314,11 +314,6 @@ private fun SummaryStrip(hex: String, setBits: Set<Int>) {
     }
     val primary = remember(padded) { formatHex(padded.substring(0, 16)) }
     val secondary = remember(padded) { formatHex(padded.substring(16, 32)) }
-    val fieldList = remember(setBits) {
-        val sorted = setBits.sorted()
-        val head = sorted.take(12).joinToString(" · ") { "F${it.toString().padStart(3, '0')}" }
-        if (sorted.size > 12) "$head · …" else head
-    }
 
     Row(
         modifier = Modifier
@@ -353,10 +348,6 @@ private fun SummaryStrip(hex: String, setBits: Set<Int>) {
             Text(text = "65–128 ·", fontSize = 11.5f.sp, color = c.ink3)
             Spacer(Modifier.width(6.dp))
             Text(text = secondary, fontSize = 11.5f.sp, color = c.ink3, fontFamily = mono)
-        }
-        Spacer(Modifier.weight(1f))
-        if (fieldList.isNotEmpty()) {
-            Text(text = fieldList, fontSize = 11.5f.sp, color = c.ink3)
         }
     }
 }
