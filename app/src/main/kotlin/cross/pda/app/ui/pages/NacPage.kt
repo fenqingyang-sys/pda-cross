@@ -36,12 +36,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,6 +81,7 @@ import cross.pda.iso8583.BitSpec
 import cross.pda.iso8583.DataType
 import cross.pda.iso8583.Encoding
 import cross.pda.storage.Iso8583FieldProfile
+import cross.pda.storage.RuleData as StorageRuleData
 
 /**
  * Nac · 8583 Message Console (Compose translation of `pda/project/nac.jsx`).
@@ -141,8 +145,26 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     var bitDataOpenForName by remember { mutableStateOf("") }
 
     // --- Modal data state (rsp rule / data / bitdata DAOs land in Phase 2) -
-    val rspRules = remember { mutableStateListOf<ResponseRule>() }
-    val ruleDatas = remember { mutableStateListOf<RuleData>() }
+    var rspRulesVersion by remember { mutableStateOf(0) }
+    val rspRules: SnapshotStateList<ResponseRule> = remember(profileId, rspRulesVersion) {
+        val list = mutableStateListOf<ResponseRule>()
+        profileId?.let { id ->
+            runCatching { services.rspRuleDao.listForParam(id) }
+                .onSuccess { rows -> rows.forEach { list.add(it.toUi()) } }
+                .onFailure { onLog(LogLevel.ERROR, "RspRule load failed: ${it.message}") }
+        }
+        list
+    }
+    var ruleDatasVersion by remember { mutableStateOf(0) }
+    val ruleDatas: SnapshotStateList<RuleData> = remember(profileId, ruleDatasVersion) {
+        val list = mutableStateListOf<RuleData>()
+        profileId?.let { id ->
+            runCatching { services.ruleDataDao.listForParam(id) }
+                .onSuccess { rows -> rows.forEach { list.add(it.toUi()) } }
+                .onFailure { onLog(LogLevel.ERROR, "RuleData load failed: ${it.message}") }
+        }
+        list
+    }
     val bitDataRowsByDataId = remember { mutableStateMapOf<Int, MutableList<BitDataRow>>() }
     val availableBits: List<Int> = remember(profile) { profile.fields.keys.sorted() }
 
@@ -374,8 +396,60 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 onDismiss = { setRuleOpen = false },
                 rules = rspRules,
                 availableBits = availableBits,
-                onAdd = { rspRules.add(ResponseRule(msg = "", proc = "")) },
-                onUpdate = { idx, r -> if (idx in rspRules.indices) rspRules[idx] = r },
+                onAdd = {
+                    profileId?.let { pid ->
+                        val blank = ResponseRule(msg = "", proc = "")
+                        runCatching { services.rspRuleDao.upsert(blank.toStorage(pid)) }
+                            .onSuccess { rspRulesVersion++ }
+                            .onFailure { onLog(LogLevel.ERROR, "RspRule add failed: ${it.message}") }
+                    }
+                },
+                onUpdate = { idx, r ->
+                    if (idx in rspRules.indices) {
+                        val old = rspRules[idx]
+                        profileId?.let { pid ->
+                            runCatching {
+                                // Delete the old key first if any of the key columns
+                                // (msg / proc / bit / criteria / offset) changed; otherwise
+                                // the upsert would create a phantom row at the new key
+                                // while leaving the old row behind.
+                                if (rowKeyChanged(old, r)) {
+                                    services.rspRuleDao.delete(
+                                        paramId = pid,
+                                        msgCode = old.msg,
+                                        procCode = old.proc,
+                                        bitNo = parseBitNo(old.bit),
+                                        criteria = criteriaLabelToCode(old.crit),
+                                        offset = old.off.toIntOrNull() ?: 0,
+                                    )
+                                }
+                                services.rspRuleDao.upsert(r.toStorage(pid))
+                            }.onSuccess {
+                                rspRules[idx] = r
+                            }.onFailure {
+                                onLog(LogLevel.ERROR, "RspRule update failed: ${it.message}")
+                            }
+                        }
+                    }
+                },
+                onDelete = { idx ->
+                    if (idx in rspRules.indices) {
+                        val old = rspRules[idx]
+                        profileId?.let { pid ->
+                            runCatching {
+                                services.rspRuleDao.delete(
+                                    paramId = pid,
+                                    msgCode = old.msg,
+                                    procCode = old.proc,
+                                    bitNo = parseBitNo(old.bit),
+                                    criteria = criteriaLabelToCode(old.crit),
+                                    offset = old.off.toIntOrNull() ?: 0,
+                                )
+                            }.onSuccess { rspRules.removeAt(idx) }
+                                .onFailure { onLog(LogLevel.ERROR, "RspRule delete failed: ${it.message}") }
+                        }
+                    }
+                },
                 onPick = { /* TODO: apply rule to send pane */ },
             )
         }
@@ -383,12 +457,47 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
             SetDataModal(
                 onDismiss = { setDataOpen = false },
                 rules = ruleDatas,
-                onNew = { ruleDatas.add(RuleData(id = (ruleDatas.maxOfOrNull { it.id } ?: 0) + 1, name = "")) },
-                onSelect = { /* no-op for now */ },
+                onNew = {
+                    profileId?.let { pid ->
+                        runCatching {
+                            val newId = services.ruleDataDao.allocateId(pid)
+                            services.ruleDataDao.upsert(StorageRuleData(paramId = pid, id = newId, name = ""))
+                        }.onSuccess { ruleDatasVersion++ }
+                            .onFailure { onLog(LogLevel.ERROR, "RuleData new failed: ${it.message}") }
+                    }
+                },
+                onSelect = { /* highlight only — no persistence */ },
                 onOpen = { id ->
                     setDataOpen = false
                     bitDataOpenForDataId = id
                     bitDataOpenForName = ruleDatas.firstOrNull { it.id == id }?.name ?: ""
+                    // Populate the bit-data list for this dataset on first open.
+                    profileId?.let { pid ->
+                        runCatching { services.bitDataDao.listForDataset(pid, id) }
+                            .onSuccess { rows ->
+                                bitDataRowsByDataId[id] = rows.map { it.toUi() }.toMutableStateList()
+                            }
+                            .onFailure { onLog(LogLevel.ERROR, "BitData load failed: ${it.message}") }
+                    }
+                },
+                onDelete = { id ->
+                    profileId?.let { pid ->
+                        runCatching {
+                            services.ruleDataDao.delete(pid, id)
+                            services.bitDataDao.deleteDataset(pid, id)
+                        }.onSuccess {
+                            ruleDatasVersion++
+                            bitDataRowsByDataId.remove(id)
+                        }.onFailure { onLog(LogLevel.ERROR, "RuleData delete failed: ${it.message}") }
+                    }
+                },
+                onRename = { id, newName ->
+                    profileId?.let { pid ->
+                        runCatching {
+                            services.ruleDataDao.upsert(StorageRuleData(paramId = pid, id = id, name = newName))
+                        }.onSuccess { ruleDatasVersion++ }
+                            .onFailure { onLog(LogLevel.ERROR, "RuleData rename failed: ${it.message}") }
+                    }
                 },
             )
         }
@@ -396,6 +505,15 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
             val rows = bitDataRowsByDataId.getOrPut(dataId) { mutableStateListOf() }
             BitDataModal(
                 onDismiss = {
+                    // Persist the dataset on close (replace-all transaction).
+                    profileId?.let { pid ->
+                        runCatching {
+                            services.bitDataDao.saveDataset(
+                                pid, dataId,
+                                rows.map { it.toStorage(pid, dataId) },
+                            )
+                        }.onFailure { onLog(LogLevel.ERROR, "BitData save failed: ${it.message}") }
+                    }
                     bitDataOpenForDataId = null
                     bitDataOpenForName = ""
                 },
@@ -404,6 +522,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 availableBits = availableBits,
                 onAdd = { rows.add(BitDataRow(bit = "", rule = "")) },
                 onUpdate = { idx, r -> if (idx in rows.indices) rows[idx] = r },
+                onDelete = { idx -> if (idx in rows.indices) rows.removeAt(idx) },
             )
         }
     }
@@ -1196,6 +1315,19 @@ private fun bitFriendlyName(bit: Int): String = when (bit) {
 }
 
 private fun errorMessageOf(t: Throwable): String = t.message ?: t.javaClass.simpleName
+
+/**
+ * True when any column in the `t_rsprule` UPSERT key
+ * `(msg, proc, bit, criteria, offset)` differs between [old] and [new].
+ * Length / value / dataId / response data are non-key fields that the
+ * DAO updates in-place via UPDATE, so they do not trigger a delete.
+ */
+private fun rowKeyChanged(old: ResponseRule, new: ResponseRule): Boolean =
+    old.msg != new.msg ||
+        old.proc != new.proc ||
+        old.bit != new.bit ||
+        old.crit != new.crit ||
+        old.off != new.off
 
 // ---------------------------------------------------------------------------
 // FieldRow ↔ Iso8583FieldProfile translation (mirrors FieldEditorState's

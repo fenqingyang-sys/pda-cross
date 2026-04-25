@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Save
@@ -218,6 +219,7 @@ fun SetRuleModal(
     availableBits: List<Int>,
     onAdd: () -> Unit,
     onUpdate: (index: Int, rule: ResponseRule) -> Unit,
+    onDelete: (index: Int) -> Unit,
     onPick: (rule: ResponseRule) -> Unit,
 ) {
     val c = pdaColors()
@@ -264,7 +266,7 @@ fun SetRuleModal(
                 TableTh("Criteria", Modifier.width(78.dp), color = c.tagTemplate)
                 TableTh("Matched Value", Modifier.width(150.dp), color = c.tagTemplate)
                 TableTh("Response Data", Modifier.weight(1f), color = c.accentText)
-                Box(Modifier.width(36.dp))
+                Box(Modifier.width(64.dp))
             }
             androidx.compose.material3.HorizontalDivider(color = c.hairline, thickness = 1.dp)
             if (rules.isEmpty()) {
@@ -286,6 +288,7 @@ fun SetRuleModal(
                             even = i % 2 == 0,
                             availableBits = availableBits,
                             onUpdate = { updated -> onUpdate(i, updated) },
+                            onDelete = { onDelete(i) },
                             onPick = { onPick(rule) },
                         )
                     }
@@ -301,6 +304,7 @@ private fun EditableRuleRow(
     even: Boolean,
     availableBits: List<Int>,
     onUpdate: (ResponseRule) -> Unit,
+    onDelete: () -> Unit,
     onPick: () -> Unit,
 ) {
     val c = pdaColors()
@@ -336,6 +340,17 @@ private fun EditableRuleRow(
         ) {
             Text("···", color = c.ink4, fontSize = 12.sp)
         }
+        Box(
+            Modifier.width(28.dp).fillMaxHeight().clickable { onDelete() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.Delete,
+                contentDescription = "Delete rule",
+                tint = c.ink4,
+                modifier = Modifier.size(14.dp),
+            )
+        }
     }
     androidx.compose.material3.HorizontalDivider(color = c.hairline2, thickness = 1.dp)
 }
@@ -351,6 +366,8 @@ fun SetDataModal(
     onNew: () -> Unit,
     onSelect: (id: Int) -> Unit,
     onOpen: (id: Int) -> Unit,
+    onDelete: (id: Int) -> Unit,
+    onRename: (id: Int, newName: String) -> Unit,
 ) {
     val c = pdaColors()
     var selected by remember { mutableStateOf<Int?>(null) }
@@ -387,6 +404,7 @@ fun SetDataModal(
             ) {
                 TableTh("ID", Modifier.width(70.dp), alignment = Alignment.CenterEnd)
                 TableTh("Name", Modifier.weight(1f))
+                Box(Modifier.width(24.dp))
                 Box(Modifier.width(36.dp))
             }
             androidx.compose.material3.HorizontalDivider(color = c.hairline, thickness = 1.dp)
@@ -414,27 +432,47 @@ fun SetDataModal(
                             Modifier
                                 .fillMaxWidth()
                                 .background(bg)
-                                .clickable {
-                                    selected = item.id
-                                    onSelect(item.id)
-                                }
                                 .height(30.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            TableTd(
-                                text = item.id.toString(),
-                                modifier = Modifier.width(70.dp),
-                                mono = true,
-                                alignment = Alignment.CenterEnd,
-                                accent = isSelected,
-                            )
-                            TableTd(
-                                text = item.name,
+                            Box(
+                                Modifier
+                                    .width(70.dp)
+                                    .fillMaxHeight()
+                                    .clickable {
+                                        selected = item.id
+                                        onSelect(item.id)
+                                    }
+                                    .padding(horizontal = 10.dp),
+                                contentAlignment = Alignment.CenterEnd,
+                            ) {
+                                Text(
+                                    text = item.id.toString(),
+                                    color = if (isSelected) c.accentText else c.ink2,
+                                    fontSize = 11.5f.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = pdaFonts().mono,
+                                )
+                            }
+                            EditableCell(
+                                value = item.name,
                                 modifier = Modifier.weight(1f),
                                 mono = false,
-                                bold = isSelected,
-                                accent = isSelected,
-                            )
+                            ) { newName -> onRename(item.id, newName) }
+                            Box(
+                                Modifier
+                                    .width(24.dp)
+                                    .fillMaxHeight()
+                                    .clickable { onDelete(item.id) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Delete,
+                                    contentDescription = "Delete entry",
+                                    tint = c.ink4,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
                             Box(
                                 Modifier
                                     .width(36.dp)
@@ -465,6 +503,7 @@ fun BitDataModal(
     availableBits: List<Int>,
     onAdd: () -> Unit,
     onUpdate: (index: Int, row: BitDataRow) -> Unit,
+    onDelete: (index: Int) -> Unit,
 ) {
     val c = pdaColors()
     PdaModal(
@@ -507,6 +546,7 @@ fun BitDataModal(
                 TableTh("Bit", Modifier.width(110.dp))
                 TableTh("Rule", Modifier.width(140.dp))
                 TableTh("Data / Parameters", Modifier.weight(1f), color = c.accentText)
+                Box(Modifier.width(24.dp))
             }
             androidx.compose.material3.HorizontalDivider(color = c.hairline, thickness = 1.dp)
             if (rows.isEmpty()) {
@@ -540,6 +580,20 @@ fun BitDataModal(
                             }
                             EditableCell(row.a, Modifier.weight(1f), mono = true) {
                                 onUpdate(i, row.copy(a = it))
+                            }
+                            Box(
+                                Modifier
+                                    .width(24.dp)
+                                    .fillMaxHeight()
+                                    .clickable { onDelete(i) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Delete,
+                                    contentDescription = "Delete row",
+                                    tint = c.ink4,
+                                    modifier = Modifier.size(14.dp),
+                                )
                             }
                         }
                         androidx.compose.material3.HorizontalDivider(color = c.hairline2, thickness = 1.dp)
