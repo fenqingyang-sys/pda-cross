@@ -4,7 +4,15 @@ import cross.pda.emvtlv.dict.BitFieldDict
 import cross.pda.emvtlv.dict.InternalLookupDict
 import cross.pda.emvtlv.dict.TagEnumDict
 import cross.pda.emvtlv.handler.AflDirectHandler
+import cross.pda.emvtlv.handler.Amex9F71DirectHandler
 import cross.pda.emvtlv.handler.CidDirectHandler
+import cross.pda.emvtlv.handler.Jcb9F50DirectHandler
+import cross.pda.emvtlv.handler.Jcb9F60DirectHandler
+import cross.pda.emvtlv.handler.LogEntryDirectHandler
+import cross.pda.emvtlv.handler.MagStripeCvmCapabilityDirectHandler
+import cross.pda.emvtlv.handler.McDsAcTypeDirectHandler
+import cross.pda.emvtlv.handler.McReferenceControlParameterDirectHandler
+import cross.pda.emvtlv.handler.Tag87DirectHandler
 
 /**
  * Built-in EMV TLV interpreter registry.
@@ -70,6 +78,18 @@ class InterpreterRegistry(
             val seed = listOf(
                 DirectHandlerEntry("9F27", 1, CidDirectHandler),
                 DirectHandlerEntry("94", 1, AflDirectHandler),
+                // ---- EV3-Easy ----
+                DirectHandlerEntry("87", 1, Tag87DirectHandler),
+                DirectHandlerEntry("9F4D", 1, LogEntryDirectHandler),
+                DirectHandlerEntry("DF4D", 1, LogEntryDirectHandler),
+                DirectHandlerEntry("9F50", 16, Jcb9F50DirectHandler),
+                DirectHandlerEntry("9F60", 16, Jcb9F60DirectHandler),
+                DirectHandlerEntry("9F71", 32, Amex9F71DirectHandler),
+                DirectHandlerEntry("DF8108", 4, McDsAcTypeDirectHandler),
+                DirectHandlerEntry("DF8114", 4, McReferenceControlParameterDirectHandler),
+                DirectHandlerEntry("DF811E", 4, MagStripeCvmCapabilityDirectHandler),
+                DirectHandlerEntry("DF812C", 4, MagStripeCvmCapabilityDirectHandler),
+                // ---- end EV3-Easy ----
             )
             return InterpreterRegistry(
                 direct = seed + extraDirect,
