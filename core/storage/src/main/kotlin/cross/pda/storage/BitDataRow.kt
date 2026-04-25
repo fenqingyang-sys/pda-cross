@@ -6,13 +6,14 @@ package cross.pda.storage
  *
  * `bitNo` can legally be negative (original PDA uses the sign to flag
  * "optional" bits); ordering by `abs(bitNo)` mirrors the EXE query.
- * `type` is an integer tag whose semantics are defined by the NAC
+ * `genrule` is an integer tag whose semantics are defined by the NAC
  * response-rule engine (see `reports/07`).
+ * `bitdata` is the literal/template payload for the rule.
  */
 data class BitDataRow(
     val paramId: Int,
     val dataId: Int,
     val bitNo: Int,
-    val type: Int,
-    val data: String,
+    val genrule: Int,
+    val bitdata: String,
 )

@@ -3,17 +3,20 @@ package cross.pda.storage
 /**
  * Loads the bundled EMV tag dictionary into [t_emvtlv].
  *
- * The TSV at [RESOURCE_PATH] was OCR'd from the original PDA's
- * "Setup TLV Information" dialog (330 rows). Columns map to schema:
+ * The TSV at [RESOURCE_PATH] is a 331-row dump from the decrypted
+ * Windows PDA `pda.db`. Header columns map 1:1 to schema columns:
  *
- * | TSV header | DB column           |
- * |------------|---------------------|
- * | tag        | tag                 |
- * | class      | spec   (EmvSpec)    |
- * | source     | source (EmvSource)  |
- * | type       | class  (EmvDataClass) |
- * | length     | length              |
- * | name       | name                |
+ * | TSV header | DB column |
+ * |------------|-----------|
+ * | tag        | tag       |
+ * | spec       | spec      |
+ * | source     | source    |
+ * | type       | type      |
+ * | maxlen     | maxlen    |
+ * | comment    | comment   |
+ *
+ * Numeric columns hold raw integer codes (e.g. `1` for `EmvSpec.GENERAL`,
+ * `3` for `EmvSource(ICC|TERMINAL)`), not display labels.
  */
 object EmvTagSeed {
 
@@ -45,11 +48,11 @@ object EmvTagSeed {
             val parsed = try {
                 EmvTag(
                     tag = cols[0],
-                    spec = EmvSpec.fromDisplay(cols[1]),
-                    source = EmvSource.fromDisplay(cols[2]),
-                    dataClass = EmvDataClass.fromDisplay(cols[3]),
-                    length = cols[4],
-                    name = cols[5],
+                    spec = EmvSpec.fromCode(parseIntColumn(cols[1], "spec")),
+                    source = EmvSource.fromCode(parseIntColumn(cols[2], "source")),
+                    type = EmvDataClass.fromCode(parseIntColumn(cols[3], "type")),
+                    maxlen = cols[4],
+                    comment = cols[5],
                 )
             } catch (e: IllegalArgumentException) {
                 throw IllegalArgumentException(
@@ -61,6 +64,12 @@ object EmvTagSeed {
         }
         return out
     }
+
+    private fun parseIntColumn(raw: String, columnName: String): Int =
+        raw.toIntOrNull()
+            ?: throw IllegalArgumentException(
+                "$columnName column expected an integer, got '$raw'",
+            )
 
     /** Read the bundled TSV from the given [classLoader] and parse it. */
     fun parseBundled(

@@ -16,8 +16,8 @@ class BitDataDaoTest : StringSpec({
         Database.inMemory().use { db ->
             val dao = BitDataDao(db)
             val rows = listOf(
-                BitDataRow(paramId = 1, dataId = 1, bitNo = 3, type = 0, data = "000000"),
-                BitDataRow(paramId = 1, dataId = 1, bitNo = 41, type = 1, data = "\$41"),
+                BitDataRow(paramId = 1, dataId = 1, bitNo = 3, genrule = 0, bitdata = "000000"),
+                BitDataRow(paramId = 1, dataId = 1, bitNo = 41, genrule = 1, bitdata = "\$41"),
             )
             dao.saveDataset(paramId = 1, dataId = 1, rows = rows)
             dao.listForDataset(1, 1).size shouldBe 2
@@ -30,10 +30,10 @@ class BitDataDaoTest : StringSpec({
             dao.saveDataset(
                 1, 1,
                 listOf(
-                    BitDataRow(1, 1, bitNo = 41, type = 0, data = "x"),
-                    BitDataRow(1, 1, bitNo = 3, type = 0, data = "x"),
-                    BitDataRow(1, 1, bitNo = -11, type = 0, data = "x"),
-                    BitDataRow(1, 1, bitNo = 22, type = 0, data = "x"),
+                    BitDataRow(1, 1, bitNo = 41, genrule = 0, bitdata = "x"),
+                    BitDataRow(1, 1, bitNo = 3, genrule = 0, bitdata = "x"),
+                    BitDataRow(1, 1, bitNo = -11, genrule = 0, bitdata = "x"),
+                    BitDataRow(1, 1, bitNo = 22, genrule = 0, bitdata = "x"),
                 ),
             )
             dao.listForDataset(1, 1).map { it.bitNo } shouldBe listOf(3, -11, 22, 41)
@@ -45,7 +45,7 @@ class BitDataDaoTest : StringSpec({
             val dao = BitDataDao(db)
             dao.saveDataset(
                 1, 1,
-                listOf(BitDataRow(1, 1, bitNo = 3, type = 1, data = "\$3")),
+                listOf(BitDataRow(1, 1, bitNo = 3, genrule = 1, bitdata = "\$3")),
             )
             dao.find(1, 1, 3) shouldBe BitDataRow(1, 1, 3, 1, "\$3")
             dao.find(1, 1, 4) shouldBe null
@@ -87,7 +87,7 @@ class BitDataDaoTest : StringSpec({
             shouldThrow<IllegalArgumentException> {
                 dao.saveDataset(
                     1, 1,
-                    listOf(BitDataRow(paramId = 2, dataId = 1, bitNo = 3, type = 0, data = "x")),
+                    listOf(BitDataRow(paramId = 2, dataId = 1, bitNo = 3, genrule = 0, bitdata = "x")),
                 )
             }
         }
@@ -99,7 +99,7 @@ class BitDataDaoTest : StringSpec({
             shouldThrow<IllegalArgumentException> {
                 dao.saveDataset(
                     1, 1,
-                    listOf(BitDataRow(paramId = 1, dataId = 2, bitNo = 3, type = 0, data = "x")),
+                    listOf(BitDataRow(paramId = 1, dataId = 2, bitNo = 3, genrule = 0, bitdata = "x")),
                 )
             }
         }

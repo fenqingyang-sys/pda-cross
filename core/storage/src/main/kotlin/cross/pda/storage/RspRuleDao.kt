@@ -3,20 +3,24 @@ package cross.pda.storage
 /**
  * CRUD wrapper around `t_rsprule` — request-to-response matching rules.
  *
- * Composite key is `(paramId, msgCode, procCode, bitNo, criteria, offset)`:
- * the same `(msgCode, procCode, bitNo, criteria)` triple can legally produce
- * several match ranges when `offset` differs (e.g. matching different bytes
- * of a single bit value), so `offset` has to participate in identity.
- * `data` is preserved verbatim (no trim) because trailing whitespace can
- * carry meaning in the match.
+ * Columns (real-DB schema):
+ * `paramid, msgcode, procode, bitno, offset, length, criteria, value, dataid`.
+ *
+ * The real DB has no UNIQUE constraint on the table. The DAO still uses
+ * `(paramId, msgCode, procCode, bitNo, criteria, offset)` as a logical
+ * upsert key because the same `(msgCode, procCode, bitNo, criteria)`
+ * triple can legally produce several match ranges when `offset` differs
+ * (e.g. matching different bytes of a single bit value).
+ *
+ * `value` is preserved verbatim (no trim) because trailing whitespace
+ * can carry meaning in the match.
  */
 class RspRuleDao(private val database: Database) {
 
     fun listForParam(paramId: Int): List<RspRule> = buildList {
         database.connection
             .prepareStatement(
-                "SELECT paramid, msgcode, procode, bitno, criteria, length, offset, data, dataid " +
-                    "FROM t_rsprule WHERE paramid = ? " +
+                "$BASE_SELECT WHERE paramid = ? " +
                     "ORDER BY msgcode ASC, procode ASC, bitno ASC, criteria ASC, offset ASC"
             )
             .use { ps ->
@@ -30,8 +34,7 @@ class RspRuleDao(private val database: Database) {
     fun listByMsgCode(paramId: Int, msgCode: String): List<RspRule> = buildList {
         database.connection
             .prepareStatement(
-                "SELECT paramid, msgcode, procode, bitno, criteria, length, offset, data, dataid " +
-                    "FROM t_rsprule WHERE paramid = ? AND msgcode = ? " +
+                "$BASE_SELECT WHERE paramid = ? AND msgcode = ? " +
                     "ORDER BY procode ASC, bitno ASC, criteria ASC, offset ASC"
             )
             .use { ps ->
@@ -55,7 +58,8 @@ class RspRuleDao(private val database: Database) {
         if (!exists) {
             database.connection
                 .prepareStatement(
-                    "INSERT INTO t_rsprule (paramid, msgcode, procode, bitno, criteria, length, offset, data, dataid) " +
+                    "INSERT INTO t_rsprule " +
+                        "(paramid, msgcode, procode, bitno, offset, length, criteria, value, dataid) " +
                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 )
                 .use { ps ->
@@ -63,23 +67,23 @@ class RspRuleDao(private val database: Database) {
                     ps.setString(2, rule.msgCode)
                     ps.setString(3, rule.procCode)
                     ps.setInt(4, rule.bitNo)
-                    ps.setInt(5, rule.criteria)
+                    ps.setInt(5, rule.offset)
                     ps.setInt(6, rule.length)
-                    ps.setInt(7, rule.offset)
-                    ps.setString(8, rule.data)
+                    ps.setInt(7, rule.criteria)
+                    ps.setString(8, rule.value)
                     ps.setInt(9, rule.dataId)
                     ps.executeUpdate()
                 }
         } else {
             database.connection
                 .prepareStatement(
-                    "UPDATE t_rsprule SET length = ?, data = ?, dataid = ? " +
+                    "UPDATE t_rsprule SET length = ?, value = ?, dataid = ? " +
                         "WHERE paramid = ? AND msgcode = ? AND procode = ? " +
                         "AND bitno = ? AND criteria = ? AND offset = ?"
                 )
                 .use { ps ->
                     ps.setInt(1, rule.length)
-                    ps.setString(2, rule.data)
+                    ps.setString(2, rule.value)
                     ps.setInt(3, rule.dataId)
                     ps.setInt(4, rule.paramId)
                     ps.setString(5, rule.msgCode)
@@ -156,10 +160,16 @@ class RspRuleDao(private val database: Database) {
         msgCode = rs.getString(2) ?: "",
         procCode = rs.getString(3) ?: "",
         bitNo = rs.getInt(4),
-        criteria = rs.getInt(5),
+        offset = rs.getInt(5),
         length = rs.getInt(6),
-        offset = rs.getInt(7),
-        data = rs.getString(8) ?: "",
+        criteria = rs.getInt(7),
+        value = rs.getString(8) ?: "",
         dataId = rs.getInt(9),
     )
+
+    private companion object {
+        const val BASE_SELECT =
+            "SELECT paramid, msgcode, procode, bitno, offset, length, criteria, value, dataid " +
+                "FROM t_rsprule"
+    }
 }

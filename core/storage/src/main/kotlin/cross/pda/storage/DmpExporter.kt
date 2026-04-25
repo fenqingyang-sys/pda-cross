@@ -13,9 +13,9 @@ import java.sql.Types
  * INSERT INTO t_paramitem   VALUES(page, %d, 'name', 'value');
  * INSERT INTO t_iso8583     VALUES(%d, bitno, datatype, ...);
  * INSERT INTO t_ruledata    VALUES(%d, id, 'name');
- * INSERT INTO t_bitdata     VALUES(%d, dataid, bitno, type, 'data');
+ * INSERT INTO t_bitdata     VALUES(%d, dataid, bitno, genrule, 'bitdata');
  * INSERT INTO t_rsprule     VALUES(%d, 'msgcode', 'procode', ...);
- * INSERT INTO t_arqc_factor VALUES(%d, 'item', 'value', flag);
+ * INSERT INTO t_arqc_factor VALUES(%d, 'item', 'value', type);
  * ```
  *
  * The paramid column is emitted as the literal token `%d`, not the
@@ -125,17 +125,17 @@ class DmpExporter(private val database: Database) {
         )
         val T_BITDATA = TableSpec(
             name = "t_bitdata",
-            columns = listOf("paramid", "dataid", "bitno", "type", "data"),
+            columns = listOf("paramid", "dataid", "bitno", "genrule", "bitdata"),
             orderBy = "dataid, bitno",
         )
         val T_RSPRULE = TableSpec(
             name = "t_rsprule",
-            columns = listOf("paramid", "msgcode", "procode", "bitno", "criteria", "length", "offset", "data", "dataid"),
+            columns = listOf("paramid", "msgcode", "procode", "bitno", "offset", "length", "criteria", "value", "dataid"),
             orderBy = "msgcode, procode, bitno, criteria",
         )
         val T_ARQC_FACTOR = TableSpec(
             name = "t_arqc_factor",
-            columns = listOf("paramid", "item", "value", "flag"),
+            columns = listOf("paramid", "item", "value", "type"),
             orderBy = "item",
         )
     }

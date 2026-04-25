@@ -10,12 +10,12 @@ class RspRuleDaoTest : StringSpec({
         msgCode: String = "0200",
         procCode: String = "000000",
         bitNo: Int = 3,
-        criteria: Int = 0,
-        length: Int = 6,
         offset: Int = 0,
-        data: String = "000000",
+        length: Int = 6,
+        criteria: Int = 0,
+        value: String = "000000",
         dataId: Int = 1,
-    ) = RspRule(paramId, msgCode, procCode, bitNo, criteria, length, offset, data, dataId)
+    ) = RspRule(paramId, msgCode, procCode, bitNo, offset, length, criteria, value, dataId)
 
     "listForParam is empty on a fresh DB" {
         Database.inMemory().use { db ->
@@ -31,15 +31,15 @@ class RspRuleDaoTest : StringSpec({
         }
     }
 
-    "upsert updates length/data/dataId when the composite key matches (no duplicate row)" {
+    "upsert updates length/value/dataId when the composite key matches (no duplicate row)" {
         Database.inMemory().use { db ->
             val dao = RspRuleDao(db)
-            dao.upsert(rule(length = 6, data = "000000", dataId = 1))
-            dao.upsert(rule(length = 8, data = "12345678", dataId = 7))
+            dao.upsert(rule(length = 6, value = "000000", dataId = 1))
+            dao.upsert(rule(length = 8, value = "12345678", dataId = 7))
             val rows = dao.listForParam(1)
             rows.size shouldBe 1
             rows[0].length shouldBe 8
-            rows[0].data shouldBe "12345678"
+            rows[0].value shouldBe "12345678"
             rows[0].dataId shouldBe 7
         }
     }

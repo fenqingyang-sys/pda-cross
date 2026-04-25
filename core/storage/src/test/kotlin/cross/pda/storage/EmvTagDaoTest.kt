@@ -1,6 +1,5 @@
 package cross.pda.storage
 
-import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
@@ -15,10 +14,10 @@ class EmvTagDaoTest : StringSpec({
         tag: String = "9F02",
         spec: EmvSpec = EmvSpec.GENERAL,
         source: EmvSource = EmvSource.TERMINAL,
-        dataClass: EmvDataClass = EmvDataClass.NUMERIC,
-        length: String = "6",
-        name: String = "Amount, Authorised (Numeric)",
-    ) = EmvTag(tag, spec, source, dataClass, length, name)
+        type: EmvDataClass = EmvDataClass.NUMERIC,
+        maxlen: String = "6",
+        comment: String = "Amount, Authorised (Numeric)",
+    ) = EmvTag(tag, spec, source, type, maxlen, comment)
 
     "count and listAll are empty on a fresh DB" {
         Database.inMemory().use { db ->
@@ -41,18 +40,18 @@ class EmvTagDaoTest : StringSpec({
     "upsert updates in place on duplicate (tag, spec) — no duplicate row" {
         Database.inMemory().use { db ->
             val dao = EmvTagDao(db)
-            dao.upsert(sample(name = "old"))
-            dao.upsert(sample(name = "new"))
+            dao.upsert(sample(comment = "old"))
+            dao.upsert(sample(comment = "new"))
             dao.count() shouldBe 1
-            dao.find("9F02", EmvSpec.GENERAL)?.name shouldBe "new"
+            dao.find("9F02", EmvSpec.GENERAL)?.comment shouldBe "new"
         }
     }
 
     "same tag with different spec coexists" {
         Database.inMemory().use { db ->
             val dao = EmvTagDao(db)
-            dao.upsert(sample(tag = "9F10", spec = EmvSpec.GENERAL, name = "IAD"))
-            dao.upsert(sample(tag = "9F10", spec = EmvSpec.MASTERCARD, name = "IAD-MC"))
+            dao.upsert(sample(tag = "9F10", spec = EmvSpec.GENERAL, comment = "IAD"))
+            dao.upsert(sample(tag = "9F10", spec = EmvSpec.MASTERCARD, comment = "IAD-MC"))
             dao.findByTag("9F10").map { it.spec } shouldContainExactly listOf(
                 EmvSpec.GENERAL,
                 EmvSpec.MASTERCARD,
@@ -78,9 +77,9 @@ class EmvTagDaoTest : StringSpec({
     "searchByName is case-insensitive and matches substrings" {
         Database.inMemory().use { db ->
             val dao = EmvTagDao(db)
-            dao.upsert(sample(tag = "50", name = "Application Label"))
-            dao.upsert(sample(tag = "9F12", name = "Application Preferred Name"))
-            dao.upsert(sample(tag = "9A", name = "Transaction Date"))
+            dao.upsert(sample(tag = "50", comment = "Application Label"))
+            dao.upsert(sample(tag = "9F12", comment = "Application Preferred Name"))
+            dao.upsert(sample(tag = "9A", comment = "Transaction Date"))
 
             dao.searchByName("application").map { it.tag } shouldContainExactlyInAnyOrder
                 listOf("50", "9F12")
@@ -92,8 +91,8 @@ class EmvTagDaoTest : StringSpec({
     "searchByName with empty keyword returns listAll" {
         Database.inMemory().use { db ->
             val dao = EmvTagDao(db)
-            dao.upsert(sample(tag = "50", name = "Application Label"))
-            dao.upsert(sample(tag = "9A", name = "Transaction Date"))
+            dao.upsert(sample(tag = "50", comment = "Application Label"))
+            dao.upsert(sample(tag = "9A", comment = "Transaction Date"))
             dao.searchByName("") shouldBe dao.listAll()
         }
     }
@@ -137,7 +136,7 @@ class EmvTagDaoTest : StringSpec({
             val dao = EmvTagDao(db)
             dao.upsert(sample(tag = "9F02", spec = EmvSpec.GENERAL))
             dao.upsert(sample(tag = "DF01", spec = EmvSpec.MASTERCARD))
-            dao.upsert(sample(tag = "DF02", spec = EmvSpec.FLASH))
+            dao.upsert(sample(tag = "DF02", spec = EmvSpec.DISCOVER))
             dao.listBySpecMask(0xFF).size shouldBe 3
         }
     }
@@ -168,9 +167,9 @@ class EmvTagDaoTest : StringSpec({
         Database.inMemory().use { db ->
             val dao = EmvTagDao(db)
             val rows = listOf(
-                sample(tag = "50", name = "Application Label"),
-                sample(tag = "57", name = "Track 2 Equivalent Data"),
-                sample(tag = "5A", name = "Application PAN"),
+                sample(tag = "50", comment = "Application Label"),
+                sample(tag = "57", comment = "Track 2 Equivalent Data"),
+                sample(tag = "5A", comment = "Application PAN"),
             )
             dao.saveAll(rows)
             dao.count() shouldBe 3
@@ -184,12 +183,12 @@ class EmvTagDaoTest : StringSpec({
         Database.inMemory().use { db ->
             val dao = EmvTagDao(db)
             val rows = listOf(
-                sample(tag = "9F02", spec = EmvSpec.GENERAL, name = "a"),
-                sample(tag = "9F02", spec = EmvSpec.GENERAL, name = "b"),
+                sample(tag = "9F02", spec = EmvSpec.GENERAL, comment = "a"),
+                sample(tag = "9F02", spec = EmvSpec.GENERAL, comment = "b"),
             )
             dao.saveAll(rows)
             dao.count() shouldBe 2
-            dao.findByTag("9F02").map { it.name }.sorted() shouldBe listOf("a", "b")
+            dao.findByTag("9F02").map { it.comment }.sorted() shouldBe listOf("a", "b")
         }
     }
 
@@ -222,16 +221,16 @@ class EmvTagDaoTest : StringSpec({
         }
     }
 
-    "round-trip preserves Chinese characters and commas in name" {
+    "round-trip preserves Chinese characters and commas in comment" {
         Database.inMemory().use { db ->
             val dao = EmvTagDao(db)
-            val row = sample(tag = "DF61", spec = EmvSpec.PBOC_UP, name = "分段扣费应用标识(PBOC)")
+            val row = sample(tag = "DF61", spec = EmvSpec.PBOC_UP, comment = "分段扣费应用标识(PBOC)")
             dao.upsert(row)
             dao.find("DF61", EmvSpec.PBOC_UP) shouldBe row
 
-            val commaRow = sample(tag = "9F02", name = "Amount, Authorised (Numeric)")
+            val commaRow = sample(tag = "9F02", comment = "Amount, Authorised (Numeric)")
             dao.upsert(commaRow)
-            dao.find("9F02", EmvSpec.GENERAL)?.name shouldBe "Amount, Authorised (Numeric)"
+            dao.find("9F02", EmvSpec.GENERAL)?.comment shouldBe "Amount, Authorised (Numeric)"
         }
     }
 })

@@ -3,6 +3,8 @@ package cross.pda.storage
 /**
  * CRUD wrapper around `t_emvtlv` — the EMV tag dictionary.
  *
+ * Columns (real-DB schema): `tag, spec, source, type, maxlen, comment`.
+ *
  * `(tag, spec)` is NOT unique. The original PDA dictionary has
  * legitimate duplicate `(tag, spec)` rows (e.g. `9F5C JCB` carries
  * two unrelated meanings), and the EXE's `INSERT INTO t_emvtlv`
@@ -62,7 +64,7 @@ class EmvTagDao(private val database: Database) {
     }
 
     /**
-     * Case-insensitive substring search on `name`. An empty [keyword]
+     * Case-insensitive substring search on `comment`. An empty [keyword]
      * returns [listAll]; non-empty keywords use `LIKE` with both sides
      * lower-cased so it behaves consistently across SQLite builds that
      * do not load the ICU extension.
@@ -73,7 +75,7 @@ class EmvTagDao(private val database: Database) {
         return buildList {
             database.connection
                 .prepareStatement(
-                    "$BASE_SELECT WHERE lower(name) LIKE ? " +
+                    "$BASE_SELECT WHERE lower(comment) LIKE ? " +
                         "ORDER BY length(tag), tag ASC"
                 )
                 .use { ps ->
@@ -163,16 +165,16 @@ class EmvTagDao(private val database: Database) {
     private fun insert(row: EmvTag) {
         database.connection
             .prepareStatement(
-                "INSERT INTO t_emvtlv (tag, spec, source, class, length, name) " +
+                "INSERT INTO t_emvtlv (tag, spec, source, type, maxlen, comment) " +
                     "VALUES (?, ?, ?, ?, ?, ?)"
             )
             .use { ps ->
                 ps.setString(1, row.tag)
                 ps.setInt(2, row.spec.code)
                 ps.setInt(3, row.source.code)
-                ps.setInt(4, row.dataClass.code)
-                ps.setString(5, row.length)
-                ps.setString(6, row.name)
+                ps.setInt(4, row.type.code)
+                ps.setString(5, row.maxlen)
+                ps.setString(6, row.comment)
                 ps.executeUpdate()
             }
     }
@@ -180,14 +182,14 @@ class EmvTagDao(private val database: Database) {
     private fun update(row: EmvTag) {
         database.connection
             .prepareStatement(
-                "UPDATE t_emvtlv SET source = ?, class = ?, length = ?, name = ? " +
+                "UPDATE t_emvtlv SET source = ?, type = ?, maxlen = ?, comment = ? " +
                     "WHERE tag = ? AND spec = ?"
             )
             .use { ps ->
                 ps.setInt(1, row.source.code)
-                ps.setInt(2, row.dataClass.code)
-                ps.setString(3, row.length)
-                ps.setString(4, row.name)
+                ps.setInt(2, row.type.code)
+                ps.setString(3, row.maxlen)
+                ps.setString(4, row.comment)
                 ps.setString(5, row.tag)
                 ps.setInt(6, row.spec.code)
                 ps.executeUpdate()
@@ -198,13 +200,13 @@ class EmvTagDao(private val database: Database) {
         tag = getString(1) ?: "",
         spec = EmvSpec.fromCode(getInt(2)),
         source = EmvSource.fromCode(getInt(3)),
-        dataClass = EmvDataClass.fromCode(getInt(4)),
-        length = getString(5) ?: "",
-        name = getString(6) ?: "",
+        type = EmvDataClass.fromCode(getInt(4)),
+        maxlen = getString(5) ?: "",
+        comment = getString(6) ?: "",
     )
 
     private companion object {
         const val BASE_SELECT =
-            "SELECT tag, spec, source, class, length, name FROM t_emvtlv"
+            "SELECT tag, spec, source, type, maxlen, comment FROM t_emvtlv"
     }
 }

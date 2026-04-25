@@ -14,12 +14,12 @@ class ArqcFactorDaoTest : StringSpec({
     "upsert inserts when (paramId, item) is absent" {
         Database.inMemory().use { db ->
             val dao = ArqcFactorDao(db)
-            dao.upsert(ArqcFactor(paramId = 1, item = "Amount", value = "9F02", flag = 0))
+            dao.upsert(ArqcFactor(paramId = 1, item = "Amount", value = "9F02", type = 0))
             dao.findByItem(1, "Amount") shouldBe ArqcFactor(1, "Amount", "9F02", 0)
         }
     }
 
-    "upsert updates value/flag when the key exists (no duplicate row)" {
+    "upsert updates value/type when the key exists (no duplicate row)" {
         Database.inMemory().use { db ->
             val dao = ArqcFactorDao(db)
             dao.upsert(ArqcFactor(1, "Amount", "9F02", 0))
@@ -71,7 +71,7 @@ class ArqcFactorDaoTest : StringSpec({
         Database.inMemory().use { db ->
             db.connection.createStatement().use { stmt ->
                 stmt.executeUpdate(
-                    "INSERT INTO t_arqc_factor (paramid, item, value, flag) " +
+                    "INSERT INTO t_arqc_factor (paramid, item, value, type) " +
                         "VALUES (1, '  Amount  ', '9F02', 0)"
                 )
             }

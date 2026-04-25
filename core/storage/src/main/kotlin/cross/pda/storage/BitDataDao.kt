@@ -3,6 +3,8 @@ package cross.pda.storage
 /**
  * CRUD wrapper around `t_bitdata` — per-dataset bit generation rules.
  *
+ * Columns (real-DB schema): `paramid, dataid, bitno, genrule, bitdata`.
+ *
  * Key is `(paramId, dataId, bitNo)`. [saveDataset] replaces all rows for a
  * `(paramId, dataId)` pair atomically (delete then insert inside a single
  * [Database.withTransaction]). Row ordering mirrors the original PDA query
@@ -13,7 +15,7 @@ class BitDataDao(private val database: Database) {
     fun listForDataset(paramId: Int, dataId: Int): List<BitDataRow> = buildList {
         database.connection
             .prepareStatement(
-                "SELECT paramid, dataid, bitno, type, data FROM t_bitdata " +
+                "SELECT paramid, dataid, bitno, genrule, bitdata FROM t_bitdata " +
                     "WHERE paramid = ? AND dataid = ? ORDER BY abs(bitno) ASC"
             )
             .use { ps ->
@@ -28,7 +30,7 @@ class BitDataDao(private val database: Database) {
     fun find(paramId: Int, dataId: Int, bitNo: Int): BitDataRow? {
         database.connection
             .prepareStatement(
-                "SELECT paramid, dataid, bitno, type, data FROM t_bitdata " +
+                "SELECT paramid, dataid, bitno, genrule, bitdata FROM t_bitdata " +
                     "WHERE paramid = ? AND dataid = ? AND bitno = ?"
             )
             .use { ps ->
@@ -84,15 +86,15 @@ class BitDataDao(private val database: Database) {
     private fun insertRow(row: BitDataRow) {
         database.connection
             .prepareStatement(
-                "INSERT INTO t_bitdata (paramid, dataid, bitno, type, data) " +
+                "INSERT INTO t_bitdata (paramid, dataid, bitno, genrule, bitdata) " +
                     "VALUES (?, ?, ?, ?, ?)"
             )
             .use { ps ->
                 ps.setInt(1, row.paramId)
                 ps.setInt(2, row.dataId)
                 ps.setInt(3, row.bitNo)
-                ps.setInt(4, row.type)
-                ps.setString(5, row.data)
+                ps.setInt(4, row.genrule)
+                ps.setString(5, row.bitdata)
                 ps.executeUpdate()
             }
     }
@@ -101,7 +103,7 @@ class BitDataDao(private val database: Database) {
         paramId = rs.getInt(1),
         dataId = rs.getInt(2),
         bitNo = rs.getInt(3),
-        type = rs.getInt(4),
-        data = rs.getString(5) ?: "",
+        genrule = rs.getInt(4),
+        bitdata = rs.getString(5) ?: "",
     )
 }

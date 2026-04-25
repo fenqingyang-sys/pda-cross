@@ -3,7 +3,10 @@ package cross.pda.storage
 /**
  * One row of `t_rsprule` — a request-matching rule that selects a
  * response dataset ([dataId]) when an incoming message matches on
- * `(msgCode, procCode, bitNo, criteria, offset, data)`.
+ * `(msgCode, procCode, bitNo, criteria, offset, value)`.
+ *
+ * Field order mirrors the real-DB column order:
+ * `(paramid, msgcode, procode, bitno, offset, length, criteria, value, dataid)`.
  *
  * `criteria` is an integer code (Normal / Bitmap / ExtraBit — see
  * `reports/12 §6`). A dedicated enum will be introduced when the NAC
@@ -15,9 +18,9 @@ data class RspRule(
     val msgCode: String,
     val procCode: String,
     val bitNo: Int,
-    val criteria: Int,
-    val length: Int,
     val offset: Int,
-    val data: String,
+    val length: Int,
+    val criteria: Int,
+    val value: String,
     val dataId: Int,
 )

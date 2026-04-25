@@ -3,7 +3,7 @@ package cross.pda.storage
 /**
  * Wire-format classification for an EMV tag's value.
  *
- * Stored as the DB column `class`. Codes are sequential 1..6.
+ * Stored as the DB column `type`. Codes are sequential 1..6.
  */
 enum class EmvDataClass(val code: Int) {
     NUMERIC(1),
