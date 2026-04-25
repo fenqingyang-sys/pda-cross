@@ -37,6 +37,7 @@ compose.desktop {
             packageVersion = "1.0.0"
             macOS {
                 bundleID = "cross.pda.app"
+                iconFile.set(project.file("icon/PdaCross.icns"))
             }
         }
     }

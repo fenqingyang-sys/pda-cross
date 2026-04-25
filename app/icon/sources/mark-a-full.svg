@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7783e6"/>
+      <stop offset="100%" stop-color="#4751b8"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="white" stop-opacity="0.35"/>
+      <stop offset="55%" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#glass)"/>
+  <path d="M62 86 L46 86 L46 170 L62 170" stroke="white" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M194 86 L210 86 L210 170 L194 170" stroke="white" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M116 0V1490H726Q894 1490 1016.0 1425.0Q1138 1360 1203.5 1244.0Q1269 1128 1269 975Q1269 821 1202.0 706.5Q1135 592 1011.0 528.5Q887 465 716 465H469V0ZM469 744H652Q776 744 839.5 807.5Q903 871 903 975Q903 1080 839.0 1142.0Q775 1204 651 1204H469Z" fill="white" transform="translate(90.8887 158.0000) scale(0.058594 -0.058594)"/>
+  <g transform="translate(64,196)">
+    <rect x="0"   y="0" width="14" height="6" rx="2" fill="white" fill-opacity="0.95"/>
+    <rect x="20"  y="0" width="14" height="6" rx="2" fill="white" fill-opacity="0.4"/>
+    <rect x="40"  y="0" width="14" height="6" rx="2" fill="white" fill-opacity="0.95"/>
+    <rect x="60"  y="0" width="14" height="6" rx="2" fill="white" fill-opacity="0.95"/>
+    <rect x="80"  y="0" width="14" height="6" rx="2" fill="white" fill-opacity="0.4"/>
+    <rect x="100" y="0" width="14" height="6" rx="2" fill="white" fill-opacity="0.95"/>
+    <rect x="120" y="0" width="14" height="6" rx="2" fill="white" fill-opacity="0.4"/>
+  </g>
+</svg>

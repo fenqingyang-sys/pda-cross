@@ -1,5 +1,9 @@
 package cross.pda.app
 
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.res.loadImageBitmap
+import androidx.compose.ui.res.useResource
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -37,10 +41,16 @@ fun main() {
 
     application {
         val windowState = rememberWindowState(size = DpSize(1280.dp, 800.dp))
+        val appIcon = remember {
+            runCatching {
+                useResource("icons/app-icon.png") { BitmapPainter(loadImageBitmap(it)) }
+            }.getOrNull()
+        }
         Window(
             onCloseRequest = ::exitApplication,
             title = "PDA Cross",
             state = windowState,
+            icon = appIcon,
         ) {
             AppRoot(onExit = ::exitApplication)
         }
