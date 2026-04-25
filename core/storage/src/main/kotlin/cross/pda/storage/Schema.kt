@@ -108,5 +108,20 @@ internal object Schema {
             content TEXT
         )
         """.trimIndent(),
+
+        // EMV tag dictionary — seeded once from the bundled TSV.
+        // Duplicate prevention on (tag, spec) is enforced by EmvTagDao,
+        // not by a UNIQUE constraint, to match the PDA's "no declared
+        // keys" convention and keep .dmp imports schema-tolerant.
+        """
+        CREATE TABLE IF NOT EXISTS t_emvtlv (
+            tag    TEXT,
+            spec   INTEGER,
+            source INTEGER,
+            class  INTEGER,
+            length TEXT,
+            name   TEXT
+        )
+        """.trimIndent(),
     )
 }

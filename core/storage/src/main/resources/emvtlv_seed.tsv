@@ -1,0 +1,331 @@
+tag	class	source	type	length	name
+42	General	Issuer	Numeric	3	Issuer Identification Number (IIN)
+4F	General	ICC	Binary	5-16	Application Identifier (AID) - ICC
+50	General	ICC	An/Ans	1-16	Application Label
+56	General	ICC	An/Ans	up to 76	Track 1 Data
+57	General	ICC	Track 2/3	up to 19	Track 2 Equivalent Data
+5A	General	ICC	Bcd Number	up to 10	Application Primary Account Number (PAN)
+61	General	ICC	Binary	var	Application Template
+63	General	ICC	Binary	up to 252	Application Specific Transparent Template
+64	General	ICC	Binary	var	Common Data template
+65	General	ICC	Binary	var	Common Data Transparent Template
+6F	General	ICC	Binary	up to 252	File Control Information (FCI) Template
+70	General	ICC	Various	var	Application Elementary File (AEF) Data Template
+71	General	Issuer	Various	var	Issuer Script Template 1
+72	General	Issuer	Various	var	Issuer Script Template 2
+73	General	ICC	Various	up to 252	Directory Discretionary Template
+77	General	ICC	Various	var	Response Message Template Format 2
+80	General	ICC	Various	var	Response Message Template Format 1
+81	General	Terminal	Binary	4	Amount Authorised (Binary)
+82	General	ICC	Binary	2	Application Interchange Profile (AIP)
+83	General	Terminal	Binary	var	Command Template
+84	General	ICC	Binary	5-16	Dedicated File (DF) Name
+86	General	Issuer	Binary	up to 261	Issuer Script Command
+87	General	ICC	Binary	1	Application Priority Indicator
+88	General	ICC	Binary	1	Short File Identifier (SFI)
+89	General	Issuer	An/Ans	6	Authorisation Code
+8A	General	Issuer	An/Ans	2	Authorisation Response Code
+8B	General	Term/Issuer	Binary	var	Card Risk Management Data Object List 1 (CDOL1)
+8C	General	ICC	Binary	252	Card Risk Management Data Object List 1 (CDOL1)
+8D	General	ICC	Binary	252	Card Risk Management Data Object List 2 (CDOL2)
+8E	General	ICC	Binary	10-252	Cardholder Verification Method (CVM) List
+8F	General	ICC	Binary	1	Certification Authority Public Key(CAPK) Index
+90	General	Issuer	Binary	Nca	Issuer Public Key Certificate
+91	General	Issuer	Binary	8-16	Issuer Authentication Data
+92	General	ICC	Binary	Ni-Nca+36	Issuer Public Key Remainder
+93	General	ICC	Binary	Ni	Signed Static Application Data
+94	General	ICC	Various	up to 252	Application File Locator (AFL)
+95	General	Terminal	Binary	5	Terminal Verification Results (TVR)
+97	General	Terminal	Binary	up to 252	Transaction Certificate Data Object List (TDOL)
+98	General	Terminal	Binary	20	Transaction Certificate (TC) Hash Value
+99	General	Terminal	Binary	var	Transaction PIN Data
+9A	General	Term/Issuer	Numeric	3	Transaction Date
+9B	General	Terminal	Binary	2	Transaction Status Information (TSI)
+9C	General	Terminal	Numeric	1	Transaction Type
+9D	General	ICC	Binary	5-16	Directory Definition File (DDF) Name
+A5	General	ICC	Various	var	File Control Information (FCI) Proprietary Template
+C0	Discover	ICC	Binary	2	Contactless-Application Configuration Options (CL-ACO)(Discover)
+D2	VISA	ICC	Binary	VAR	Integrated Data Storage Directory (IDSD)(VISA)
+5F20	General	ICC	An/Ans	2-26	Cardholder Name
+5F24	General	ICC	Numeric	3	Application Expiration Date
+5F25	General	ICC	Numeric	3	Application Effective Date
+5F28	General	ICC	Numeric	2	Issuer Country Code
+5F2A	General	Terminal	Numeric	2	Transaction Currency Code
+5F2D	General	ICC	An/Ans	2-8	Language Preference
+5F30	General	ICC	Numeric	2	Service Code for track 1 & 2
+5F34	General	ICC	Numeric	1	Application PAN Sequence Number
+5F36	General	Terminal	Numeric	1	Transaction Currency Exponent
+5F50	General	ICC	An/Ans	var	Issuer URL on internet
+5F53	General	ICC	Various	up to 34	International Bank Account Number (IBAN)
+5F54	General	ICC	Various	8 or 11	Bank Identifier Code (BIC)
+5F55	General	ICC	Binary	2	Issuer Country Code (alpha 2 format)
+5F56	General	ICC	Binary	2	Issuer Country Code (alpha 3 format)
+5F57	General	Terminal	Binary	1	Account Type
+9F01	General	Terminal	Numeric	6	Acquirer Identifier
+9F02	General	Terminal	Numeric	6	Amount, Authorised (Numeric)
+9F03	General	Terminal	Numeric	6	Amount, Other (Numeric)
+9F04	General	Terminal	Binary	4	Amount, Other (Binary)
+9F05	General	ICC	Binary	1-32	Application Discretionary Data
+9F06	General	Terminal	Binary	5-16	Application Identifier (AID) - Terminal
+9F07	General	ICC	Binary	2	Application Usage Control (AUC)
+9F08	General	ICC	Binary	2	Application Version Number (ICC)
+9F09	General	Terminal	Binary	2	Application Version Number (TERMINAL)
+9F0A	General	ICC	Binary	var	Application Selection Registered Proprietary Data(ASRPD)(Entry Point)
+9F0B	General	ICC	An/Ans	27-45	Cardholder Name Extended
+9F0D	General	ICC	Binary	5	Issuer Action Code (IAC) - Default
+9F0E	General	ICC	Binary	5	Issuer Action Code (IAC) - Denial
+9F0F	General	ICC	Binary	5	Issuer Action Code (IAC) - Online
+9F10	General	ICC	Binary	up to 32	Issuer Application Data (IAD)
+9F11	General	ICC	Numeric	1	Issuer Code Table Index
+9F12	General	ICC	An/Ans	1-16	Application Preferred Name
+9F13	General	ICC	Binary	2	Last Online ATC Register
+9F14	General	ICC	Binary	1	Lower Consecutive Offline Limit (LCOL)
+9F15	General	Terminal	Numeric	2	Merchant Category Code
+9F16	General	Terminal	An/Ans	15	Merchant Identifier
+9F17	General	Terminal	Binary	1	PIN Try Counter
+9F18	General	Issuer	Binary	4	Issuer Script Identifier
+9F19	General	ICC	Bcd Number	27-65	Token Requestor ID
+9F1A	General	Terminal	Binary	2	Terminal Country Code
+9F1B	General	Terminal	Binary	4	Terminal Floor Limit
+9F1C	General	Terminal	An/Ans	8	Terminal Identification
+9F1D	General	Terminal	Binary	1-8	Terminal Risk Management Data
+9F1E	General	Terminal	An/Ans	8	Interface Device (IFD) Serial Number
+9F1F	General	ICC	An/Ans	var	Track 1 Discretionary Data
+9F20	General	ICC	An/Ans	var	Track 2 Discretionary Data
+9F21	General	Terminal	Numeric	3	Transaction Time
+9F22	General	Terminal	Binary	1	Certification Authority Public Key Index
+9F23	General	Terminal	Binary	1	Upper Consecutive Offline Limit (UCOL)
+9F24	PBOC/UP	Issuer	An/Ans	29	Payment Account Reference(PAR)
+9F25	General	ICC	Bcd Number	5	Last 4 Digits of PAN
+9F26	General	ICC	Binary	8	Application Cryptogram (AC)/AAC/ARQC/TC)
+9F27	General	ICC	Binary	1	Cryptogram Information Data (CID)
+9F29	General	ICC	Binary	1 or 3-8	Extended Selection(Entry Point)
+9F2A	General	ICC	Binary	1 or 3-8	Kernel Identifier(Entry Point)
+9F2D	General	ICC	Binary	Ni	ICC PIN Encipherment Public Key Certificate
+9F2E	General	ICC	Binary	1 or 3	ICC PIN Encipherment Public Key Exponent
+9F2F	General	ICC	Binary	Npe-Ni+42	ICC PIN Encipherment Public Key Remainder
+9F32	General	ICC	Binary	1 to 3	Issuer Public Key Exponent
+9F33	General	Terminal	Binary	3	Terminal Capabilities
+9F34	General	Terminal	Binary	3	Cardholder Verification Method (CVM) Results
+9F35	General	Terminal	Numeric	1	Terminal Type
+9F36	General	ICC	Binary	2	Application Transaction Counter (ATC)
+9F37	General	Terminal	Binary	4	Unpredictable Number
+9F38	General	ICC	Binary	var	Processing Options Data Object List (PDOL)
+9F39	General	Terminal	Numeric	1	POS Entry Mode
+9F3A	General	Terminal	Binary	4	Amount, Reference Currency
+9F3B	General	ICC	Numeric	2-8	Application Reference Currency
+9F3C	General	Terminal	Numeric	2	Transaction Reference Currency Code
+9F3D	General	Terminal	Numeric	1	Transaction Reference Currency Exponent
+9F40	General	Terminal	Binary	5	Additional Terminal Capabilities
+9F41	General	Terminal	Numeric	4	Transaction Sequence Counter
+9F42	General	ICC	Numeric	2	Application Currency Code
+9F43	General	ICC	Numeric	1-4	Application Reference Currency Exponent
+9F44	General	ICC	Numeric	1	Application Currency Exponent
+9F45	General	ICC	Binary	2	Data Authentication Code
+9F46	General	ICC	Binary	Ni	ICC Public Key Certificate
+9F47	General	ICC	Binary	1 to 3	ICC Public Key Exponent
+9F48	General	ICC	Binary	Nic-Ni+42	ICC Public Key Remainder
+9F49	General	ICC	Binary	up to 252	Dynamic Data Authentication Data Object List (DDOL)
+9F4A	General	ICC	Various	var	Static Data Authentication Tag List(shall only contain 82)
+9F4B	General	ICC	Binary	Nic	Signed Dynamic Application Data
+9F4C	General	ICC	Binary	2-8	ICC Dynamic Number
+9F4D	General	ICC	Binary	2	Log Entry
+9F4E	General	Terminal	An/Ans	var	Merchant Name and Location
+9F4F	General	Terminal	An/Ans	var	Log Format
+9F50	PBOC/UP	Issuer	An/Ans	var	Issuer URL2(PBOC)
+9F50	JCB	ICC	Binary	1	Cardholder Verification Status(JCB)
+9F50	MasterCard	ICC	Numeric	6	Offline Accumulator Balance(MasterCard)
+9F51	MasterCard	ICC	Numeric	4	Application Currency Code(MasterCard)
+9F51	PBOC/UP	Issuer	Binary	3	Data Recovery Data Object List - DRDOL (MasterCard)
+9F52	PBOC/UP	Issuer	Binary	16	Application Default Action - ADA(PBOC)
+9F52	JCB	Terminal	Binary	1	Terminal Compatibility Indicator - TCI(JCB)
+9F53	General	ICC	Numeric	1	Transaction Category Code (TCC) - Master Card
+9F53	JCB	Terminal	Binary	3	Terminal Interchange Profile - TIP(JCB)
+9F53	Discover	ICC	Binary	8	Contactless Card Verfication Results(Discover)
+9F54	PBOC/UP	Issuer	Numeric	6	Continuous Offline Transaction Limit(International Currency)(PBOC)
+9F54	MasterCard	ICC	Numeric	up to 160	Cumulative Total Transaction Amount Limit - CTTAL(PBOC)
+9F55	PBOC/UP	Issuer	Binary	1	Issuer Authentication Indicator(PBOC)
+9F56	PBOC/UP	Issuer	Numeric	3	Issuer Country Code(PBOC)
+9F58	PBOC/UP	Issuer	Numeric	1	Lower Consecutive Offline Limit(PBOC)
+9F58	General	ICC	Binary	var	Consecutive Transaction Counter Limit (CTCL)
+9F59	PBOC/UP	Issuer	Numeric	1	Upper Consecutive Offline Limit(PBOC)
+9F59	General	ICC	Binary	var	Consecutive Transaction Counter Upper Limit (CTCUL)
+9F5A	PBOC/UP	Issuer	An/Ans	var	Issuer URL 2(PBOC)
+9F5A	VISA	ICC/Terminal	Binary	1-16	Application Program Identifier(Program ID)(VISA)
+9F5B	MasterCard	ICC	Binary	var	Data Storage Data Object List - DSDOL(MasterCard)
+9F5B	PBOC/UP	Terminal	Binary	var	Issuer Script Results(VISA)
+9F5C	PBOC/UP	Terminal	Numeric	6	Cumulative Total Transaction Amount Upper Limit - CTTAUL(PBOC)
+9F5C	JCB	ICC	Binary	var	DS Requested Operator ID(MasterCard)(JCB)
+9F5C	JCB	ICC	Binary	var	Magstripe Data Object List(JCB)
+9F5D	PBOC/UP	ICC	Numeric	6	Available Offline Spending Amount(PBOC)
+9F5D	VISA	ICC	Numeric	6	Available Offline Spending Amount(VISA)
+9F5D	MasterCard	ICC	Binary	var	Application Capabilities Information(ACI)(MasterCard)
+9F5E	MasterCard	Terminal	Binary	8-11	Data Storage Application Identifier - DS ID(MasterCard)
+9F5F	JCB	ICC	Binary	var	DS Slot Availability(MasterCard)
+9F5F	JCB	ICC	Binary	var	Offline Balance(JCB)
+9F60	MasterCard	ICC	Binary	2	Card Verification Code 3 - CVC3 (Track1)(MasterCard)
+9F60	JCB	ICC	Binary	var	Issuer Update Parameter(JCB)
+9F61	PBOC/UP	ICC	An/Ans	1-40	Cardholder Identification Number(PBOC)
+9F61	MasterCard	ICC	Binary	2	Card Verification Code 3 - CVC3 (Track2)(MasterCard)
+9F62	PBOC/UP	ICC	Bcd Number	2	Certificate type (PBOC)
+9F62	MasterCard	ICC	Binary	6	PCVC3(Track1) (MasterCard)
+9F63	PBOC/UP	Issuer	Binary	16	Card Product Identification(PBOC)
+9F63	MasterCard	ICC	Binary	var	PUNATC(Track1)(MasterCard)
+9F63	General	ICC	Binary	var	Offline Counter Initial Value
+9F64	MasterCard	ICC	Binary	1	NATC(Track1)(MasterCard)
+9F65	MasterCard	ICC	Binary	2	PCVC3(Track2) (MasterCard)
+9F66	PBOC/UP	Terminal	Binary	4	Terminal Transaction Qualifiers (TTQ)(PBOC)
+9F66	VISA	Terminal	Binary	4	Terminal Transaction Qualifiers (TTQ)(VISA)
+9F67	MasterCard	ICC	Binary	2	PUNATC(Track2)(MasterCard)
+9F67	VISA	ICC	Binary	1	NATC(Track2)(MasterCard)
+9F68	PBOC/UP	ICC	Binary	var	Card Additional Processes(PBOC)
+9F69	PBOC/UP	ICC	Binary	8-16	Card Authentication Related Data(PBOC)
+9F69	VISA	ICC	Binary	5-16	Card Authentication Related Data(VISA)
+9F69	MasterCard	ICC	Binary	var	Unpredictable Number Data Object List (UDOL)(MasterCard)
+9F6A	PBOC/UP	ICC	Numeric	up to 10	Card CVM Limit(PBOC)
+9F6B	MasterCard	ICC	Track 2/3	up to 19	Track 2 Data(MasterCard)
+9F6C	PBOC/UP	Terminal	Binary	2	Card Transaction Qualifiers(CTQ)(qPBOC)
+9F6C	MasterCard	ICC	Bcd Number	2	Card Transaction Qualifiers(CTQ)(qPBOC)
+9F6D	MasterCard	Terminal	Binary	2	EC Reset Threshold (PBOC)
+9F6D	VISA	ICC	Binary	5-32	Mag-stripe Application Version Number (Reader)(MasterCard)
+9F6E	MasterCard	ICC	Binary	4	Third Party Data (MasterCard)
+9F6E	VISA	ICC	Binary	4	Form Factor Indicator (FFI)(VISA)
+9F6E	AMEX	Terminal	Binary	4	Enhanced Contactless Reader Capabilities(AMEX)
+9F6F	AMEX	Terminal	Binary	var	DS Slot Management Control(MasterCard)
+9F70	MasterCard	Issuer	Binary	up to 192	Protected Data Envelope 1(MasterCard)
+9F70	AMEX	ICC	Binary	var	Card Interface and Payment Capabilities(AMEX)
+9F71	MasterCard	Issuer	Binary	up to 192	Protected Data Envelope 2(MasterCard)
+9F71	AMEX	Terminal	Binary	3	Mobile CVM Results(AMEX)
+9F71	Discover	ICC	Binary	3	Card Processing Requirement (CPR)(Discover)
+9F72	PBOC/UP	Issuer	Binary	up to 192	Protected Data Envelope 3(MasterCard)
+9F73	PBOC/UP	Issuer	Binary	8	Continuous Offline Transaction Limit(Internation - Country)(PBOC)
+9F73	PBOC/UP	ICC	Binary	up to 192	Protected Data Envelope 4(MasterCard)
+9F74	PBOC/UP	ICC	Numeric	6	Currency Conversion Factor(PBOC)
+9F74	VISA	ICC	An/Ans	6	EC Issuer Authorization Code(PBOC)
+9F74	VISA	ICC	An/Ans	6	VLP Issuer Authorization Code(VISA)
+9F75	MasterCard	Issuer	Numeric	6	Cumulative Total Transaction Amount Limit(CTTAL) - Dual Currency(PBOC)
+9F75	MasterCard	Issuer	Binary	up to 192	Unprotected Data Envelope 1(MasterCard)
+9F76	PBOC/UP	ICC	Numeric	2	Second Application Currency Code(PBOC)
+9F76	PBOC/UP	Issuer	Binary	up to 192	Unprotected Data Envelope 2(MasterCard)
+9F77	PBOC/UP	ICC	Binary	6	EC Balance Limit (PBOC)
+9F77	PBOC/UP	Issuer	Binary	up to 192	Unprotected Data Envelope 3(MasterCard)
+9F78	PBOC/UP	ICC	Bcd Number	6	EC Single Transaction Limit(PBOC)
+9F78	PBOC/UP	Issuer	Binary	up to 192	Unprotected Data Envelope 4(MasterCard)
+9F79	PBOC/UP	ICC	Bcd Number	6	EC Balance (PBOC)
+9F79	MasterCard	Issuer	Binary	up to 192	Unprotected Data Envelope 5(MasterCard)
+9F7A	General	Terminal	Binary	1	EC Terminal Support Indicator(PBOC)
+9F7B	VISA	Terminal	Binary	6	VLP Terminal Support Indicator(VISA)
+9F7B	PBOC/UP	Terminal	Bcd Number	6	EC Terminal Transaction Limit(PBOC)
+9F7C	MasterCard	ICC	Binary	20	Merchant Custom Data(MasterCard)
+9F7C	VISA	ICC	Binary	var. up to 32	Customer Exclusive Data (CED)(VISA)
+9F7D	MasterCard	ICC	Binary	8 or 16	DS Summary 1(MasterCard)
+9F7E	MasterCard	Terminal	Binary	1	Mobile Support Indicator(MasterCard)
+9F7F	MasterCard	ICC	Binary	4	DS Unpredictable Number(MasterCard)
+BF0C	General	ICC	Various	up to 222	File Control Information (FCI) Issuer Discretionary Data
+BF60	VISA	ICC	Binary	var	Integrated Data Storage(IDS) Record Update Template(VISA)
+DF01	PBOC/UP	Issuer	Numeric	up to 248	Application Select Indicator
+DF02	PBOC/UP	Issuer	Numeric	up to 248	CAPK Modulus
+DF03	PBOC/UP	Issuer	Numeric	up to 248	CAPK Check Sum
+DF04	PBOC/UP	Issuer	Numeric	1 or 3	CAPK Exponent
+DF05	PBOC/UP	Issuer	Numeric	8	CAPK Expiry
+DF06	PBOC/UP	Issuer	Binary	1	CAPK Hash Algorithm Indicator
+DF07	PBOC/UP	Issuer	Binary	1	CAPK Algorithm Indicator
+DF11	PBOC/UP	Terminal	Binary	5	Terminal Action Code (TAC) - Default
+DF12	PBOC/UP	Terminal	Binary	5	Terminal Action Code (TAC) - Online
+DF13	PBOC/UP	Terminal	Binary	5	Terminal Action Code (TAC) - Denial
+DF14	PBOC/UP	Terminal	Binary	var	Default DDOL
+DF15	PBOC/UP	Terminal	Binary	4	Random Selection Threshold
+DF16	PBOC/UP	Terminal	Bcd Number	2	Max. Target Percentage for Biased Random Selection
+DF17	PBOC/UP	Terminal	Bcd Number	2	Target Percentage for Random Selection
+DF17	PBOC/UP	Issuer	Bcd Number	4	Target Percentage for Random Selection
+DF18	PBOC/UP	Terminal	Binary	1	Terminal Online PIN capability
+DF19	PBOC/UP	Issuer	Bcd Number	6	Contactless reader offline minimum limit
+DF20	PBOC/UP	Issuer	Bcd Number	6	Contactless reader max. amount limit
+DF21	PBOC/UP	Issuer	Bcd Number	6	Contactless reader CVM limit
+DF31	PBOC/UP	Terminal	Binary	var	Issuer Script Results
+DF32	PBOC/UP	Terminal	Bcd Number	8-32	Chip Serial No (CUP)
+DF33	PBOC/UP	Terminal	Binary	8-32	Session Key Data (CUP)
+DF34	PBOC/UP	Terminal	Bcd Number	7	Terminal Reading (Track) Time (CUP)
+DF4B	PBOC/UP	Terminal	Binary	3	POS Cardholder Interaction Information(MasterCard)
+DF4D	PBOC/UP	ICC	Binary	2	Load Transaction Log Entry
+DF4E	PBOC/UP	ICC	Binary	1	Load Transaction Log Format
+DF60	PBOC/UP	ICC	Binary	1	CAPP Indicator(PBOC)
+DF61	MasterCard	ICC	Binary	8	DS Input (Card)(MasterCard)
+DF61	PBOC/UP	ICC	Binary	var	分段扣费应用标识(PBOC)
+DF62	MasterCard	ICC	Binary	var	DS Digest H(MasterCard)
+DF62	PBOC/UP	ICC	Binary	var	电子现金分段扣费账龄限额(PBOC)
+DF62	MasterCard	ICC	Binary	var	DS ODS Info(MasterCard)
+DF63	PBOC/UP	ICC	Binary	var	电子现金分段扣费账龄记账限额(PBOC)
+DF63	MasterCard	Terminal	Binary	var	DS ODS Term(MasterCard)
+DF69	PBOC/UP	Terminal	Numeric	up to 160	Terminal SM Algorithm Indicator(PBOC3.0)
+DF71	PBOC/UP	Terminal	Numeric	2	EC Secondary Application Currency Code(PBOC)
+DF75	PBOC/UP	ICC	Bcd Number	6	EC Secondary Card CVM Limit(PBOC)
+DF76	PBOC/UP	ICC	Bcd Number	6	EC Secondary Application Reset Threshold(PBOC)
+DF77	PBOC/UP	ICC	Bcd Number	6	EC Secondary Application Balance Limit(PBOC)
+DF78	PBOC/UP	ICC	Bcd Number	6	EC Secondary Application Single Transaction Limit(PBOC)
+DF79	PBOC/UP	ICC	Bcd Number	6	EC Secondary Application Balance(PBOC)
+DF8101	MasterCard	ICC	Binary	8 or 16	DS Summary 2(MasterCard)
+DF8102	MasterCard	Terminal	Binary	8 or 16	DS Summary 3(MasterCard)
+DF8104	MasterCard	Terminal	Numeric	6	Balance Read Before Gen AC(MasterCard)
+DF8105	MasterCard	ICC	Numeric	6	Balance Read After Gen AC(MasterCard)
+DF8106	MasterCard	Terminal	Binary	var	Data Needed(MasterCard)
+DF8107	MasterCard	Terminal	Binary	var	CDOL1 Related Data(MasterCard)
+DF8108	MasterCard	Terminal	Binary	1	DS AC Type(MasterCard)
+DF8109	MasterCard	Terminal	Binary	8	DS Input(Term)(MasterCard)
+DF810A	MasterCard	Terminal	Binary	1	DS ODS Info For Reader(MasterCard)
+DF810B	MasterCard	Terminal	Binary	1	DS Summary Status(MasterCard)
+DF810C	MasterCard	Terminal	Binary	1	Kernel ID(MasterCard)
+DF810D	MasterCard	Terminal	Binary	var	DSVN Term(MasterCard)
+DF810E	MasterCard	Terminal	Binary	1	Post-Gen AC Put Data Status(MasterCard)
+DF810F	MasterCard	Terminal	Binary	1	Pre-Gen AC Put Data Status(MasterCard)
+DF8110	MasterCard	Terminal	Binary	1	Proceed To First Write Flag(MasterCard)
+DF8111	MasterCard	Terminal	Binary	var	PDOL Related Data(MasterCard)
+DF8112	MasterCard	Terminal	Binary	var	Tags To Read(MasterCard)
+DF8113	MasterCard	ICC	Binary	var	DRDOL Related Data(MasterCard)
+DF8114	MasterCard	Terminal	Binary	2	Reference Control Parameter(MasterCard)
+DF8115	MasterCard	Terminal	Binary	6	Error Indication(MasterCard)
+DF8116	MasterCard	Terminal	Binary	22	User Interface Request Data(MasterCard)
+DF8117	MasterCard	Terminal	Binary	1	Card Data Input Capability(MasterCard)
+DF8118	MasterCard	Terminal	Binary	1	CVM Capability - CVM Required(MasterCard)
+DF8119	MasterCard	Terminal	Binary	1	CVM Capability - No CVM Required(MasterCard)
+DF811A	MasterCard	Terminal	Binary	3	Default UDOL(MasterCard)
+DF811B	MasterCard	Terminal	Binary	1	Kernel Configuration(MasterCard)
+DF811C	MasterCard	ICC	Binary	2	Max Lifetime of Torn Transaction Log Record(MasterCard)
+DF811D	MasterCard	ICC	Binary	1	Max Number of Torn Transaction Log Records(MasterCard)
+DF811E	MasterCard	Terminal	Binary	1	Mag-stripe CVM Capability - CVM Required(MasterCard)
+DF811F	MasterCard	Terminal	Binary	1	Security Capability(MasterCard)
+DF8120	MasterCard	Terminal	Binary	5	Terminal Action Code - Default(MasterCard)
+DF8121	MasterCard	Terminal	Binary	5	Terminal Action Code - Denial(MasterCard)
+DF8122	MasterCard	Terminal	Binary	5	Terminal Action Code - Online(MasterCard)
+DF8123	MasterCard	Terminal	Numeric	6	Reader Contactless Floor Limit(MasterCard)
+DF8124	MasterCard	Terminal	Numeric	6	Reader Contactless Transaction Limit(No On-device CVM)(MasterCard)
+DF8125	MasterCard	Terminal	Numeric	6	Reader Contactless Transaction Limit(On-device CVM)(MasterCard)
+DF8126	MasterCard	Terminal	Numeric	6	Reader CVM Required Limit(On-device CVM)(MasterCard)
+DF8127	MasterCard	Terminal	Binary	2	Time Out Value(MasterCard)
+DF8128	MasterCard	Terminal	An/Ans	1	IDS Status(MasterCard)
+DF8129	MasterCard	Terminal	Binary	8	Outcome Parameter Set(MasterCard)
+DF812A	MasterCard	ICC	An/Ans	up to 56	DD Card (Track1)(MasterCard)
+DF812B	MasterCard	ICC	An/Ans	up to 56	DD Card (Track2)(MasterCard)
+DF812C	MasterCard	Terminal	Binary	1	Mag-stripe CVM Capability - No CVM Required(MasterCard)
+DF812D	MasterCard	Terminal	Numeric	3	Message Hold Time(MasterCard)
+DF8130	MasterCard	Terminal	Binary	2	Hold Time Value(MasterCard)
+DF8131	MasterCard	Terminal	Binary	var	Phone Message Table(MasterCard)
+DF8132	MasterCard	Terminal	Binary	2	Minimum Relay Resistance Grace Period(MasterCard)
+DF8133	MasterCard	Terminal	Binary	2	Maximum Relay Resistance Grace Period(MasterCard)
+DF8134	MasterCard	Terminal	Binary	2	Terminal Expected Transmission Time For Relay Resistance C-APDU(MasterCard)
+DF8135	MasterCard	Terminal	Binary	2	Terminal Expected Transmission Time For Relay Resistance R-APDU(MasterCard)
+DF8136	MasterCard	Terminal	Binary	2	Relay Resistance Accuracy Threshold(MasterCard)
+DF8137	MasterCard	Terminal	Binary	1	Relay Resistance Transmission Time Mismatch Threshold(MasterCard)
+DF8301	MasterCard	Terminal	Binary	4	Terminal Relay Resistance Entropy(MasterCard)
+DF8302	MasterCard	Terminal	Binary	4	Device Relay Resistance Entropy(MasterCard)
+DF8303	MasterCard	Terminal	Binary	2	Min Time For Processing Relay Resistance APDU(MasterCard)
+DF8304	MasterCard	Terminal	Binary	2	Max Time For Processing Relay Resistance APDU(MasterCard)
+DF8305	MasterCard	Terminal	Binary	2	Device Estimated Transmission Time For Relay Resistance R-APDU(MasterCard)
+DF8306	MasterCard	Terminal	Binary	2	Measured Relay Resistance Processing Time(MasterCard)
+DF8307	MasterCard	Terminal	Binary	1	RRP Counter(MasterCard)
+FF8101	MasterCard	ICC	Binary	var	Torn Record(MasterCard)
+FF8102	MasterCard	Terminal	Binary	var	Tags To Write Before Gen AC(MasterCard)
+FF8103	MasterCard	Terminal	Binary	var	Tags To Write After Gen AC(MasterCard)
+FF8104	MasterCard	ICC	Binary	var	Data Record(MasterCard)
+FF8105	MasterCard	ICC	Binary	var	Data Record(MasterCard)
+FF8106	MasterCard	Terminal	Binary	var	Discretionary Data(MasterCard)
