@@ -104,7 +104,23 @@ class NacPageStateTest : StringSpec({
     }
 
     "parseRecv decodes the legacy PDA NAC sample with TPDU and extended fields" {
-        val out = NacPageState.parseRecv(legacyPdaHex, DefaultIso8583Specs.specs).getOrThrow()
+        val legacyPdaSpecs: Map<Int, BitSpec> = linkedMapOf(
+            3 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.BCD),
+            4 to BitSpec(DataType.N, LengthType.FIXED, 12, Encoding.BCD),
+            11 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.BCD),
+            12 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.BCD),
+            13 to BitSpec(DataType.N, LengthType.FIXED, 4, Encoding.BCD),
+            24 to BitSpec(DataType.N, LengthType.FIXED, 3, Encoding.BCD),
+            37 to BitSpec(DataType.AN, LengthType.FIXED, 12, Encoding.ASCII),
+            38 to BitSpec(DataType.AN, LengthType.FIXED, 6, Encoding.ASCII),
+            39 to BitSpec(DataType.AN, LengthType.FIXED, 2, Encoding.ASCII),
+            41 to BitSpec(DataType.AN, LengthType.FIXED, 8, Encoding.ASCII),
+            54 to BitSpec(DataType.B, LengthType.FIXED, 23, Encoding.BINARY),
+            55 to BitSpec(DataType.B, LengthType.LLLVAR, 999, Encoding.BINARY, Encoding.BCD),
+            57 to BitSpec(DataType.B, LengthType.FIXED, 86, Encoding.BINARY),
+            64 to BitSpec(DataType.B, LengthType.FIXED, 8, Encoding.BINARY),
+        )
+        val out = NacPageState.parseRecv(legacyPdaHex, legacyPdaSpecs).getOrThrow()
         out should contain("Message = 0110")
         out should contain("Bitmap = 30 38 01 00 0E 80 06 81")
         out should contain("Bit 3 = 310000")

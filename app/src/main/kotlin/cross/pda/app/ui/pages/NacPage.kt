@@ -37,6 +37,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cross.pda.app.AppServices
 import cross.pda.app.logs.LogLevel
 import cross.pda.app.ui.components.PdaBtn
 import cross.pda.app.ui.components.PdaBtnSize
@@ -62,11 +65,19 @@ import cross.pda.app.ui.components.PdaTagKind
 import cross.pda.app.ui.components.PdaTextArea
 import cross.pda.app.ui.components.PdaTextField
 import cross.pda.app.ui.dialogs.BitDataModal
+import cross.pda.app.ui.dialogs.BitDataRow
+import cross.pda.app.ui.dialogs.FieldRow
 import cross.pda.app.ui.dialogs.Iso8583BitsModal
+import cross.pda.app.ui.dialogs.ResponseRule
+import cross.pda.app.ui.dialogs.RuleData
 import cross.pda.app.ui.dialogs.SetDataModal
 import cross.pda.app.ui.dialogs.SetRuleModal
 import cross.pda.app.ui.theme.pdaColors
 import cross.pda.app.ui.theme.pdaFonts
+import cross.pda.iso8583.BitSpec
+import cross.pda.iso8583.DataType
+import cross.pda.iso8583.Encoding
+import cross.pda.storage.Iso8583FieldProfile
 
 /**
  * Nac · 8583 Message Console (Compose translation of `pda/project/nac.jsx`).
@@ -76,18 +87,26 @@ import cross.pda.app.ui.theme.pdaFonts
  *   2. Send pane    — bit editor on the left, packed wire bytes on the right.
  *   3. Connection footer — TCP/RS232 + host/port/Listen/Connect + status.
  *
- * Modal triggers (ISO 8583 bits editor, Set Rule, Set Data, Set Plugin …)
- * render but their `onClick` is a no-op for this first pass.
- *
- * Wires the UnPack/Pack buttons to [NacPageState] using the seed dictionary
- * in [DefaultIso8583Specs]. Errors surface via [onLog] at ERROR level.
+ * Wires the UnPack/Pack buttons to [NacPageState] using the active
+ * profile's `t_iso8583` rows loaded via [AppServices.iso8583FieldDao].
+ * Errors surface via [onLog] at ERROR level.
  */
 @Composable
-fun NacPage(onLog: (LogLevel, String) -> Unit) {
+fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     val c = pdaColors()
 
+    // --- Active profile (BMI on first launch) ---------------------------
+    val profileId = remember { services.activeProfileId() }
+    var profileVersion by remember { mutableStateOf(0) }
+    val profile: Iso8583FieldProfile = remember(profileId, profileVersion) {
+        profileId?.let { services.iso8583FieldDao.loadProfile(it) }
+            ?: Iso8583FieldProfile.EMPTY
+    }
+    val parserSpecs: Map<Int, BitSpec> = remember(profile) { profile.fields }
+    val profileRows: List<FieldRow> = remember(profile) { profileToRows(profile) }
+
     // --- Recv pane state -------------------------------------------------
-    var recvHex by remember { mutableStateOf(DefaultIso8583Specs.SAMPLE_RECV_HEX) }
+    var recvHex by remember { mutableStateOf("") }
     var parsedText by remember { mutableStateOf("") }
     var recvUnpack by remember { mutableStateOf(true) }
     var recvBcdLen by remember { mutableStateOf(false) }
@@ -118,14 +137,21 @@ fun NacPage(onLog: (LogLevel, String) -> Unit) {
     var rspMenuOpen by remember { mutableStateOf(false) }
     var setRuleOpen by remember { mutableStateOf(false) }
     var setDataOpen by remember { mutableStateOf(false) }
-    var bitDataOpenFor by remember { mutableStateOf<String?>(null) }
+    var bitDataOpenForDataId by remember { mutableStateOf<Int?>(null) }
+    var bitDataOpenForName by remember { mutableStateOf("") }
+
+    // --- Modal data state (rsp rule / data / bitdata DAOs land in Phase 2) -
+    val rspRules = remember { mutableStateListOf<ResponseRule>() }
+    val ruleDatas = remember { mutableStateListOf<RuleData>() }
+    val bitDataRowsByDataId = remember { mutableStateMapOf<Int, MutableList<BitDataRow>>() }
+    val availableBits: List<Int> = remember(profile) { profile.fields.keys.sorted() }
 
     // --- Connection footer state ----------------------------------------
     var transport by remember { mutableStateOf("tcp") } // "tcp" | "rs232"
-    var host by remember { mutableStateOf("10.21.0.4") }
-    var port by remember { mutableStateOf("3000") }
+    var host by remember { mutableStateOf("") }
+    var port by remember { mutableStateOf("") }
     var client by remember { mutableStateOf("") }
-    var connected by remember { mutableStateOf(true) }
+    var connected by remember { mutableStateOf(false) }
     var oneTxn by remember { mutableStateOf(false) }
     var useSsl by remember { mutableStateOf(false) }
     var clientAuth by remember { mutableStateOf(false) }
@@ -164,7 +190,7 @@ fun NacPage(onLog: (LogLevel, String) -> Unit) {
                         onUnPack = {
                             NacPageState.parseRecv(
                                 hex = recvHex,
-                                specs = DefaultIso8583Specs.specs,
+                                specs = parserSpecs,
                                 headerHex = header,
                                 autoStripTpdu = !recvNoLen,
                             ).fold(
@@ -192,8 +218,8 @@ fun NacPage(onLog: (LogLevel, String) -> Unit) {
                                 pillText = "${recvHex.replace(Regex("\\s"), "").length / 2} bytes",
                                 pillKind = PdaPillKind.Green,
                                 pillDot = true,
-                                details = "TPDU 60 00 00 05 55 · MTI 0110 · Bitmap 38 01 00 0E 80 06 81 31",
-                                trailing = "received 14:31:08.214",
+                                details = null,
+                                trailing = null,
                                 background = c.surface2,
                             )
                             PdaTextArea(
@@ -215,10 +241,7 @@ fun NacPage(onLog: (LogLevel, String) -> Unit) {
                                 pillKind = PdaPillKind.Violet,
                                 pillDot = false,
                                 details = null,
-                                secondaryPill = "MAC OK",
-                                secondaryPillKind = PdaPillKind.Green,
-                                secondaryPillDot = true,
-                                trailing = "MTI ${extractMti(parsedText)} · RC 00",
+                                trailing = "MTI ${extractMti(parsedText)}",
                                 background = c.surface,
                             )
                             ParsedBitsList(
@@ -252,7 +275,7 @@ fun NacPage(onLog: (LogLevel, String) -> Unit) {
                             // Pack -> hex
                             NacPageState.packSend(
                                 structured = if (sendStructured.isBlank()) parsedText else sendStructured,
-                                specs = DefaultIso8583Specs.specs,
+                                specs = parserSpecs,
                             ).fold(
                                 onSuccess = {
                                     packedHex = it
@@ -327,24 +350,60 @@ fun NacPage(onLog: (LogLevel, String) -> Unit) {
         }
         // --- Modal stack ---
         if (iso8583ModalOpen) {
-            Iso8583BitsModal(onDismiss = { iso8583ModalOpen = false })
+            Iso8583BitsModal(
+                onDismiss = { iso8583ModalOpen = false },
+                rows = profileRows,
+                canEdit = profileId != null,
+                onSave = { newRows ->
+                    profileId?.let { id ->
+                        runCatching { services.iso8583FieldDao.saveProfile(id, rowsToProfile(newRows)) }
+                            .onSuccess {
+                                profileVersion++
+                                onLog(LogLevel.INFO, "Iso8583 Bits: saved ${newRows.size} fields to profile $id")
+                            }
+                            .onFailure {
+                                onLog(LogLevel.ERROR, "Iso8583 Bits: save failed: ${it.message}")
+                            }
+                    }
+                    iso8583ModalOpen = false
+                },
+            )
         }
         if (setRuleOpen) {
             SetRuleModal(
                 onDismiss = { setRuleOpen = false },
-                onPick = { /* picked: $it; future: apply rule preset */ },
+                rules = rspRules,
+                availableBits = availableBits,
+                onAdd = { rspRules.add(ResponseRule(msg = "", proc = "")) },
+                onUpdate = { idx, r -> if (idx in rspRules.indices) rspRules[idx] = r },
+                onPick = { /* TODO: apply rule to send pane */ },
             )
         }
         if (setDataOpen) {
             SetDataModal(
                 onDismiss = { setDataOpen = false },
-                onOpen = { name -> setDataOpen = false; bitDataOpenFor = name },
+                rules = ruleDatas,
+                onNew = { ruleDatas.add(RuleData(id = (ruleDatas.maxOfOrNull { it.id } ?: 0) + 1, name = "")) },
+                onSelect = { /* no-op for now */ },
+                onOpen = { id ->
+                    setDataOpen = false
+                    bitDataOpenForDataId = id
+                    bitDataOpenForName = ruleDatas.firstOrNull { it.id == id }?.name ?: ""
+                },
             )
         }
-        bitDataOpenFor?.let { name ->
+        bitDataOpenForDataId?.let { dataId ->
+            val rows = bitDataRowsByDataId.getOrPut(dataId) { mutableStateListOf() }
             BitDataModal(
-                onDismiss = { bitDataOpenFor = null },
-                name = name,
+                onDismiss = {
+                    bitDataOpenForDataId = null
+                    bitDataOpenForName = ""
+                },
+                name = bitDataOpenForName,
+                rows = rows,
+                availableBits = availableBits,
+                onAdd = { rows.add(BitDataRow(bit = "", rule = "")) },
+                onUpdate = { idx, r -> if (idx in rows.indices) rows[idx] = r },
             )
         }
     }
@@ -373,11 +432,7 @@ private fun TopToolbarRow(
             fontWeight = FontWeight.SemiBold,
             color = c.ink,
         )
-        Text(
-            text = "UnionPay v1.0 · F037 retrieval ref · BCD lengths",
-            fontSize = 12.sp,
-            color = c.ink3,
-        )
+        // TODO: replace with active profile name once profile system is wired
         Box(Modifier.weight(1f))
         PdaField(label = "Header") {
             PdaTextField(
@@ -1033,15 +1088,13 @@ private fun ConnectionFooter(
             PdaCheckChip("ClientAuth", clientAuth, onClientAuthToggle)
             Box(Modifier.weight(1f))
             PdaPill(
-                text = if (connected) "Connected · $host:$port" else "Disconnected · $host:$port",
+                text = when {
+                    connected && host.isNotBlank() && port.isNotBlank() -> "Connected · $host:$port"
+                    host.isNotBlank() && port.isNotBlank() -> "Disconnected · $host:$port"
+                    else -> "Disconnected"
+                },
                 kind = if (connected) PdaPillKind.Green else PdaPillKind.Red,
                 showDot = true,
-            )
-            Text(
-                text = "RTT 14ms · TX 312 · RX 309",
-                fontSize = 11.sp,
-                color = c.ink4,
-                fontFamily = pdaFonts().mono,
             )
         }
     }
@@ -1143,3 +1196,57 @@ private fun bitFriendlyName(bit: Int): String = when (bit) {
 }
 
 private fun errorMessageOf(t: Throwable): String = t.message ?: t.javaClass.simpleName
+
+// ---------------------------------------------------------------------------
+// FieldRow ↔ Iso8583FieldProfile translation (mirrors FieldEditorState's
+// lossy projection: t_iso8583 doesn't store wire encodings, so save/load
+// re-derives them from datatype).
+// ---------------------------------------------------------------------------
+
+private fun profileToRows(profile: Iso8583FieldProfile): List<FieldRow> {
+    val out = ArrayList<FieldRow>(profile.fields.size + 1)
+    profile.mtiSpec?.let { out.add(rowOf(0, it)) }
+    for ((bit, spec) in profile.fields.toSortedMap(compareBy { kotlin.math.abs(it) })) {
+        out.add(rowOf(bit, spec))
+    }
+    return out
+}
+
+private fun rowsToProfile(rows: List<FieldRow>): Iso8583FieldProfile {
+    val mtiSpec = rows.firstOrNull { it.bit == 0 }?.let { specOf(it) }
+    val fields = LinkedHashMap<Int, BitSpec>()
+    for (row in rows.filter { it.bit != 0 }) fields[row.bit] = specOf(row)
+    return Iso8583FieldProfile(mtiSpec = mtiSpec, fields = fields)
+}
+
+private fun rowOf(bit: Int, spec: BitSpec): FieldRow = FieldRow(
+    bit = bit,
+    name = spec.name,
+    dataType = spec.dataType,
+    lengthType = spec.lengthType,
+    maxLength = spec.maxLength,
+    alignment = spec.alignment,
+    padding = spec.padding,
+)
+
+private fun specOf(row: FieldRow): BitSpec = BitSpec(
+    dataType = row.dataType,
+    lengthType = row.lengthType,
+    maxLength = row.maxLength,
+    dataEncoding = defaultDataEncoding(row.dataType),
+    lengthEncoding = defaultLengthEncoding(row.dataType),
+    name = row.name,
+    alignment = row.alignment,
+    padding = row.padding,
+)
+
+private fun defaultDataEncoding(t: DataType): Encoding = when (t) {
+    DataType.A, DataType.AN, DataType.ANS -> Encoding.ASCII
+    DataType.B -> Encoding.BINARY
+    DataType.N, DataType.Z -> Encoding.BCD
+}
+
+private fun defaultLengthEncoding(t: DataType): Encoding = when (t) {
+    DataType.A, DataType.AN, DataType.ANS -> Encoding.ASCII
+    DataType.B, DataType.N, DataType.Z -> Encoding.BCD
+}

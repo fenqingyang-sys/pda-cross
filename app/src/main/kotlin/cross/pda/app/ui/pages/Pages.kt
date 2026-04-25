@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cross.pda.app.AppServices
 import cross.pda.app.logs.LogLevel
 import cross.pda.app.navigation.Tab
 import cross.pda.app.ui.theme.pdaColors
@@ -22,12 +23,16 @@ import cross.pda.app.ui.theme.pdaColors
  * package; missing pages render the [Placeholder].
  */
 @Composable
-fun TabContent(tab: Tab, onLog: (LogLevel, String) -> Unit) {
+fun TabContent(
+    tab: Tab,
+    services: AppServices,
+    onLog: (LogLevel, String) -> Unit,
+) {
     when (tab) {
         Tab.Des -> DesPage(onLog)
         Tab.Mac -> MacPage(onLog)
         Tab.Xor -> XorPage(onLog)
-        Tab.Nac -> NacPage(onLog)
+        Tab.Nac -> NacPage(services, onLog)
         Tab.Proxy -> ProxyPage(onLog)
         Tab.Socket -> SocketPage(onLog)
         Tab.Bitmap -> BitmapPage(onLog)

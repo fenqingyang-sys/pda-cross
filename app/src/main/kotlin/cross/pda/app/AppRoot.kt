@@ -17,12 +17,11 @@ import cross.pda.app.navigation.Tab
 import cross.pda.app.ui.pages.TabContent
 import cross.pda.app.ui.shell.PdaStatusBar
 import cross.pda.app.ui.shell.PdaTabBar
-import cross.pda.app.ui.shell.StatusItem
 import cross.pda.app.ui.theme.PdaTheme
 import cross.pda.app.ui.theme.pdaColors
 
 @Composable
-fun AppRoot(onExit: () -> Unit = {}) {
+fun AppRoot(services: AppServices, onExit: () -> Unit = {}) {
     var selected by remember { mutableStateOf(Tab.Nac) }
     val logBuffer = remember { LogBuffer() }
 
@@ -42,16 +41,9 @@ fun AppRoot(onExit: () -> Unit = {}) {
         Column(Modifier.fillMaxSize().background(c.bg)) {
             PdaTabBar(selected = selected, onSelect = onSelectTab)
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                TabContent(selected, onLog = onAppendLog)
+                TabContent(selected, services = services, onLog = onAppendLog)
             }
-            PdaStatusBar(
-                items = listOf(
-                    StatusItem(label = "Connected · 10.21.0.4:8583", dotColor = c.green),
-                    StatusItem(label = "RTT 14ms"),
-                    StatusItem(label = "3DES KCV A1 2C 8B"),
-                    StatusItem(label = "STAN 004217"),
-                ),
-            )
+            PdaStatusBar(items = emptyList())
         }
     }
     @Suppress("UNUSED_EXPRESSION") onExit
