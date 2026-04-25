@@ -103,8 +103,8 @@ import cross.pda.storage.RuleData as StorageRuleData
 fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     val c = pdaColors()
 
-    // --- Active profile (BMI on first launch) ---------------------------
-    val profileId = remember { services.activeProfileId() }
+    // --- Active profile (BMI on first launch; re-pointable on import) --
+    var profileId by remember { mutableStateOf(services.activeProfileId()) }
     var profileVersion by remember { mutableStateOf(0) }
     val profile: Iso8583FieldProfile = remember(profileId, profileVersion) {
         profileId?.let { services.iso8583FieldDao.loadProfile(it) }
@@ -425,36 +425,45 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     if (idx in editingRows.indices) editingRows.removeAt(idx)
                 },
                 onLoadDefault = {
-                    // TODO: DmpImporter.allocateId() always allocates a NEW
-                    // paramid for each `01,<id>,<name>` header — Load Default
-                    // therefore creates a brand-new profile rather than
-                    // overwriting the active one. The page's `profileId`
-                    // remains pinned to the original via `services.activeProfileId()`,
-                    // so the freshly imported BMI rows are NOT visible until
-                    // the user manually points the page at `report.profileId`.
-                    // Leaving the simple log path in place; a follow-up should
-                    // either reuse the active id or hoist profile selection
-                    // to AppRoot. (reports/17 §9 + DmpImporter.kt L37)
-                    profileId?.let { id ->
-                        runCatching {
-                            val dmp = AppBootstrap.bundledDmpResource()
-                                .invoke()
-                                .use { it.readBytes().toString(Charsets.UTF_8) }
-                            val report = DmpImporter(services.database).import(dmp)
-                            if (!report.success) {
-                                throw IllegalStateException(
-                                    "DMP import failed at line ${report.failedLine}: ${report.errorMessage}",
-                                )
-                            }
+                    val oldId = profileId
+                    runCatching {
+                        val dmp = AppBootstrap.bundledDmpResource()
+                            .invoke()
+                            .use { it.readBytes().toString(Charsets.UTF_8) }
+                        val report = DmpImporter(services.database).import(dmp)
+                        if (!report.success) {
+                            throw IllegalStateException(
+                                "DMP import failed at line ${report.failedLine}: ${report.errorMessage}",
+                            )
                         }
-                            .onSuccess {
-                                profileVersion++
-                                onLog(LogLevel.INFO, "Iso8583 Bits: re-loaded BMI default into profile $id")
-                            }
-                            .onFailure {
-                                onLog(LogLevel.ERROR, "Iso8583 Bits: load default failed: ${it.message}")
-                            }
+                        report.profileId
+                            ?: throw IllegalStateException("DMP import produced no profile id")
                     }
+                        .onSuccess { newId ->
+                            profileId = newId
+                            // Garbage-collect the previous profile so t_sysparam
+                            // doesn't accumulate one orphan per Load Default.
+                            // Skip if the importer somehow allocated the same id
+                            // (shouldn't happen given allocateId() returns max+1).
+                            if (oldId != null && oldId != newId) {
+                                runCatching {
+                                    services.iso8583FieldDao.deleteProfile(oldId)
+                                    services.rspRuleDao.deleteAllForParam(oldId)
+                                    services.bitDataDao.deleteAllForParam(oldId)
+                                    services.ruleDataDao.listForParam(oldId).forEach {
+                                        services.ruleDataDao.delete(oldId, it.id)
+                                    }
+                                    services.sysParamDao.delete(oldId)
+                                }.onFailure {
+                                    onLog(LogLevel.WARN, "Iso8583 Bits: cleanup of old profile $oldId failed: ${it.message}")
+                                }
+                            }
+                            profileVersion++
+                            onLog(LogLevel.INFO, "Iso8583 Bits: replaced profile $oldId with default BMI ($newId)")
+                        }
+                        .onFailure {
+                            onLog(LogLevel.ERROR, "Iso8583 Bits: load default failed: ${it.message}")
+                        }
                 },
                 onLoadBasic = { variant ->
                     // CUP / EDC templates aren't bundled in this build. Stubbed
