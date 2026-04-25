@@ -94,7 +94,7 @@ internal fun EmvTlvPageContent(
     onLog: (LogLevel, String) -> Unit,
 ) {
     val c = pdaColors()
-    var inputHex by remember { mutableStateOf("9505FFFFFFFFFF") }
+    var inputHex by remember { mutableStateOf("") }
     var view by remember { mutableStateOf("graph") }
     var tagSpec by remember { mutableStateOf("ISO") }
     var lenSpec by remember { mutableStateOf("ISO") }
@@ -189,7 +189,7 @@ private fun TlvInputSection(
                 )
                 PdaPill(text = "$byteCount bytes", kind = PdaPillKind.Violet)
                 Text(
-                    text = "· paste a tag-length-value stream, e.g. 9505FFFFFFFFFF",
+                    text = "· paste a tag-length-value stream",
                     fontSize = 11.sp,
                     color = c.ink4,
                 )

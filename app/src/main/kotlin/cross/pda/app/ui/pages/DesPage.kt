@@ -79,20 +79,13 @@ fun DesPage(onLog: (LogLevel, String) -> Unit) {
     var keyLengthBits by remember { mutableStateOf("128") }
     var modeLabel by remember { mutableStateOf("CBC") }
     var paddingLabel by remember { mutableStateOf("PKCS7") }
-    var keyHex by remember { mutableStateOf("0123456789ABCDEF FEDCBA9876543210") }
-    var ivHex by remember { mutableStateOf("00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00") }
-    var kcv by remember { mutableStateOf("A1 2C 8B") }
+    var keyHex by remember { mutableStateOf("") }
+    var ivHex by remember { mutableStateOf("") }
+    var kcv by remember { mutableStateOf("") }
     var optOutputHex by remember { mutableStateOf(true) }
     var optStripWs by remember { mutableStateOf(true) }
     var optAutoDetect by remember { mutableStateOf(false) }
-    var plaintext by remember {
-        mutableStateOf(
-            "00 11 22 33 44 55 66 77\n" +
-                "88 99 AA BB CC DD EE FF\n" +
-                "6F 36 84 0E 31 50 41 59\n" +
-                "2E 53 59 53 2E 44 44 46",
-        )
-    }
+    var plaintext by remember { mutableStateOf("") }
     var ciphertext by remember { mutableStateOf("") }
 
     val resetAll = {

@@ -70,11 +70,11 @@ import cross.pda.app.ui.theme.pdaFonts
 fun XorPage(onLog: (LogLevel, String) -> Unit) {
     val c = pdaColors()
 
-    var d1 by remember { mutableStateOf("01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10") }
-    var d2 by remember { mutableStateOf("FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF") }
-    var result by remember { mutableStateOf("FE FD FC FB FA F9 F8 F7 F6 F5 F4 F3 F2 F1 F0 EF") }
-    var ascii by remember { mutableStateOf("1234567890123456") }
-    var bcd by remember { mutableStateOf("31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36") }
+    var d1 by remember { mutableStateOf("") }
+    var d2 by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf("") }
+    var ascii by remember { mutableStateOf("") }
+    var bcd by remember { mutableStateOf("") }
     var op by remember { mutableStateOf("xor") }
     var keyHex by remember { mutableStateOf("") }
     var topMost by remember { mutableStateOf(false) }
@@ -133,7 +133,7 @@ fun XorPage(onLog: (LogLevel, String) -> Unit) {
     Column(Modifier.fillMaxSize().background(c.bg)) {
         PdaToolbar(
             title = "XOR · Crypto · Codec utilities",
-            sub = "${activeOp.label} mode · 16 bytes",
+            sub = "${activeOp.label} mode",
             leading = {
                 PdaSeg(
                     selected = dataView,

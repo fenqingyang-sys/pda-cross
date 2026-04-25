@@ -65,7 +65,7 @@ fun SerMonPage(onLog: (LogLevel, String) -> Unit) {
     val c = pdaColors()
 
     var display by remember { mutableStateOf("hex") }
-    var port by remember { mutableStateOf("/dev/tty.usbserial-A105NX9P") }
+    var port by remember { mutableStateOf("") }
     var baud by remember { mutableStateOf("115200") }
     var data by remember { mutableStateOf("8") }
     var parity by remember { mutableStateOf("N") }
@@ -86,7 +86,7 @@ fun SerMonPage(onLog: (LogLevel, String) -> Unit) {
                 )
             },
             trailing = {
-                PdaPill("Open · 115200 8N1", kind = PdaPillKind.Green, showDot = true)
+                PdaPill("Closed", kind = PdaPillKind.Red, showDot = true)
                 PdaBtn(
                     label = "Disconnect",
                     onClick = { onLog(LogLevel.INFO, "SerMon: Disconnect") },
@@ -262,9 +262,4 @@ private fun SerMonHexLine(offset: String, bytes: String, ascii: String) {
 
 private data class SerMonRow(val offset: String, val bytes: String, val ascii: String)
 
-private val SERMON_LINES = listOf(
-    SerMonRow("0000", "02 30 30 32 30 30 1C 31 32 33 34 35 36 37 38 1C", ".00200.12345678."),
-    SerMonRow("0010", "39 39 39 39 38 38 38 38 1C 32 30 32 35 30 34 32", "99998888.2025042"),
-    SerMonRow("0020", "35 31 35 32 32 30 31 1C 03 0E", "5152201..."),
-    SerMonRow("002A", "02 30 32 31 30 1C 30 30 1C 03 31", ".0210.00..1"),
-)
+private val SERMON_LINES = emptyList<SerMonRow>()

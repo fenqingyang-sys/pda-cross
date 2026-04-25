@@ -38,8 +38,6 @@ import cross.pda.app.ui.components.PdaBtn
 import cross.pda.app.ui.components.PdaBtnSize
 import cross.pda.app.ui.components.PdaField
 import cross.pda.app.ui.components.PdaInputPrefix
-import cross.pda.app.ui.components.PdaPill
-import cross.pda.app.ui.components.PdaPillKind
 import cross.pda.app.ui.components.PdaSectionTitle
 import cross.pda.app.ui.components.PdaSeg
 import cross.pda.app.ui.components.PdaSegOption
@@ -61,8 +59,8 @@ import cross.pda.app.ui.theme.pdaFonts
 fun ProxyPage(onLog: (LogLevel, String) -> Unit) {
     val c = pdaColors()
 
-    var listenPort by remember { mutableStateOf("9100") }
-    var forwardTo by remember { mutableStateOf("10.21.0.4:8583") }
+    var listenPort by remember { mutableStateOf("") }
+    var forwardTo by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf("tap") }
     var filter by remember { mutableStateOf("all") }
     var activeConn by remember { mutableStateOf(0) }
@@ -72,7 +70,6 @@ fun ProxyPage(onLog: (LogLevel, String) -> Unit) {
             title = "TCP Proxy",
             sub = "man-in-the-middle for 8583/NAC traffic",
             trailing = {
-                PdaPill("Listening", kind = PdaPillKind.Green, showDot = true)
                 PdaBtn(
                     label = "Stop",
                     onClick = { onLog(LogLevel.INFO, "Proxy: Stop") },
@@ -266,20 +263,6 @@ private fun ProxyLogLine(time: String, level: String, message: String) {
     }
 }
 
-private val PROXY_CONNECTIONS = listOf(
-    "10.21.4.18:51338" to "14ms",
-    "10.21.4.21:51402" to "22ms",
-    "10.21.4.7:51001" to "closed",
-)
+private val PROXY_CONNECTIONS = emptyList<Pair<String, String>>()
 
-private val PROXY_LOG = listOf(
-    Triple("14:22:01.214", "tx", "→ FWD  168 B  0200 STAN=004217 PAN=6225********8888"),
-    Triple("14:22:01.219", "info", "       │  bitmap 723C448128E09A00  fields 2,3,4,11,14,22,..."),
-    Triple("14:22:01.236", "rx", "← RSP  62 B   0210 STAN=004217 RC=00 (Approved)"),
-    Triple("14:22:03.044", "tx", "→ FWD  74 B   0800 Echo"),
-    Triple("14:22:03.108", "rx", "← RSP  74 B   0810 Echo OK"),
-    Triple("14:22:09.501", "tx", "→ FWD  168 B  0200 STAN=004218"),
-    Triple("14:22:09.518", "err", "!! TIMEOUT after 30s — connection peer=10.21.0.4:8583"),
-    Triple("14:22:39.802", "info", "   reconnecting in 2s …"),
-    Triple("14:22:41.812", "rx", "← RSP  62 B   0210 STAN=004218 RC=68 (Late response)"),
-)
+private val PROXY_LOG = emptyList<Triple<String, String, String>>()

@@ -39,8 +39,6 @@ import cross.pda.app.ui.components.PdaBtn
 import cross.pda.app.ui.components.PdaBtnSize
 import cross.pda.app.ui.components.PdaBtnVariant
 import cross.pda.app.ui.components.PdaField
-import cross.pda.app.ui.components.PdaPill
-import cross.pda.app.ui.components.PdaPillKind
 import cross.pda.app.ui.components.PdaSeg
 import cross.pda.app.ui.components.PdaSegOption
 import cross.pda.app.ui.components.PdaTextArea
@@ -64,11 +62,11 @@ fun SocketPage(onLog: (LogLevel, String) -> Unit) {
     val c = pdaColors()
 
     var protocol by remember { mutableStateOf("tcp") }
-    var host by remember { mutableStateOf("10.21.0.4") }
-    var port by remember { mutableStateOf("8583") }
+    var host by remember { mutableStateOf("") }
+    var port by remember { mutableStateOf("") }
     var lenPrefix by remember { mutableStateOf("2b") }
     var autoReply by remember { mutableStateOf("off") }
-    var draft by remember { mutableStateOf("60 00 00 00 00 08 00 22 3C 44 81 28 E0 9A 00…") }
+    var draft by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         PdaToolbar(
@@ -82,7 +80,6 @@ fun SocketPage(onLog: (LogLevel, String) -> Unit) {
                 )
             },
             trailing = {
-                PdaPill("Connected", kind = PdaPillKind.Green, showDot = true)
                 PdaBtn(
                     label = "Send",
                     onClick = { onLog(LogLevel.INFO, "Socket: Send") },
@@ -152,7 +149,7 @@ fun SocketPage(onLog: (LogLevel, String) -> Unit) {
                 ) {
                     items(SOCKET_STREAM.size) { i ->
                         val (kind, label, body) = SOCKET_STREAM[i]
-                        StreamLine(time = "14:31:0$i", kind = kind, label = label, body = body)
+                        StreamLine(time = "", kind = kind, label = label, body = body)
                     }
                 }
                 // Bottom editor
@@ -188,20 +185,12 @@ fun SocketPage(onLog: (LogLevel, String) -> Unit) {
                 DetailsSection(title = "Stats") {
                     KvList(
                         listOf(
-                            "Up" to "00:14:22",
-                            "TX" to "312 packets · 48.2 KB",
-                            "RX" to "309 packets · 19.1 KB",
-                            "RTT (avg)" to "14ms",
-                            "Errors" to "0",
+                            "Up" to "",
+                            "TX" to "",
+                            "RX" to "",
+                            "RTT (avg)" to "",
+                            "Errors" to "",
                         ),
-                    )
-                }
-                DetailsSection(title = "Frame") {
-                    Text(
-                        "2-byte big-endian length prefix detected. Each TX frame is auto-prefixed with its body length.",
-                        fontSize = 11.5f.sp,
-                        color = c.ink3,
-                        lineHeight = (11.5f * 1.55f).sp,
                     )
                 }
             }
@@ -304,9 +293,4 @@ internal fun KvList(items: List<Pair<String, String>>) {
     }
 }
 
-private val SOCKET_STREAM = listOf(
-    Triple("t", "→ TX", "00 A4   60 00 00 00 00 02 00 72 3C 44 81 28 E0 9A 00 …"),
-    Triple("r", "← RX", "00 3E   60 00 00 00 00 02 10 30 3C 44 81 08 C0 80 02 …"),
-    Triple("t", "→ TX", "00 4A   60 00 00 00 00 08 00 22 3C 44 81 28 E0 9A 00 …"),
-    Triple("r", "← RX", "00 4A   60 00 00 00 00 08 10 22 3C 44 81 28 E0 9A 00 …"),
-)
+private val SOCKET_STREAM = emptyList<Triple<String, String, String>>()

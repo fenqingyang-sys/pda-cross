@@ -124,29 +124,14 @@ fun EmvFlowPage(onLog: (LogLevel, String) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 DetailsSection(title = "Transaction") {
-                    KvList(
-                        listOf(
-                            "Amount" to "¥128.00",
-                            "Currency" to "156 (CNY)",
-                            "Date" to "2025-04-25",
-                            "Type" to "00 Purchase",
-                            "UN" to "12 34 56 78",
-                        ),
-                    )
+                    KvList(emptyList())
                 }
                 DetailsSection(title = "Card") {
-                    KvList(
-                        listOf(
-                            "AID" to "A0 00 00 00 03 10 10",
-                            "Brand" to "VISA CREDIT",
-                            "PAN" to "4111 ★★★★ ★★★★ 7788",
-                            "App label" to "VISA CREDIT",
-                        ),
-                    )
+                    KvList(emptyList())
                 }
                 DetailsSection(title = "Decision tree") {
                     Text(
-                        "Currently Online PIN required. Next step is risk management which will set TVR bits feeding into action analysis.",
+                        "",
                         fontSize = 11.5f.sp,
                         color = c.ink3,
                         lineHeight = (11.5f * 1.55f).sp,
@@ -256,13 +241,12 @@ private fun StepDetailHeader() {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            "Step 6 · Cardholder Verification",
+            "",
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = c.ink2,
         )
         Spacer(Modifier.weight(1f))
-        PdaPill("Active", kind = PdaPillKind.Violet, showDot = true)
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(c.hairline))
 }
@@ -336,7 +320,7 @@ private fun ApduHexBlock() {
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    "00 20 00 80 08 24 11 22 33 44 55 66 77 88",
+                    "",
                     fontFamily = mono,
                     fontSize = 12.sp,
                     color = c.ink,
@@ -352,7 +336,7 @@ private fun ApduHexBlock() {
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    "9000 — PIN OK",
+                    "",
                     fontFamily = mono,
                     fontSize = 12.sp,
                     color = c.ink,
@@ -394,33 +378,8 @@ private data class CvmRow(
     val highlight: Boolean,
 )
 
-private val EMV_STEPS = listOf(
-    EmvStep(1, "Application Selection", "PSE/PPSE → SELECT AID", "done"),
-    EmvStep(2, "GET PROCESSING OPTIONS", "PDOL → AIP, AFL", "done"),
-    EmvStep(3, "READ APPLICATION DATA", "READ RECORD across SFI/Rec", "done"),
-    EmvStep(4, "Offline Data Authentication", "SDA / DDA / CDA", "done"),
-    EmvStep(5, "Processing Restrictions", "AppVer · UsageCtl · Eff/Exp", "done"),
-    EmvStep(6, "Cardholder Verification", "CVM list — Online PIN", "active"),
-    EmvStep(7, "Terminal Risk Management", "Floor limit · velocity · random", "pending"),
-    EmvStep(8, "Terminal Action Analysis", "TAC/IAC vs TVR → AC type", "pending"),
-    EmvStep(9, "1st GENERATE AC", "TC / ARQC / AAC", "pending"),
-    EmvStep(10, "Online Processing", "Send to issuer · ARPC", "pending"),
-    EmvStep(11, "Issuer Script Processing", "71/72 templates", "pending"),
-    EmvStep(12, "2nd GENERATE AC", "final TC / AAC", "pending"),
-)
+private val EMV_STEPS = emptyList<EmvStep>()
 
-private val CVM_ROWS = listOf(
-    CvmRow("1", "Online PIN", "If terminal supports online PIN", "Selected", highlight = true),
-    CvmRow("2", "Signature", "If amount > X", "Skipped", highlight = false),
-    CvmRow("3", "No CVM", "Always", "Fallback", highlight = false),
-)
+private val CVM_ROWS = emptyList<CvmRow>()
 
-private val TVR_FLAGS = listOf(
-    "B1: SDA fail",
-    "B1: ICC data missing",
-    "B2: Card on excluded list",
-    "B3: ICC/Term ver diff",
-    "B4: New card",
-    "B5: Reqd online",
-    "B5: Online PIN attempted",
-)
+private val TVR_FLAGS = emptyList<String>()

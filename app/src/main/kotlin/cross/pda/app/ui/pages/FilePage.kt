@@ -61,8 +61,8 @@ fun FilePage(onLog: (LogLevel, String) -> Unit) {
     val c = pdaColors()
 
     var encoding by remember { mutableStateOf("hex2asc") }
-    var input by remember { mutableStateOf("48 65 6C 6C 6F 2C 20 50 44 41 21") }
-    var output by remember { mutableStateOf("Hello, PDA!") }
+    var input by remember { mutableStateOf("") }
+    var output by remember { mutableStateOf("") }
 
     Box(Modifier.fillMaxSize().background(c.bg).padding(18.dp)) {
         Row(
@@ -231,8 +231,4 @@ private fun RecentFileRow(name: String, size: String, type: String) {
 
 private data class RecentFile(val name: String, val size: String, val type: String)
 
-private val FILE_RECENT = listOf(
-    RecentFile("cup-0200.bin", "156 B", "NAC frame"),
-    RecentFile("tlv-9F26-arqc.hex", "142 B", "EMV TLV"),
-    RecentFile("serial-cap-04-25.txt", "4.2 KB", "Serial trace"),
-)
+private val FILE_RECENT = emptyList<RecentFile>()

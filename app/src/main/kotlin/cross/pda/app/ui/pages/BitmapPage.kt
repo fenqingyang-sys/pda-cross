@@ -365,7 +365,7 @@ private fun SummaryStrip(hex: String, setBits: Set<Int>) {
 // Bit math
 // ──────────────────────────────────────────────────────────────────────
 
-private const val DEFAULT_HEX = "303801000E800681"
+private const val DEFAULT_HEX = ""
 private const val ZERO_HEX = "0000000000000000"
 
 private val FRIENDLY_NAMES: Map<Int, String> = mapOf(

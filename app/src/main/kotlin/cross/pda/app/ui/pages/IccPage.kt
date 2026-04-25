@@ -68,18 +68,17 @@ fun IccPage(onLog: (LogLevel, String) -> Unit) {
     val c = pdaColors()
 
     var activeReader by remember { mutableStateOf(0) }
-    var cls by remember { mutableStateOf("80") }
-    var ins by remember { mutableStateOf("AE") }
-    var p1 by remember { mutableStateOf("80") }
-    var p2 by remember { mutableStateOf("00") }
-    var data by remember { mutableStateOf("00 00 00 00 12 80 00 00 …") }
+    var cls by remember { mutableStateOf("") }
+    var ins by remember { mutableStateOf("") }
+    var p1 by remember { mutableStateOf("") }
+    var p2 by remember { mutableStateOf("") }
+    var data by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         PdaToolbar(
             title = "Smart Card · APDU",
             sub = "javax.smartcardio",
             trailing = {
-                PdaPill("Card present", kind = PdaPillKind.Green, showDot = true)
                 PdaBtn(
                     label = "Send APDU",
                     onClick = { onLog(LogLevel.INFO, "Icc: Send APDU") },
@@ -156,7 +155,7 @@ fun IccPage(onLog: (LogLevel, String) -> Unit) {
                             .padding(10.dp),
                     ) {
                         Text(
-                            "3B 6E 00 00 80 31 80 65 B0 84 12 02 7E 83 01 90 00 D7",
+                            "",
                             fontFamily = pdaFonts().mono,
                             fontSize = 11.5f.sp,
                             color = c.ink2,
@@ -164,14 +163,7 @@ fun IccPage(onLog: (LogLevel, String) -> Unit) {
                     }
                 }
                 DetailsSection(title = "Card info") {
-                    KvList(
-                        listOf(
-                            "Protocol" to "T=1",
-                            "Class" to "EMV ICC",
-                            "AID" to "A0 00 00 00 03 10 10",
-                            "Brand" to "VISA CREDIT",
-                        ),
-                    )
+                    KvList(emptyList())
                 }
                 DetailsSection(title = "Compose") {
                     PdaField(label = "CLS / INS / P1 / P2") {
@@ -368,52 +360,8 @@ private data class ApduRecord(
     val sw: String,
 )
 
-private val ICC_READERS = listOf(
-    "ACS ACR122U PICC" to "Contactless",
-    "Cherry SmartTerminal" to "No card",
-)
+private val ICC_READERS = emptyList<Pair<String, String>>()
 
-private val ICC_AIDS = listOf(
-    "Visa A0000000031010",
-    "MC A0000000041010",
-    "UnionPay A000000333010101",
-    "PPSE 2PAY.SYS.DDF01",
-)
+private val ICC_AIDS = emptyList<String>()
 
-private val ICC_APDU = listOf(
-    ApduRecord(
-        cls = "00", ins = "A4",
-        name = "SELECT 2PAY.SYS.DDF01",
-        tx = "00 A4 04 00 0E 32 50 41 59 2E 53 59 53 2E 44 44 46 30 31 00",
-        rx = "6F 1E 84 0E 32 50 41 59 2E 53 59 53 2E 44 44 46 30 31 A5 0C BF 0C 09 9000",
-        sw = "9000",
-    ),
-    ApduRecord(
-        cls = "00", ins = "A4",
-        name = "SELECT AID Visa",
-        tx = "00 A4 04 00 07 A0 00 00 00 03 10 10 00",
-        rx = "6F 36 84 07 A0 00 00 00 03 10 10 A5 2B 50 0A 56 49 53 41 …",
-        sw = "9000",
-    ),
-    ApduRecord(
-        cls = "80", ins = "A8",
-        name = "GET PROCESSING OPTIONS",
-        tx = "80 A8 00 00 02 83 00 00",
-        rx = "77 0E 82 02 19 80 94 08 08 01 04 00 10 02 02 00 9000",
-        sw = "9000",
-    ),
-    ApduRecord(
-        cls = "00", ins = "B2",
-        name = "READ RECORD 01/SFI 1",
-        tx = "00 B2 01 0C 00",
-        rx = "70 81 BD 5A 08 41 11 22 33 44 55 66 77 88 5F 24 03 28 12 31 …",
-        sw = "9000",
-    ),
-    ApduRecord(
-        cls = "80", ins = "AE",
-        name = "GENERATE AC (ARQC)",
-        tx = "80 AE 80 00 1D 00 00 00 00 12 80 00 00 00 00 00 00 01 56 12 …",
-        rx = "77 1E 9F 27 01 80 9F 36 02 00 1A 9F 26 08 91 23 45 67 …",
-        sw = "9000",
-    ),
-)
+private val ICC_APDU = emptyList<ApduRecord>()

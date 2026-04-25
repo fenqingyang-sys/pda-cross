@@ -68,20 +68,15 @@ fun MacPage(onLog: (LogLevel, String) -> Unit) {
     val c = pdaColors()
 
     var dataView by remember { mutableStateOf("hex") }
-    var data by remember {
-        mutableStateOf(
-            "60 00 00 00 00 02 00 72 3C 44 81 28 E0 9A 00 00 00 00 00 02 80 00\n" +
-                "16 62 25 88 88 88 88 88 88 00 00 00 00 00 00 00 00 12 80",
-        )
-    }
-    var key by remember { mutableStateOf("E9911A4062EFAEE3") }
-    var iv by remember { mutableStateOf("0000000000000000") }
+    var data by remember { mutableStateOf("") }
+    var key by remember { mutableStateOf("") }
+    var iv by remember { mutableStateOf("") }
     var type by remember { mutableStateOf("des") } // des | sm4 | 3des
     var mode by remember { mutableStateOf("x919") } // none | xor | x919 | cup | cbc
     var iccMac by remember { mutableStateOf(false) }
     var x952 by remember { mutableStateOf(false) }
     var bcd2asc by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf("5A 7B 91 03 8E DC 22 1F") }
+    var result by remember { mutableStateOf("") }
     var resultOk by remember { mutableStateOf(true) }
 
     val dataLen = data.replace(Regex("\\s+"), "").length / 2
@@ -294,19 +289,21 @@ fun MacPage(onLog: (LogLevel, String) -> Unit) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         SectionLabelInline("Result")
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(
-                                Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(if (resultOk) c.green else c.red),
-                            )
-                            Text(
-                                if (resultOk) "OK" else "ERR",
-                                fontSize = 10.5f.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (resultOk) c.green else c.red,
-                            )
+                        if (result.isNotBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box(
+                                    Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (resultOk) c.green else c.red),
+                                )
+                                Text(
+                                    if (resultOk) "OK" else "ERR",
+                                    fontSize = 10.5f.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (resultOk) c.green else c.red,
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.height(6.dp))
