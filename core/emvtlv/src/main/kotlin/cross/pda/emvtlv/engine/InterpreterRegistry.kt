@@ -8,9 +8,11 @@ import cross.pda.emvtlv.handler.AflDirectHandler
 import cross.pda.emvtlv.handler.Amex9F71DirectHandler
 import cross.pda.emvtlv.handler.AmexCardInterfaceDirectHandler
 import cross.pda.emvtlv.handler.ArcDirectHandler
+import cross.pda.emvtlv.handler.Card9F69DirectHandler
 import cross.pda.emvtlv.handler.CidDirectHandler
 import cross.pda.emvtlv.handler.CvmListDirectHandler
 import cross.pda.emvtlv.handler.CvmResultsDirectHandler
+import cross.pda.emvtlv.handler.IadDirectHandler
 import cross.pda.emvtlv.handler.IssuerScriptResultsDirectHandler
 import cross.pda.emvtlv.handler.Jcb9F50DirectHandler
 import cross.pda.emvtlv.handler.Jcb9F60DirectHandler
@@ -22,7 +24,9 @@ import cross.pda.emvtlv.handler.McErrorIndicationDirectHandler
 import cross.pda.emvtlv.handler.McOutcomeParameterSetDirectHandler
 import cross.pda.emvtlv.handler.McReferenceControlParameterDirectHandler
 import cross.pda.emvtlv.handler.McUiRequestDataDirectHandler
+import cross.pda.emvtlv.handler.PbocCardProduct9F63DirectHandler
 import cross.pda.emvtlv.handler.PciiDirectHandler
+import cross.pda.emvtlv.handler.PhoneMessageTable9F8131DirectHandler
 import cross.pda.emvtlv.handler.Tag87DirectHandler
 import cross.pda.emvtlv.handler.ThirdPartyDataDirectHandler
 
@@ -86,6 +90,7 @@ class InterpreterRegistry(
             val bitFieldDict = BitFieldDict.loadBundled()
             val enumDict = TagEnumDict.loadBundled()
             val lookups = InternalLookupDict.loadBundled()
+            val bitField = BitFieldHandler(bitFieldDict)
 
             val seed = listOf(
                 DirectHandlerEntry("9F27", 1, CidDirectHandler),
@@ -117,10 +122,16 @@ class InterpreterRegistry(
                 DirectHandlerEntry("DF8116", 4, McUiRequestDataDirectHandler),
                 DirectHandlerEntry("DF8129", 4, McOutcomeParameterSetDirectHandler),
                 // ---- end EV3-Medium ----
+                // ---- EV3-Hard ----
+                DirectHandlerEntry("9F10", 1, IadDirectHandler),
+                DirectHandlerEntry("9F63", 2, PbocCardProduct9F63DirectHandler),
+                DirectHandlerEntry("9F69", 2, Card9F69DirectHandler(bitField)),
+                DirectHandlerEntry("DF8131", 4, PhoneMessageTable9F8131DirectHandler),
+                // ---- end EV3-Hard ----
             )
             return InterpreterRegistry(
                 direct = seed + extraDirect,
-                bitField = BitFieldHandler(bitFieldDict),
+                bitField = bitField,
                 tagEnum = EnumHandler(enumDict),
                 lookups = lookups,
             )
