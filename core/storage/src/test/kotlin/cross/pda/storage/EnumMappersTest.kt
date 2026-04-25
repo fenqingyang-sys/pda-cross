@@ -80,8 +80,8 @@ class EnumMappersTest : StringSpec({
         EnumMappers.defaultDataEncoding(4) shouldBe Encoding.BCD
     }
 
-    "defaultLengthEncoding: ASCII for a/an/ans, BCD for b/n/z" {
-        EnumMappers.defaultLengthEncoding(1) shouldBe Encoding.ASCII
+    "defaultLengthEncoding: legacy PDA uses BCD length prefixes for all datatypes" {
+        EnumMappers.defaultLengthEncoding(1) shouldBe Encoding.BCD
         EnumMappers.defaultLengthEncoding(2) shouldBe Encoding.BCD
         EnumMappers.defaultLengthEncoding(3) shouldBe Encoding.BCD
         EnumMappers.defaultLengthEncoding(4) shouldBe Encoding.BCD

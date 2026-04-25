@@ -37,23 +37,10 @@ class NacPageStateTest : StringSpec({
             "3730303134303930"
 
     val legacyPdaHex =
-        "6000000555" +
-            "0110" +
-            "303801000E800681" +
-            "310000" +
-            "000000000000" +
-            "000010" +
-            "115335" +
-            "0424" +
-            "0555" +
-            "303432343032383736313738" +
-            "383736313738" +
-            "3030" +
-            "3730303134303930" +
-            "0020333030313436324430303030303030303139393636" +
-            "0012910AB8FFA17E5858D0073030" +
-            "0086303030324646463030303030303030303031303130323034303030303030303030303030303030303030303030323031303130383730303134303930303030303030303337413742386C7541554F59424467683D" +
-            "5C1228481BB7E065"
+        "60000005550110303801000E800681310000000000000000000010115335042405553034323430323837363137383837363137383030373030313430" +
+            "3930002033303031343632443030303030303031393936360012910AB8FFA17E5858D007303000863030303246464630303030303030303030303031" +
+            "3031303230343030303030303030303030303030303030303032303130313038373030313430393030303030303030303337413742386C7541554F59" +
+            "42446768383D5C1228481BB7E065"
 
     val screenshotStructured = listOf(
         "Message = 0810",
@@ -115,9 +102,9 @@ class NacPageStateTest : StringSpec({
             38 to BitSpec(DataType.AN, LengthType.FIXED, 6, Encoding.ASCII),
             39 to BitSpec(DataType.AN, LengthType.FIXED, 2, Encoding.ASCII),
             41 to BitSpec(DataType.AN, LengthType.FIXED, 8, Encoding.ASCII),
-            54 to BitSpec(DataType.B, LengthType.FIXED, 23, Encoding.BINARY),
-            55 to BitSpec(DataType.B, LengthType.LLLVAR, 999, Encoding.BINARY, Encoding.BCD),
-            57 to BitSpec(DataType.B, LengthType.FIXED, 86, Encoding.BINARY),
+            54 to BitSpec(DataType.ANS, LengthType.LLLVAR, 999, Encoding.ASCII, Encoding.BCD),
+            55 to BitSpec(DataType.B, LengthType.LLLVAR, 255, Encoding.BINARY, Encoding.BCD),
+            57 to BitSpec(DataType.ANS, LengthType.LLLVAR, 999, Encoding.ASCII, Encoding.BCD),
             64 to BitSpec(DataType.B, LengthType.FIXED, 8, Encoding.BINARY),
         )
         val out = NacPageState.parseRecv(legacyPdaHex, legacyPdaSpecs).getOrThrow()
@@ -128,9 +115,9 @@ class NacPageStateTest : StringSpec({
         out should contain("Bit 11 = 000010")
         out should contain("Bit 24 = 555")
         out should contain("Bit 37 = 042402876178")
-        out should contain("Bit 54 = (20)3001462D0000000019966")
+        out should contain("Bit 54 = (20)3001462D000000019966")
         out should contain("Bit 55 = (12)91 0A B8 FF A1 7E 58 58 D0 07 30 30")
-        out should contain("Bit 57 = (86)0002FFF00000000001010204000000000000000000000201010870014090000000037A7B8luAUOYBDgh=")
+        out should contain("Bit 57 = (86)0002FFF000000000000101020400000000000000000002010108700140900000000037A7B8luAUOYBDgh8=")
         out should contain("Bit 64 = 5C 12 28 48 1B B7 E0 65")
     }
 

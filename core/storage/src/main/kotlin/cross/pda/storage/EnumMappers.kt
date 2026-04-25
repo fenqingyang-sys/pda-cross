@@ -80,10 +80,17 @@ internal object EnumMappers {
         else -> throw IllegalArgumentException("unknown datatype code: $code")
     }
 
-    /** Length-prefix encoding per datatype code: ASCII for a/an/ans, BCD for b/n/z. */
+    /**
+     * Length-prefix encoding for legacy PDA `t_iso8583` profiles.
+     *
+     * The table stores only field datatype and lenattr; it has no per-field
+     * length-prefix encoding column. The old PDA's ISO8583 hex/binary mode
+     * packs LL/LLL length prefixes as BCD even when the payload datatype is
+     * a/an/ans (payload remains ASCII). Keep that implicit rule here so
+     * imported PDA profiles parse the same wire bytes as the original tool.
+     */
     fun defaultLengthEncoding(code: Int): Encoding = when (code) {
-        1 -> Encoding.ASCII
-        2, 3, 4 -> Encoding.BCD
+        1, 2, 3, 4 -> Encoding.BCD
         else -> throw IllegalArgumentException("unknown datatype code: $code")
     }
 }

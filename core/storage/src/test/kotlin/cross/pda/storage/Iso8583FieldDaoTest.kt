@@ -41,7 +41,7 @@ class Iso8583FieldDaoTest : StringSpec({
                     lengthType = LengthType.FIXED,
                     maxLength = 8,
                     dataEncoding = Encoding.ASCII,
-                    lengthEncoding = Encoding.ASCII,
+                    lengthEncoding = Encoding.BCD,
                     name = "TermID",
                 ),
                 55 to BitSpec(
