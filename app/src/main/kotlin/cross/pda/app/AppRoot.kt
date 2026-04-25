@@ -1,10 +1,10 @@
 package cross.pda.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,14 +14,16 @@ import androidx.compose.ui.Modifier
 import cross.pda.app.logs.LogBuffer
 import cross.pda.app.logs.LogLevel
 import cross.pda.app.navigation.Tab
-import cross.pda.app.ui.LogPanel
-import cross.pda.app.ui.TabsBar
-import cross.pda.app.ui.TopToolbar
 import cross.pda.app.ui.pages.TabContent
+import cross.pda.app.ui.shell.PdaStatusBar
+import cross.pda.app.ui.shell.PdaTabBar
+import cross.pda.app.ui.shell.StatusItem
+import cross.pda.app.ui.theme.PdaTheme
+import cross.pda.app.ui.theme.pdaColors
 
 @Composable
 fun AppRoot(onExit: () -> Unit = {}) {
-    var selected by remember { mutableStateOf(Tab.Des) }
+    var selected by remember { mutableStateOf(Tab.Nac) }
     val logBuffer = remember { LogBuffer() }
 
     val onAppendLog = remember(logBuffer) {
@@ -34,16 +36,23 @@ fun AppRoot(onExit: () -> Unit = {}) {
             Unit
         }
     }
-    val onClearLog = remember(logBuffer) { { logBuffer.clear() } }
 
-    MaterialTheme {
-        Column(Modifier.fillMaxSize()) {
-            TopToolbar(onAppendLog = onAppendLog, onExit = onExit)
-            TabsBar(selected = selected, onSelect = onSelectTab)
+    PdaTheme {
+        val c = pdaColors()
+        Column(Modifier.fillMaxSize().background(c.bg)) {
+            PdaTabBar(selected = selected, onSelect = onSelectTab)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 TabContent(selected, onLog = onAppendLog)
             }
-            LogPanel(entries = logBuffer.entries, onClear = onClearLog)
+            PdaStatusBar(
+                items = listOf(
+                    StatusItem(label = "Connected · 10.21.0.4:8583", dotColor = c.green),
+                    StatusItem(label = "RTT 14ms"),
+                    StatusItem(label = "3DES KCV A1 2C 8B"),
+                    StatusItem(label = "STAN 004217"),
+                ),
+            )
         }
     }
+    @Suppress("UNUSED_EXPRESSION") onExit
 }

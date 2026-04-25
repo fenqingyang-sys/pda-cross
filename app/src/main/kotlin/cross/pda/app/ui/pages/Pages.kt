@@ -1,47 +1,51 @@
 package cross.pda.app.ui.pages
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cross.pda.app.logs.LogLevel
 import cross.pda.app.navigation.Tab
+import cross.pda.app.ui.theme.pdaColors
 
 /**
- * Routes a tab to its page. Real pages land incrementally — Phase 3 wires
- * Des and Mac to the `:core:crypto` primitives; the remaining tabs keep
- * their Phase 1 placeholders until their own phases land.
+ * Routes a tab to its page composable. Pages are individual files in this
+ * package; missing pages render the [Placeholder].
  */
 @Composable
 fun TabContent(tab: Tab, onLog: (LogLevel, String) -> Unit) {
     when (tab) {
         Tab.Des -> DesPage(onLog)
         Tab.Mac -> MacPage(onLog)
+        Tab.Xor -> XorPage(onLog)
         Tab.Nac -> NacPage(onLog)
+        Tab.Proxy -> ProxyPage(onLog)
+        Tab.Socket -> SocketPage(onLog)
+        Tab.Bitmap -> BitmapPage(onLog)
+        Tab.Icc -> IccPage(onLog)
+        Tab.File -> FilePage(onLog)
+        Tab.SerMon -> SerMonPage(onLog)
+        Tab.EmvFlow -> EmvFlowPage(onLog)
         Tab.EmvTLV -> EmvTlvPage(onLog)
-        else -> Placeholder(tab)
     }
 }
 
 @Composable
-private fun Placeholder(tab: Tab) {
-    Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.TopStart) {
+internal fun Placeholder(tab: Tab) {
+    val c = pdaColors()
+    Box(Modifier.fillMaxSize().background(c.bg).padding(32.dp), contentAlignment = Alignment.Center) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = tab.label,
-                style = MaterialTheme.typography.headlineMedium,
-            )
-            Text(
-                text = "Placeholder page. Coming in later phases.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Text(tab.label, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.ink)
+            Text("Coming soon — design ready, wiring in progress.", fontSize = 12.sp, color = c.ink3)
         }
     }
 }

@@ -1,26 +1,37 @@
 package cross.pda.app.ui.pages
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -31,36 +42,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cross.pda.app.logs.LogLevel
-import cross.pda.codec.Hex
+import cross.pda.app.ui.components.PdaBtn
+import cross.pda.app.ui.components.PdaBtnSize
+import cross.pda.app.ui.components.PdaBtnVariant
+import cross.pda.app.ui.components.PdaPill
+import cross.pda.app.ui.components.PdaPillKind
+import cross.pda.app.ui.components.PdaTag
+import cross.pda.app.ui.components.PdaTagKind
+import cross.pda.app.ui.theme.pdaColors
+import cross.pda.app.ui.theme.pdaFonts
+import cross.pda.emvtlv.TlvClass
 import cross.pda.emvtlv.TlvNode
 import cross.pda.storage.Database
-import cross.pda.storage.EmvSpec
 import cross.pda.storage.EmvTagDao
 import cross.pda.storage.EmvTagSeed
 import cross.pda.storage.PageParamDao
 
-/**
- * EmvTLV analyser tab — a thin Compose shell over [EmvTlvPageState].
- *
- * Layout (top to bottom):
- *   1. Hex input (multi-line).
- *   2. Action row: Analyse | Search | FF | Inter | Clear.
- *   3. Body split: Graph (TreeView) | Text (line-per-tag).
- *   4. Side panel: interpreter result.
- *
- * The page owns a per-instance in-memory [Database] seeded from the
- * bundled EMV tag dictionary. A real bootstrap (shared on-disk DB) will
- * land in a later phase; the in-memory copy keeps the analyser usable
- * and the lookup contract the same.
- *
- * MVP excludes: ICC log, ASN.1, spec filter, DIY editor (separate
- * dialog owned by another agent), Set Log Info dialog.
- */
 @Composable
 fun EmvTlvPage(onLog: (LogLevel, String) -> Unit) {
     val database = remember { Database.inMemory() }
@@ -84,426 +88,522 @@ fun EmvTlvPage(onLog: (LogLevel, String) -> Unit) {
     EmvTlvPageContent(state = state, onLog = onLog)
 }
 
-/**
- * Pure-state Composable, separated from [EmvTlvPage] so a future
- * preview Composable can drive it with a stub [EmvTlvPageState] (no
- * database needed).
- */
 @Composable
 internal fun EmvTlvPageContent(
     state: EmvTlvPageState,
     onLog: (LogLevel, String) -> Unit,
 ) {
-    var inputHex by remember { mutableStateOf(state.inputHex) }
-    var searchQuery by remember { mutableStateOf(state.searchQuery) }
-    // Manual recompose token: every state mutation we make through
-    // EmvTlvPageState bumps this so the UI re-reads the holder's
-    // (non-observable) fields. We feed [revision] into a snapshot
-    // captured below so Compose treats this whole Composable as
-    // observing the counter.
-    var revision by remember { mutableStateOf(0) }
-    val snapshot = remember(revision) {
-        EmvTlvSnapshot(
-            parsedTree = state.parsedTree,
-            textOutput = state.textOutput,
-            highlightedTagPath = state.highlightedTagPath,
-            interpreterResult = state.interpreterResult,
-            errorMessage = state.errorMessage,
-            currentSpec = state.currentSpec,
-            ffAsNull = state.ffAsNull,
-            isoMode = state.isoMode,
-            isoLen = state.isoLen,
-            bcdLen = state.bcdLen,
-            showComment = state.showComment,
+    val c = pdaColors()
+    var inputHex by remember { mutableStateOf("9505FFFFFFFFFF") }
+    var view by remember { mutableStateOf("graph") }
+    var tagSpec by remember { mutableStateOf("ISO") }
+    var lenSpec by remember { mutableStateOf("ISO") }
+    var bcd by remember { mutableStateOf(false) }
+    var ff by remember { mutableStateOf(false) }
+    var inter by remember { mutableStateOf(true) }
+    var specVersion by remember { mutableStateOf("Generic") }
+
+    // Compose-state wrappers: plain-var state fields in EmvTlvPageState
+    // don't auto-recompose; snapshot them after each analyse() call.
+    var treeSnapshot by remember { mutableStateOf<List<TlvNode>?>(null) }
+    var interpSnapshot by remember { mutableStateOf<String?>(null) }
+    var errorSnapshot by remember { mutableStateOf<String?>(null) }
+
+    Column(Modifier.fillMaxSize().background(c.bg)) {
+        TlvInputSection(
+            inputHex = inputHex,
+            onInputChange = { inputHex = it },
+            onAnalyse = {
+                state.setInputHex(inputHex)
+                state.analyse()
+                treeSnapshot = state.parsedTree
+                errorSnapshot = state.errorMessage
+                val firstTag = state.parsedTree?.firstOrNull()?.tag
+                if (firstTag != null) state.interpret(firstTag)
+                interpSnapshot = state.interpreterResult
+                if (errorSnapshot != null) {
+                    onLog(LogLevel.ERROR, "EmvTLV: $errorSnapshot")
+                } else {
+                    onLog(LogLevel.INFO, "EmvTLV: ${treeSnapshot?.size ?: 0} top-level tags")
+                }
+            },
         )
+
+        Row(Modifier.fillMaxWidth().weight(1f)) {
+            TlvDecodeColumn(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                view = view,
+                tree = treeSnapshot,
+                interpResult = interpSnapshot,
+                error = errorSnapshot,
+                lookupTagName = state::lookupTagName,
+            )
+            VerticalHairline()
+            TlvControlSidebar(
+                modifier = Modifier.width(200.dp).fillMaxHeight(),
+                view = view, onViewChange = { view = it },
+                tagSpec = tagSpec, onTagSpecChange = { tagSpec = it },
+                lenSpec = lenSpec, onLenSpecChange = { lenSpec = it },
+                bcd = bcd, onBcdChange = { bcd = it },
+                ff = ff, onFfChange = { ff = it },
+                inter = inter, onInterChange = { inter = it },
+                specVersion = specVersion, onSpecChange = { specVersion = it },
+            )
+        }
+    }
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Top: TLV input section
+// ──────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun TlvInputSection(
+    inputHex: String,
+    onInputChange: (String) -> Unit,
+    onAnalyse: () -> Unit,
+) {
+    val c = pdaColors()
+    val mono = pdaFonts().mono
+    val byteCount = remember(inputHex) {
+        inputHex.replace(Regex("\\s+"), "").length / 2
     }
 
-    val outerScroll = rememberScrollState()
-
-    Column(
-        Modifier.fillMaxSize().padding(16.dp).verticalScroll(outerScroll),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("EMV TLV Analyser", style = MaterialTheme.typography.headlineSmall)
-
-        Text(
-            "ISO/BER-TLV mode. Interpret is data-driven: bit-field, enum and " +
-                "direct handlers come from the bundled PDA dump (~30 (tag, spec) " +
-                "pairs across General/PBOC-UP/MasterCard/VISA/JCB/AMEX/Discover).",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        // ---- Settings row (page-9 params) -------------------------------
-        EmvTlvSettingsRow(
-            currentSpec = snapshot.currentSpec,
-            ffAsNull = snapshot.ffAsNull,
-            showComment = snapshot.showComment,
-            isoMode = snapshot.isoMode,
-            isoLen = snapshot.isoLen,
-            bcdLen = snapshot.bcdLen,
-            onSpecChange = { spec ->
-                state.setSpec(spec)
-                revision++
-                onLog(LogLevel.INFO, "EmvTLV Spec: ${spec.name}")
-            },
-            onFfAsNullChange = { value ->
-                state.setFfAsNull(value)
-                revision++
-            },
-            onShowCommentChange = { value ->
-                state.setShowComment(value)
-                revision++
-            },
-        )
-
-        // ---- Hex input ---------------------------------------------------
-        OutlinedTextField(
-            value = inputHex,
-            onValueChange = {
-                inputHex = it
-                state.setInputHex(it)
-            },
-            label = { Text("Hex TLV input") },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
-        )
-
-        // ---- Search row --------------------------------------------------
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth(),
+    Column(Modifier.fillMaxWidth().background(c.surface)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = {
-                    searchQuery = it
-                    state.setSearchQuery(it)
-                },
-                label = { Text("Tag (e.g. 9F02)") },
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        // ---- Action row --------------------------------------------------
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                state.analyse()
-                revision++
-                state.errorMessage?.let { onLog(LogLevel.ERROR, "EmvTLV Analyse: $it") }
-                    ?: onLog(LogLevel.INFO, "EmvTLV Analyse: ${state.parsedTree?.size ?: 0} top-level nodes")
-            }) { Text("Analyse") }
-
-            OutlinedButton(onClick = {
-                val hit = state.search(searchQuery)
-                revision++
-                if (hit) {
-                    onLog(LogLevel.INFO, "EmvTLV Search '$searchQuery': hit ${state.highlightedTagPath}")
-                } else {
-                    onLog(LogLevel.WARN, "EmvTLV Search '$searchQuery': not found")
-                }
-            }) { Text("Search") }
-
-            OutlinedButton(onClick = {
-                val hit = state.findFirst(searchQuery)
-                revision++
-                if (hit) {
-                    onLog(LogLevel.INFO, "EmvTLV FF '$searchQuery': hit ${state.highlightedTagPath}")
-                } else {
-                    onLog(LogLevel.WARN, "EmvTLV FF '$searchQuery': not found")
-                }
-            }) { Text("FF") }
-
-            OutlinedButton(onClick = {
-                val ok = state.interpret(searchQuery)
-                revision++
-                if (ok) {
-                    onLog(LogLevel.INFO, "EmvTLV Inter '$searchQuery': ${state.interpreterResult?.lines()?.size ?: 0} lines")
-                } else {
-                    val err = state.errorMessage ?: "no match"
-                    onLog(LogLevel.WARN, "EmvTLV Inter '$searchQuery': $err")
-                }
-            }) { Text("Inter") }
-
-            OutlinedButton(onClick = {
-                state.clear()
-                inputHex = ""
-                searchQuery = ""
-                revision++
-            }) { Text("Clear") }
-        }
-
-        snapshot.errorMessage?.let {
-            Text(
-                text = it,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-
-        HorizontalDivider()
-
-        // ---- Body: Graph (left) | Text (right) ---------------------------
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Graph", style = MaterialTheme.typography.titleMedium)
-                GraphPane(
-                    nodes = snapshot.parsedTree ?: emptyList(),
-                    highlightPath = snapshot.highlightedTagPath,
-                    tagName = { tag -> state.lookupTagName(tag) },
-                )
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Text", style = MaterialTheme.typography.titleMedium)
-                TextPane(text = snapshot.textOutput)
-            }
-        }
-
-        // ---- Interpreter side panel -------------------------------------
-        snapshot.interpreterResult?.let {
-            HorizontalDivider()
-            Text("Interpretation", style = MaterialTheme.typography.titleMedium)
-            Box(
-                modifier = Modifier.fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(12.dp),
+            // Label row
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    text = "TLV INPUT",
+                    fontSize = 11.5f.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = c.ink2,
+                    letterSpacing = 0.05f.sp,
                 )
-            }
-        }
-    }
-}
-
-/**
- * Snapshot of the mutable [EmvTlvPageState] taken at the start of each
- * recomposition. Compose only auto-tracks reads of `MutableState`; the
- * holder fields are plain `var`s so we copy them into this snapshot
- * keyed by the [EmvTlvPageContent] revision counter.
- */
-private data class EmvTlvSnapshot(
-    val parsedTree: List<TlvNode>?,
-    val textOutput: String,
-    val highlightedTagPath: List<Int>?,
-    val interpreterResult: String?,
-    val errorMessage: String?,
-    val currentSpec: EmvSpec,
-    val ffAsNull: Boolean,
-    val isoMode: Int,
-    val isoLen: Int,
-    val bcdLen: Boolean,
-    val showComment: Boolean,
-)
-
-/**
- * The 6-control "Settings" row above the hex input. Three controls
- * (`Spec`, `FF as null`, `Show comment`) are live; the remaining three
- * (`IsoMode`, `IsoLen`, `BcdLen`) render as disabled placeholders so
- * the feature map matches the reverse-engineering docs. Wiring those
- * three is a follow-up once the parser supports non-ISO modes.
- */
-@Composable
-private fun EmvTlvSettingsRow(
-    currentSpec: EmvSpec,
-    ffAsNull: Boolean,
-    showComment: Boolean,
-    isoMode: Int,
-    isoLen: Int,
-    bcdLen: Boolean,
-    onSpecChange: (EmvSpec) -> Unit,
-    onFfAsNullChange: (Boolean) -> Unit,
-    onShowCommentChange: (Boolean) -> Unit,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        SpecDropdown(currentSpec = currentSpec, onSpecChange = onSpecChange)
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = ffAsNull, onCheckedChange = onFfAsNullChange)
-            Text("FF as null", style = MaterialTheme.typography.bodySmall)
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = showComment, onCheckedChange = onShowCommentChange)
-            Text("Show comment", style = MaterialTheme.typography.bodySmall)
-        }
-
-        // Disabled placeholders — wiring lands when the parser supports
-        // these modes. Rendered to keep the layout aligned with the
-        // reverse-engineered PDA tab.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = bcdLen, onCheckedChange = {}, enabled = false)
-            Text(
-                "BcdLen (TODO)",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        Text(
-            "IsoMode=$isoMode · IsoLen=$isoLen (TODO)",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-/**
- * Plain Compose dropdown for [EmvSpec]. Uses a Button + [DropdownMenu]
- * rather than `ExposedDropdownMenuBox` to avoid the experimental
- * Material3 API on desktop. Items are listed in [EmvSpec.entries]
- * declaration order, which matches the ascending bitmask code in the
- * legacy PDA dropdown.
- */
-@Composable
-private fun SpecDropdown(
-    currentSpec: EmvSpec,
-    onSpecChange: (EmvSpec) -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(
-            onClick = { expanded = true },
-            modifier = Modifier.width(220.dp),
-        ) {
-            Text(
-                "Spec: ${currentSpec.name} (code=${currentSpec.code})",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            for (spec in EmvSpec.entries) {
-                DropdownMenuItem(
-                    text = { Text("${spec.name}  (code=${spec.code})") },
-                    onClick = {
-                        onSpecChange(spec)
-                        expanded = false
+                PdaPill(text = "$byteCount bytes", kind = PdaPillKind.Violet)
+                Text(
+                    text = "· paste a tag-length-value stream, e.g. 9505FFFFFFFFFF",
+                    fontSize = 11.sp,
+                    color = c.ink4,
+                )
+                Spacer(Modifier.weight(1f))
+                PdaBtn(
+                    label = "Search",
+                    onClick = {},
+                    size = PdaBtnSize.Small,
+                    leadingIcon = {
+                        Icon(Icons.Outlined.Search, null, Modifier.size(12.dp), tint = c.ink3)
+                    },
+                )
+                PdaBtn(
+                    label = "Expand",
+                    onClick = {},
+                    size = PdaBtnSize.Small,
+                    leadingIcon = {
+                        Icon(Icons.Outlined.Add, null, Modifier.size(12.dp), tint = c.ink3)
+                    },
+                )
+                PdaBtn(
+                    label = "Load",
+                    onClick = {},
+                    size = PdaBtnSize.Small,
+                    leadingIcon = {
+                        Icon(Icons.Outlined.Save, null, Modifier.size(12.dp), tint = c.ink3)
+                    },
+                )
+                PdaBtn(
+                    label = "Analyse  ⌘↵",
+                    onClick = onAnalyse,
+                    size = PdaBtnSize.Small,
+                    variant = PdaBtnVariant.Primary,
+                    leadingIcon = {
+                        Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(12.dp), tint = c.accentFg)
                     },
                 )
             }
-        }
-    }
-}
 
-@Composable
-private fun GraphPane(
-    nodes: List<TlvNode>,
-    highlightPath: List<Int>?,
-    tagName: (String) -> String?,
-) {
-    if (nodes.isEmpty()) {
-        Text(
-            "Information in tree view mode",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        return
-    }
-    val scroll = rememberScrollState()
-    Column(
-        modifier = Modifier.fillMaxWidth().fillMaxHeight().verticalScroll(scroll),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        TreeNodeRows(
-            nodes = nodes,
-            depth = 0,
-            highlightPath = highlightPath,
-            currentPath = emptyList(),
-            tagName = tagName,
-        )
-    }
-}
-
-@Composable
-private fun TreeNodeRows(
-    nodes: List<TlvNode>,
-    depth: Int,
-    highlightPath: List<Int>?,
-    currentPath: List<Int>,
-    tagName: (String) -> String?,
-) {
-    for ((index, node) in nodes.withIndex()) {
-        val path = currentPath + index
-        val highlighted = highlightPath != null && path == highlightPath
-        TreeNodeRow(node = node, depth = depth, highlighted = highlighted, tagName = tagName)
-        if (node.children.isNotEmpty()) {
-            TreeNodeRows(
-                nodes = node.children,
-                depth = depth + 1,
-                highlightPath = highlightPath,
-                currentPath = path,
-                tagName = tagName,
+            // Textarea
+            BasicTextField(
+                value = inputHex,
+                onValueChange = onInputChange,
+                textStyle = TextStyle(
+                    fontFamily = mono,
+                    fontSize = 14.sp,
+                    color = c.ink,
+                    lineHeight = (14 * 1.6f).sp,
+                    letterSpacing = 0.04f.sp,
+                ),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+                decorationBox = { innerTextField ->
+                    Box {
+                        if (inputHex.isEmpty()) {
+                            Text(
+                                text = "9505FFFFFFFFFF · 5A0A6225888888888888888F · 9F26089123456789ABCDEF …",
+                                style = TextStyle(
+                                    fontFamily = mono,
+                                    fontSize = 14.sp,
+                                    color = c.ink4,
+                                    lineHeight = (14 * 1.6f).sp,
+                                    letterSpacing = 0.04f.sp,
+                                ),
+                            )
+                        }
+                        innerTextField()
+                    }
+                },
             )
         }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.hairline))
+    }
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Left: decode column
+// ──────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun TlvDecodeColumn(
+    modifier: Modifier = Modifier,
+    view: String,
+    tree: List<TlvNode>?,
+    interpResult: String?,
+    error: String?,
+    lookupTagName: (String) -> String?,
+) {
+    val c = pdaColors()
+    val mono = pdaFonts().mono
+    val scroll = rememberScrollState()
+
+    Box(modifier.background(c.surface)) {
+        when {
+            error != null -> {
+                Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Text(error, fontSize = 12.sp, color = c.red)
+                }
+            }
+            tree == null -> {
+                Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "Paste a TLV stream above and click Analyse",
+                        fontSize = 12.sp,
+                        color = c.ink4,
+                    )
+                }
+            }
+            view == "text" -> {
+                val textOutput = tree.joinToString("\n\n") { node ->
+                    val name = lookupTagName(node.tag) ?: "(unknown)"
+                    val hex = node.value.joinToString(" ") { "%02X".format(it) }
+                    "Tag: ${node.tag}  ($name)\nLength: ${node.value.size}\nValue:  $hex"
+                }
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(scroll).padding(14.dp),
+                ) {
+                    Text(
+                        text = textOutput,
+                        fontSize = 12.sp,
+                        fontFamily = mono,
+                        color = c.ink2,
+                        lineHeight = (12 * 1.7f).sp,
+                    )
+                }
+            }
+            else -> {
+                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(vertical = 6.dp)) {
+                    tree.forEachIndexed { index, node ->
+                        TlvNodeItem(
+                            node = node,
+                            tagName = lookupTagName(node.tag) ?: "(unknown)",
+                            interpResult = if (index == 0) interpResult else null,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun TreeNodeRow(
+private fun TlvNodeItem(
     node: TlvNode,
-    depth: Int,
-    highlighted: Boolean,
-    tagName: (String) -> String?,
+    tagName: String,
+    interpResult: String?,
 ) {
-    val indent = (depth * 16).dp
-    val name = tagName(node.tag) ?: "(unknown)"
-    val background = if (highlighted) {
-        MaterialTheme.colorScheme.tertiaryContainer
-    } else {
-        Color.Transparent
+    val c = pdaColors()
+    val mono = pdaFonts().mono
+
+    val tagKind = tagKindFor(node.tag, node.tagClass)
+    val rawHex = buildString {
+        append(node.tag.chunked(2).joinToString(" "))
+        append(" ")
+        append("%02X".format(node.value.size))
+        val valueBytes = node.value.take(6).joinToString(" ") { "%02X".format(it) }
+        if (valueBytes.isNotEmpty()) append(" $valueBytes")
+        if (node.value.size > 6) append(" …")
     }
+    val lenHex = "%02X".format(node.value.size)
+    val valuePretty = node.value.joinToString(" ") { "%02X".format(it) }
+
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+        Spacer(Modifier.height(4.dp))
+        // Tag header row
+        Row(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(c.accentSoft)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(12.dp), tint = c.ink4)
+            PdaTag(text = node.tag, kind = tagKind)
+            Text(
+                text = tagName,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = c.accentText,
+                modifier = Modifier.weight(1f),
+            )
+            Text(rawHex, fontSize = 11.sp, color = c.ink3, fontFamily = mono)
+        }
+
+        // Decode lines
+        Column(Modifier.fillMaxWidth().padding(start = 22.dp, top = 2.dp, bottom = 6.dp)) {
+            TlvLine(label = "Length", value = "= $lenHex")
+            TlvLine(label = "Value ", value = "= $valuePretty", accent = true)
+
+            if (interpResult != null) {
+                Spacer(Modifier.height(2.dp))
+                interpResult.lines().filter { it.isNotBlank() }.forEach { line ->
+                    val colonIdx = line.indexOf(':')
+                    val label: String
+                    val value: String
+                    if (colonIdx > 0) {
+                        label = line.substring(0, colonIdx).trim()
+                        value = ": " + line.substring(colonIdx + 1).trim()
+                    } else {
+                        label = line.trim()
+                        value = ""
+                    }
+                    TlvLine(label = label, value = value)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TlvLine(
+    label: String,
+    value: String,
+    accent: Boolean = false,
+) {
+    val c = pdaColors()
+    val mono = pdaFonts().mono
     Row(
-        modifier = Modifier.fillMaxWidth().background(background).padding(start = indent, top = 2.dp, bottom = 2.dp, end = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        Box(
+            Modifier.size(6.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (accent) c.accent else c.ink5),
+        )
         Text(
-            text = "${node.tag}  $name  [${node.value.size}B]",
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontFamily = FontFamily.Monospace,
-                fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Normal,
-            ),
+            text = label,
+            modifier = Modifier.widthIn(min = 100.dp),
+            fontSize = 12.sp,
+            fontFamily = mono,
+            fontWeight = FontWeight.SemiBold,
+            color = c.ink2,
+        )
+        Text(
+            text = value,
+            fontSize = 12.sp,
+            fontFamily = mono,
+            color = if (accent) c.accentText else c.ink,
+            fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Normal,
         )
     }
-    if (node.children.isEmpty() && node.value.isNotEmpty()) {
-        Text(
-            modifier = Modifier.padding(start = indent + 16.dp),
-            text = "= ${Hex.encode(node.value, uppercase = true)}",
-            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Right: control sidebar
+// ──────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun TlvControlSidebar(
+    modifier: Modifier = Modifier,
+    view: String, onViewChange: (String) -> Unit,
+    tagSpec: String, onTagSpecChange: (String) -> Unit,
+    lenSpec: String, onLenSpecChange: (String) -> Unit,
+    bcd: Boolean, onBcdChange: (Boolean) -> Unit,
+    ff: Boolean, onFfChange: (Boolean) -> Unit,
+    inter: Boolean, onInterChange: (Boolean) -> Unit,
+    specVersion: String, onSpecChange: (String) -> Unit,
+) {
+    val c = pdaColors()
+
+    Column(
+        modifier.background(c.surface2).padding(14.dp, 16.dp),
+    ) {
+        SidebarSection(title = "VIEW") {
+            SidebarRadio("Graph", view == "graph") { onViewChange("graph") }
+            SidebarRadio("Text", view == "text") { onViewChange("text") }
+        }
+        Spacer(Modifier.height(14.dp))
+
+        SidebarSection(title = "TAG") {
+            SidebarDropdown(tagSpec, listOf("ISO", "EMV", "UnionPay"), onTagSpecChange)
+        }
+        Spacer(Modifier.height(14.dp))
+
+        SidebarSection(title = "LENGTH") {
+            SidebarDropdown(lenSpec, listOf("ISO", "BER", "Fixed"), onLenSpecChange)
+            Spacer(Modifier.height(6.dp))
+            SidebarCheck("BCD", bcd, onBcdChange)
+        }
+        Spacer(Modifier.height(14.dp))
+
+        SidebarSection(title = "SPEC") {
+            SidebarDropdown(specVersion, listOf("Generic", "EMV 4.4", "UnionPay v1.0"), onSpecChange)
+            Spacer(Modifier.height(6.dp))
+            SidebarCheck("FF", ff, onFfChange)
+            SidebarCheck("Inter", inter, onInterChange)
+        }
+
+        Spacer(Modifier.weight(1f))
+        PdaBtn(
+            label = "DIY tags",
+            onClick = {},
+            size = PdaBtnSize.Small,
+            modifier = Modifier.fillMaxWidth(),
+            leadingIcon = {
+                Icon(Icons.Outlined.Settings, null, Modifier.size(12.dp), tint = c.ink3)
+            },
         )
     }
 }
 
 @Composable
-private fun TextPane(text: String) {
-    val scroll = rememberScrollState()
-    Box(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(12.dp)
-            .verticalScroll(scroll),
+private fun SidebarSection(title: String, content: @Composable () -> Unit) {
+    val c = pdaColors()
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = title,
+            fontSize = 10.5f.sp,
+            fontWeight = FontWeight.Bold,
+            color = c.ink3,
+            letterSpacing = 0.06f.sp,
+        )
+        content()
+    }
+}
+
+@Composable
+private fun SidebarRadio(label: String, selected: Boolean, onClick: () -> Unit) {
+    val c = pdaColors()
+    Row(
+        Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (text.isEmpty()) {
-            Text(
-                "No analysis yet — click Analyse to populate.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-            )
+        Box(
+            Modifier.size(13.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .border(1.5.dp, if (selected) c.accent else c.hairlineStrong, RoundedCornerShape(999.dp))
+                .background(c.surface),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Box(Modifier.size(6.dp).clip(RoundedCornerShape(999.dp)).background(c.accent))
+            }
+        }
+        Text(label, fontSize = 12.sp, color = c.ink2)
+    }
+}
+
+@Composable
+private fun SidebarDropdown(
+    selected: String,
+    options: List<String>,
+    onSelect: (String) -> Unit,
+) {
+    val c = pdaColors()
+    var expanded by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth()
+                .height(28.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .border(1.dp, c.hairlineStrong, RoundedCornerShape(5.dp))
+                .background(c.surface)
+                .clickable { expanded = true }
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(selected, fontSize = 12.sp, color = c.ink2, modifier = Modifier.weight(1f))
+            Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(12.dp), tint = c.ink4)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { opt ->
+                DropdownMenuItem(
+                    text = { Text(opt, fontSize = 12.sp) },
+                    onClick = { onSelect(opt); expanded = false },
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun SidebarCheck(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val c = pdaColors()
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier.size(13.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .border(
+                    1.5.dp,
+                    if (checked) c.accent else c.hairlineStrong,
+                    RoundedCornerShape(3.dp),
+                )
+                .background(if (checked) c.accent else Color.Transparent),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) {
+                Icon(Icons.Outlined.Check, null, Modifier.size(9.dp), tint = c.accentFg)
+            }
+        }
+        Text(label, fontSize = 11.5f.sp, color = c.ink2)
+    }
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Utilities
+// ──────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun VerticalHairline() {
+    val c = pdaColors()
+    Box(Modifier.width(1.dp).fillMaxHeight().background(c.hairline))
+}
+
+private fun tagKindFor(tag: String, tagClass: TlvClass): PdaTagKind = when {
+    tagClass == TlvClass.CONSTRUCTED -> PdaTagKind.Template
+    tag in setOf("9F10", "9F11", "9F4D", "9F61", "9F62", "9F63") -> PdaTagKind.Issuer
+    tag in setOf("84", "4F", "50", "87", "9F38") -> PdaTagKind.App
+    else -> PdaTagKind.Emv
 }

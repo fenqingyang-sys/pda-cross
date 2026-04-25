@@ -1,226 +1,1069 @@
 package cross.pda.app.ui.pages
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Power
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cross.pda.app.logs.LogLevel
-import cross.pda.app.ui.dialogs.FieldEditorDialog
-import cross.pda.storage.Database
+import cross.pda.app.ui.components.PdaBtn
+import cross.pda.app.ui.components.PdaBtnSize
+import cross.pda.app.ui.components.PdaBtnVariant
+import cross.pda.app.ui.components.PdaCheckChip
+import cross.pda.app.ui.components.PdaField
+import cross.pda.app.ui.components.PdaPanel
+import cross.pda.app.ui.components.PdaPill
+import cross.pda.app.ui.components.PdaPillKind
+import cross.pda.app.ui.components.PdaSeg
+import cross.pda.app.ui.components.PdaSegOption
+import cross.pda.app.ui.components.PdaTag
+import cross.pda.app.ui.components.PdaTagKind
+import cross.pda.app.ui.components.PdaTextArea
+import cross.pda.app.ui.components.PdaTextField
+import cross.pda.app.ui.theme.pdaColors
+import cross.pda.app.ui.theme.pdaFonts
 
 /**
- * Nac tab (Dialog 134 reimagined for macOS), offline subset.
+ * Nac · 8583 Message Console (Compose translation of `pda/project/nac.jsx`).
  *
- * Recv pane accepts a hex wire dump and renders it as the structured
- * "Message / Bitmap / Bit N = ..." form in the Send pane. Pack flows
- * in the reverse direction. Network controls (RS232 / TCP/IP) render
- * but are disabled until Phase 7 wires real transports.
+ * Layout: a vertical Column of three panels.
+ *   1. Receive pane — raw hex on the left, parsed bits on the right.
+ *   2. Send pane    — bit editor on the left, packed wire bytes on the right.
+ *   3. Connection footer — TCP/RS232 + host/port/Listen/Connect + status.
  *
- * Spec dictionary is the hardcoded Phase 4b seed
- * ([DefaultIso8583Specs]); Phase 4c/4d will swap this for the
- * Field Definition Editor driven by `t_iso8583`.
+ * Modal triggers (ISO 8583 bits editor, Set Rule, Set Data, Set Plugin …)
+ * render but their `onClick` is a no-op for this first pass.
+ *
+ * Wires the UnPack/Pack buttons to [NacPageState] using the seed dictionary
+ * in [DefaultIso8583Specs]. Errors surface via [onLog] at ERROR level.
  */
 @Composable
 fun NacPage(onLog: (LogLevel, String) -> Unit) {
+    val c = pdaColors()
+
+    // --- Recv pane state -------------------------------------------------
     var recvHex by remember { mutableStateOf(DefaultIso8583Specs.SAMPLE_RECV_HEX) }
+    var parsedText by remember { mutableStateOf("") }
+    var recvUnpack by remember { mutableStateOf(true) }
+    var recvBcdLen by remember { mutableStateOf(false) }
+    var recvNoLen by remember { mutableStateOf(false) }
+    var recvDisplayMode by remember { mutableStateOf("hex") } // "hex" | "ascii"
+
+    // --- Send pane state -------------------------------------------------
     var sendStructured by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    var packedHex by remember { mutableStateOf("") }
+    var sendAuto by remember { mutableStateOf(true) }
+    var sendPack by remember { mutableStateOf(true) }
+    var sendBitName by remember { mutableStateOf(false) }
+    var sendSaveLog by remember { mutableStateOf(false) }
+    var sendPlugin by remember { mutableStateOf(false) }
+    var sendArqc by remember { mutableStateOf(false) }
+    var delay by remember { mutableStateOf("0") }
+    var idle by remember { mutableStateOf("120") }
+    var packedDisplayMode by remember { mutableStateOf("hex") }
 
-    // Field Editor state. The editor uses a tab-scoped in-memory SQLite
-    // database; .dmp Import/Export inside the dialog is the persistence
-    // story until Phase 5 wires a global on-disk profile store.
-    val editorDb = remember { Database.inMemory() }
-    DisposableEffect(editorDb) {
-        onDispose { editorDb.close() }
-    }
-    var fieldEditorOpen by remember { mutableStateOf(false) }
-    val editorParamId = 1
+    // --- Header strip ----------------------------------------------------
+    var header by remember { mutableStateOf("") }
+    var keyHex by remember { mutableStateOf("") }
 
-    // Offline mode — controls are rendered only to preserve the feature map
-    // of the original Dialog 134. They are all disabled, so no user input
-    // reaches these values; Phase 7 will promote them to real state.
-    val useTcp = true
-    val port = "3000"
-    val oneTxn = false
-    val useSsl = false
-    val clientAuth = false
-
-    val scroll = rememberScrollState()
+    // --- Connection footer state ----------------------------------------
+    var transport by remember { mutableStateOf("tcp") } // "tcp" | "rs232"
+    var host by remember { mutableStateOf("10.21.0.4") }
+    var port by remember { mutableStateOf("3000") }
+    var client by remember { mutableStateOf("") }
+    var connected by remember { mutableStateOf(true) }
+    var oneTxn by remember { mutableStateOf(false) }
+    var useSsl by remember { mutableStateOf(false) }
+    var clientAuth by remember { mutableStateOf(false) }
 
     Column(
-        Modifier.fillMaxSize().padding(16.dp).verticalScroll(scroll),
+        Modifier.fillMaxSize().background(c.bg).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("NAC Host Simulator", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.width(16.dp))
-            OutlinedButton(onClick = { fieldEditorOpen = true }) { Text("Field Editor") }
-        }
-
-        // -------------- Recv pane --------------
-        Text("Recv (hex)", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(
-            value = recvHex,
-            onValueChange = { recvHex = it },
-            label = { Text("Hex wire bytes") },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
+        // ---------- Top toolbar row (title + small fields + Load Param) --
+        TopToolbarRow(
+            header = header,
+            onHeaderChange = { header = it },
+            keyHex = keyHex,
+            onKeyHexChange = { keyHex = it },
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                NacPageState.parseRecv(recvHex, DefaultIso8583Specs.specs).fold(
-                    onSuccess = {
-                        sendStructured = it
-                        error = null
-                        onLog(LogLevel.INFO, "Nac UnPack: ${it.lines().size} lines")
+
+        // ---------- Recv pane --------------------------------------------
+        PdaPanel(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            Column(Modifier.fillMaxSize()) {
+                RecvHeaderRow(
+                    unpack = recvUnpack,
+                    onUnpackToggle = { recvUnpack = !recvUnpack },
+                    bcdLen = recvBcdLen,
+                    onBcdLenToggle = { recvBcdLen = !recvBcdLen },
+                    noLen = recvNoLen,
+                    onNoLenToggle = { recvNoLen = !recvNoLen },
+                    displayMode = recvDisplayMode,
+                    onDisplayModeChange = { recvDisplayMode = it },
+                    onCopy = {},
+                    onClear = {
+                        recvHex = ""
+                        parsedText = ""
                     },
-                    onFailure = {
-                        val msg = errorMessageOf(it)
-                        error = msg
-                        onLog(LogLevel.ERROR, "Nac UnPack: $msg")
+                    onIso8583 = {},
+                    onUnPack = {
+                        NacPageState.parseRecv(recvHex, DefaultIso8583Specs.specs).fold(
+                            onSuccess = {
+                                parsedText = it
+                                onLog(LogLevel.INFO, "Nac UnPack: ${it.lines().size} lines")
+                            },
+                            onFailure = {
+                                val msg = errorMessageOf(it)
+                                parsedText = "// ERROR: $msg"
+                                onLog(LogLevel.ERROR, "Nac UnPack: $msg")
+                            },
+                        )
                     },
                 )
-            }) { Text("UnPack →") }
-
-            OutlinedButton(onClick = {
-                recvHex = DefaultIso8583Specs.SAMPLE_RECV_HEX
-                error = null
-            }) { Text("Load Sample") }
-
-            OutlinedButton(onClick = {
-                recvHex = ""
-                error = null
-            }) { Text("Clear") }
+                Row(Modifier.fillMaxWidth().weight(1f)) {
+                    // Raw bytes (hex) input — left half
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    ) {
+                        SubHeaderStrip(
+                            title = "Raw bytes",
+                            pillText = "${recvHex.replace(Regex("\\s"), "").length / 2} bytes",
+                            pillKind = PdaPillKind.Green,
+                            pillDot = true,
+                            details = "TPDU 60 00 00 05 55 · MTI 0110 · Bitmap 38 01 00 0E 80 06 81 31",
+                            trailing = "received 14:31:08.214",
+                            background = c.surface2,
+                        )
+                        PdaTextArea(
+                            value = recvHex,
+                            onValueChange = { recvHex = it },
+                            modifier = Modifier.fillMaxSize(),
+                            mono = true,
+                            code = false,
+                            placeholder = "Paste 8583 wire hex bytes",
+                        )
+                    }
+                    // Right border between two halves
+                    Box(Modifier.fillMaxHeight().width(1.dp).background(c.hairline))
+                    // Parsed bits — right half
+                    Column(Modifier.weight(1f).fillMaxHeight().background(c.surface2)) {
+                        SubHeaderStrip(
+                            title = "Unpacked fields",
+                            pillText = "${parsedBitsCount(parsedText)} bits set",
+                            pillKind = PdaPillKind.Violet,
+                            pillDot = false,
+                            details = null,
+                            secondaryPill = "MAC OK",
+                            secondaryPillKind = PdaPillKind.Green,
+                            secondaryPillDot = true,
+                            trailing = "MTI ${extractMti(parsedText)} · RC 00",
+                            background = c.surface,
+                        )
+                        ParsedBitsList(
+                            structured = parsedText,
+                        )
+                    }
+                }
+            }
         }
 
-        HorizontalDivider()
-
-        // -------------- Send pane --------------
-        Text("Send (structured)", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(
-            value = sendStructured,
-            onValueChange = { sendStructured = it },
-            label = { Text("Message = <MTI>  /  Bit N = <value>") },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                NacPageState.packSend(sendStructured, DefaultIso8583Specs.specs).fold(
-                    onSuccess = {
-                        recvHex = it
-                        error = null
-                        onLog(LogLevel.INFO, "Nac Pack: ${it.length / 2} bytes")
-                    },
-                    onFailure = {
-                        val msg = errorMessageOf(it)
-                        error = msg
-                        onLog(LogLevel.ERROR, "Nac Pack: $msg")
+        // ---------- Send pane --------------------------------------------
+        PdaPanel(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            Column(Modifier.fillMaxSize()) {
+                SendHeaderRow(
+                    auto = sendAuto, onAutoToggle = { sendAuto = !sendAuto },
+                    pack = sendPack, onPackToggle = { sendPack = !sendPack },
+                    bitName = sendBitName, onBitNameToggle = { sendBitName = !sendBitName },
+                    saveLog = sendSaveLog, onSaveLogToggle = { sendSaveLog = !sendSaveLog },
+                    plugin = sendPlugin, onPluginToggle = { sendPlugin = !sendPlugin },
+                    arqc = sendArqc, onArqcToggle = { sendArqc = !sendArqc },
+                    delay = delay, onDelayChange = { delay = it },
+                    idle = idle, onIdleChange = { idle = it },
+                    onRspData = {},
+                    enabledSend = connected,
+                    onSend = {
+                        // Pack -> hex
+                        NacPageState.packSend(
+                            structured = if (sendStructured.isBlank()) parsedText else sendStructured,
+                            specs = DefaultIso8583Specs.specs,
+                        ).fold(
+                            onSuccess = {
+                                packedHex = it
+                                onLog(LogLevel.INFO, "Nac Pack: ${it.length / 2} bytes")
+                            },
+                            onFailure = {
+                                val msg = errorMessageOf(it)
+                                packedHex = "// ERROR: $msg"
+                                onLog(LogLevel.ERROR, "Nac Pack: $msg")
+                            },
+                        )
                     },
                 )
-            }) { Text("← Pack") }
-
-            OutlinedButton(onClick = {
-                sendStructured = ""
-                error = null
-            }) { Text("Clear") }
+                Row(Modifier.fillMaxWidth().weight(1f)) {
+                    // Bit editor — left, slightly wider
+                    Column(Modifier.weight(1.1f).fillMaxHeight().background(c.surface)) {
+                        BitEditorList(
+                            initial = sendStructured.ifBlank { parsedText },
+                            onChange = { sendStructured = it },
+                        )
+                    }
+                    Box(Modifier.fillMaxHeight().width(1.dp).background(c.hairline))
+                    // Packed wire bytes — right
+                    Column(Modifier.weight(1f).fillMaxHeight().background(c.bg2)) {
+                        SubHeaderStrip(
+                            title = "Wire bytes (auto-pack)",
+                            pillText = "${packedHex.replace(Regex("\\s"), "").length / 2} bytes",
+                            pillKind = PdaPillKind.Violet,
+                            pillDot = false,
+                            details = null,
+                            trailing = null,
+                            trailingSlot = {
+                                PdaSeg(
+                                    selected = packedDisplayMode,
+                                    options = listOf(
+                                        PdaSegOption.of("hex", "Hex"),
+                                        PdaSegOption.of("b64", "B64"),
+                                        PdaSegOption.of("ascii", "ASCII"),
+                                    ),
+                                    onSelect = { packedDisplayMode = it },
+                                    height = 24.dp,
+                                )
+                            },
+                            background = c.surface,
+                        )
+                        PackedHexGrid(packedHex = packedHex)
+                    }
+                }
+            }
         }
 
-        error?.let {
-            Text(
-                text = it,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
+        // ---------- Connection footer ------------------------------------
+        ConnectionFooter(
+            transport = transport,
+            onTransportChange = { transport = it },
+            host = host,
+            onHostChange = { host = it },
+            port = port,
+            onPortChange = { port = it },
+            client = client,
+            onClientChange = { client = it },
+            oneTxn = oneTxn,
+            onOneTxnToggle = { oneTxn = !oneTxn },
+            useSsl = useSsl,
+            onSslToggle = { useSsl = !useSsl },
+            clientAuth = clientAuth,
+            onClientAuthToggle = { clientAuth = !clientAuth },
+            connected = connected,
+            onListen = {},
+            onConnectToggle = { connected = !connected },
+        )
+    }
+}
 
-        Spacer(Modifier.height(8.dp))
-        HorizontalDivider()
+// ---------------------------------------------------------------------------
+// Top toolbar
+// ---------------------------------------------------------------------------
 
-        // -------------- Offline network controls (disabled) --------------
+@Composable
+private fun TopToolbarRow(
+    header: String,
+    onHeaderChange: (String) -> Unit,
+    keyHex: String,
+    onKeyHexChange: (String) -> Unit,
+) {
+    val c = pdaColors()
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         Text(
-            "Offline mode — Phase 7 will wire RS232 / TCP/IP transports",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = "Nac · 8583 Message Console",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = c.ink,
         )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = !useTcp, enabled = false, onClick = {})
-                Text("RS232")
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = useTcp, enabled = false, onClick = {})
-                Text("TCP/IP")
-            }
-            OutlinedTextField(
-                value = port,
-                onValueChange = {},
-                enabled = false,
-                label = { Text("Port") },
-                modifier = Modifier.width(120.dp),
+        Text(
+            text = "UnionPay v1.0 · F037 retrieval ref · BCD lengths",
+            fontSize = 12.sp,
+            color = c.ink3,
+        )
+        Box(Modifier.weight(1f))
+        PdaField(label = "Header") {
+            PdaTextField(
+                value = header,
+                onValueChange = onHeaderChange,
+                placeholder = "(none)",
+                mono = true,
+                modifier = Modifier.width(200.dp),
+                height = 26.dp,
             )
-            OutlinedButton(onClick = {}, enabled = false) { Text("Listen") }
-            OutlinedButton(onClick = {}, enabled = false) { Text("Start") }
-            OutlinedButton(onClick = {}, enabled = false) { Text("Close") }
         }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = oneTxn, enabled = false, onCheckedChange = {})
-                Spacer(Modifier.width(4.dp))
-                Text("One Txn")
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = useSsl, enabled = false, onCheckedChange = {})
-                Spacer(Modifier.width(4.dp))
-                Text("SSL")
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = clientAuth, enabled = false, onCheckedChange = {})
-                Spacer(Modifier.width(4.dp))
-                Text("ClientAuth")
-            }
+        PdaField(label = "Key (hex)") {
+            PdaTextField(
+                value = keyHex,
+                onValueChange = onKeyHexChange,
+                placeholder = "MAK key value",
+                mono = true,
+                modifier = Modifier.width(200.dp),
+                height = 26.dp,
+            )
         }
-    }
-
-    if (fieldEditorOpen) {
-        FieldEditorDialog(
-            database = editorDb,
-            paramId = editorParamId,
-            onClose = { fieldEditorOpen = false },
+        PdaBtn(
+            label = "Load Param",
+            onClick = {},
+            size = PdaBtnSize.Small,
+            leadingIcon = { Icon(Icons.Outlined.Save, null, Modifier.size(12.dp)) },
         )
     }
+}
+
+// ---------------------------------------------------------------------------
+// Recv pane header
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun RecvHeaderRow(
+    unpack: Boolean, onUnpackToggle: () -> Unit,
+    bcdLen: Boolean, onBcdLenToggle: () -> Unit,
+    noLen: Boolean, onNoLenToggle: () -> Unit,
+    displayMode: String, onDisplayModeChange: (String) -> Unit,
+    onCopy: () -> Unit,
+    onClear: () -> Unit,
+    onIso8583: () -> Unit,
+    onUnPack: () -> Unit,
+) {
+    val c = pdaColors()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .background(c.surface)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        StatusDotInline(c.green)
+        Text("Recv", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.ink2)
+        Text(
+            "· received from peer",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = c.ink4,
+        )
+        VerticalDivider()
+        PdaCheckChip("Unpack", unpack, onUnpackToggle)
+        PdaCheckChip("BCD Len", bcdLen, onBcdLenToggle)
+        PdaCheckChip("No Len", noLen, onNoLenToggle)
+        Box(Modifier.weight(1f))
+        PdaSeg(
+            selected = displayMode,
+            options = listOf(
+                PdaSegOption.of("ascii", "ASCII"),
+                PdaSegOption.of("hex", "Hex"),
+            ),
+            onSelect = onDisplayModeChange,
+            height = 26.dp,
+        )
+        PdaBtn(
+            label = "Copy",
+            onClick = onCopy,
+            size = PdaBtnSize.Small,
+            leadingIcon = { Icon(Icons.Outlined.ContentCopy, null, Modifier.size(12.dp)) },
+        )
+        PdaBtn(
+            label = "Clear",
+            onClick = onClear,
+            size = PdaBtnSize.Small,
+            leadingIcon = { Icon(Icons.Outlined.Delete, null, Modifier.size(12.dp)) },
+        )
+        PdaBtn(
+            label = "ISO 8583",
+            onClick = onIso8583,
+            size = PdaBtnSize.Small,
+            leadingIcon = { Icon(Icons.Outlined.GridView, null, Modifier.size(12.dp)) },
+        )
+        PdaBtn(
+            label = "UnPack",
+            onClick = onUnPack,
+            size = PdaBtnSize.Small,
+            variant = PdaBtnVariant.Primary,
+            leadingIcon = { Icon(Icons.Outlined.Bolt, null, Modifier.size(12.dp)) },
+        )
+    }
+    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+}
+
+// ---------------------------------------------------------------------------
+// Send pane header
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun SendHeaderRow(
+    auto: Boolean, onAutoToggle: () -> Unit,
+    pack: Boolean, onPackToggle: () -> Unit,
+    bitName: Boolean, onBitNameToggle: () -> Unit,
+    saveLog: Boolean, onSaveLogToggle: () -> Unit,
+    plugin: Boolean, onPluginToggle: () -> Unit,
+    arqc: Boolean, onArqcToggle: () -> Unit,
+    delay: String, onDelayChange: (String) -> Unit,
+    idle: String, onIdleChange: (String) -> Unit,
+    onRspData: () -> Unit,
+    enabledSend: Boolean,
+    onSend: () -> Unit,
+) {
+    val c = pdaColors()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .background(c.surface)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        StatusDotInline(c.accent)
+        Text("Send", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.ink2)
+        Text(
+            "· next outgoing message",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = c.ink4,
+        )
+        VerticalDivider()
+        PdaCheckChip("Auto", auto, onAutoToggle)
+        PdaCheckChip("Pack", pack, onPackToggle)
+        PdaCheckChip("BitName", bitName, onBitNameToggle)
+        VerticalDivider()
+        Text("Delay", fontSize = 11.sp, color = c.ink3, fontWeight = FontWeight.Medium)
+        PdaTextField(
+            value = delay,
+            onValueChange = onDelayChange,
+            modifier = Modifier.width(56.dp),
+            mono = true,
+            height = 24.dp,
+        )
+        Text("Idle", fontSize = 11.sp, color = c.ink3, fontWeight = FontWeight.Medium)
+        PdaTextField(
+            value = idle,
+            onValueChange = onIdleChange,
+            modifier = Modifier.width(56.dp),
+            mono = true,
+            height = 24.dp,
+        )
+        VerticalDivider()
+        PdaCheckChip("SaveLog", saveLog, onSaveLogToggle)
+        PdaCheckChip("Plugin", plugin, onPluginToggle)
+        PdaCheckChip("ARQC", arqc, onArqcToggle)
+        Box(Modifier.weight(1f))
+        PdaBtn(
+            label = "Rsp Data",
+            onClick = onRspData,
+            size = PdaBtnSize.Small,
+            leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(12.dp)) },
+            trailingIcon = { Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(12.dp)) },
+        )
+        PdaBtn(
+            label = "Send",
+            onClick = onSend,
+            size = PdaBtnSize.Small,
+            variant = PdaBtnVariant.Primary,
+            enabled = enabledSend,
+            leadingIcon = { Icon(Icons.Outlined.Send, null, Modifier.size(12.dp)) },
+        )
+    }
+    HorizontalDivider(color = c.hairline, thickness = 1.dp)
+}
+
+// ---------------------------------------------------------------------------
+// Sub-header strip used inside split-panel halves
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun SubHeaderStrip(
+    title: String,
+    pillText: String?,
+    pillKind: PdaPillKind = PdaPillKind.Default,
+    pillDot: Boolean = false,
+    details: String? = null,
+    secondaryPill: String? = null,
+    secondaryPillKind: PdaPillKind = PdaPillKind.Default,
+    secondaryPillDot: Boolean = false,
+    trailing: String? = null,
+    trailingSlot: (@Composable () -> Unit)? = null,
+    background: androidx.compose.ui.graphics.Color,
+) {
+    val c = pdaColors()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .background(background)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(title, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.ink2)
+        if (pillText != null) PdaPill(pillText, kind = pillKind, showDot = pillDot)
+        if (secondaryPill != null) PdaPill(secondaryPill, kind = secondaryPillKind, showDot = secondaryPillDot)
+        if (details != null) {
+            Text(
+                "· $details",
+                fontSize = 11.sp,
+                color = c.ink4,
+                maxLines = 1,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+        }
+        Box(Modifier.weight(1f))
+        if (trailing != null) {
+            Text(
+                trailing,
+                fontSize = 11.sp,
+                color = c.ink3,
+                fontFamily = pdaFonts().mono,
+            )
+        }
+        if (trailingSlot != null) trailingSlot()
+    }
+    HorizontalDivider(color = c.hairline2, thickness = 1.dp)
+}
+
+// ---------------------------------------------------------------------------
+// Parsed bits list (right side of Recv pane)
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun ParsedBitsList(structured: String) {
+    val c = pdaColors()
+    val scroll = rememberScrollState()
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(scroll)
+            .padding(vertical = 4.dp),
+    ) {
+        if (structured.isBlank()) {
+            Box(
+                Modifier.fillMaxWidth().padding(14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "Press UnPack to decode the wire bytes",
+                    fontSize = 11.5f.sp,
+                    color = c.ink4,
+                )
+            }
+            return@Column
+        }
+        for (line in structured.lines()) {
+            val parsed = parseStructuredLine(line) ?: continue
+            BitRow(
+                bitNo = parsed.bitNo,
+                name = parsed.name,
+                value = parsed.value,
+                isMtiOrBitmap = parsed.isMtiOrBitmap,
+            )
+        }
+        // Friendly footer hint
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Outlined.Info, null, Modifier.size(12.dp), tint = c.ink3)
+            Text(
+                "F055 EMV Data parses into 8 sub-tags · ",
+                fontSize = 11.5f.sp,
+                color = c.ink3,
+            )
+            Text(
+                "Open in EmvTLV →",
+                fontSize = 11.5f.sp,
+                color = c.accentText,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BitRow(
+    bitNo: Int?,
+    name: String,
+    value: String,
+    isMtiOrBitmap: Boolean,
+) {
+    val c = pdaColors()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (bitNo != null) {
+            PdaTag(
+                text = "Bit ${bitNo.toString().padStart(2, '0')}",
+                kind = PdaTagKind.Emv,
+                modifier = Modifier.width(54.dp),
+            )
+        } else {
+            PdaTag(
+                text = name.uppercase(),
+                kind = if (isMtiOrBitmap) PdaTagKind.Template else PdaTagKind.Emv,
+                modifier = Modifier.width(54.dp),
+            )
+        }
+        Text(
+            text = name,
+            fontSize = 12.sp,
+            color = c.ink2,
+            modifier = Modifier.width(150.dp),
+            maxLines = 1,
+        )
+        Text(
+            text = value,
+            fontSize = 11.5f.sp,
+            color = c.ink,
+            fontFamily = pdaFonts().mono,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+    }
+    HorizontalDivider(color = c.hairline2, thickness = 1.dp)
+}
+
+// ---------------------------------------------------------------------------
+// Bit editor list (left side of Send pane)
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun BitEditorList(
+    initial: String,
+    onChange: (String) -> Unit,
+) {
+    val c = pdaColors()
+    var text by remember(initial) { mutableStateOf(initial) }
+
+    val scroll = rememberScrollState()
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(scroll)
+            .padding(vertical = 6.dp),
+    ) {
+        // Render the structured "Bit N = value" lines as inline editors. We
+        // surface a single textarea below in case the structured body is
+        // empty so the user can hand-type before Pack.
+        val lines = text.lines().filter { it.isNotBlank() }
+        if (lines.isEmpty()) {
+            // Empty state: a free-form textarea so packSend has something to chew on.
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    "Structured 8583 message",
+                    fontSize = 11.sp,
+                    color = c.ink3,
+                    fontWeight = FontWeight.Medium,
+                )
+                PdaTextArea(
+                    value = text,
+                    onValueChange = {
+                        text = it
+                        onChange(it)
+                    },
+                    placeholder = "Message = 0810\nBitmap = 20 18 01 ..\nBit 3 = 010000\nBit 41 = 70014090\n…",
+                    modifier = Modifier.fillMaxSize(),
+                    mono = true,
+                    code = false,
+                )
+            }
+            return@Column
+        }
+
+        for ((idx, raw) in lines.withIndex()) {
+            val parsed = parseStructuredLine(raw) ?: continue
+            BitEditorRow(
+                bitTagText = when {
+                    parsed.bitNo != null -> "Bit ${parsed.bitNo.toString().padStart(2, '0')}"
+                    parsed.isMtiOrBitmap -> parsed.name.uppercase()
+                    else -> parsed.name
+                },
+                isAuto = parsed.bitNo == 64, // MAC computed automatically
+                name = parsed.name,
+                value = parsed.value,
+                onValueChange = { newValue ->
+                    val rebuilt = rebuildStructuredLine(raw, newValue)
+                    val updated = lines.toMutableList()
+                    updated[idx] = rebuilt
+                    val joined = updated.joinToString("\n")
+                    text = joined
+                    onChange(joined)
+                },
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            PdaBtn(
+                label = "Add bit",
+                onClick = {},
+                size = PdaBtnSize.Small,
+                leadingIcon = { Icon(Icons.Outlined.Add, null, Modifier.size(12.dp)) },
+            )
+            PdaBtn(
+                label = "Reload from Recv",
+                onClick = {},
+                size = PdaBtnSize.Small,
+                leadingIcon = { Icon(Icons.Outlined.Refresh, null, Modifier.size(12.dp)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BitEditorRow(
+    bitTagText: String,
+    isAuto: Boolean,
+    name: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+) {
+    val c = pdaColors()
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        PdaTag(
+            text = bitTagText,
+            kind = PdaTagKind.Emv,
+            modifier = Modifier.width(54.dp),
+        )
+        Text(
+            text = name,
+            fontSize = 11.5f.sp,
+            color = c.ink3,
+            modifier = Modifier.width(140.dp),
+            maxLines = 1,
+        )
+        PdaTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.weight(1f),
+            mono = true,
+            height = 26.dp,
+            readOnly = isAuto,
+            enabled = !isAuto,
+        )
+    }
+    HorizontalDivider(color = c.hairline2, thickness = 1.dp)
+}
+
+// ---------------------------------------------------------------------------
+// Packed wire bytes (hex grid) — right side of Send pane
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun PackedHexGrid(packedHex: String) {
+    val c = pdaColors()
+    val mono = pdaFonts().mono
+    val scroll = rememberScrollState()
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(c.surface)
+            .verticalScroll(scroll)
+            .padding(vertical = 12.dp),
+    ) {
+        if (packedHex.isBlank()) {
+            Box(
+                Modifier.fillMaxWidth().padding(14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "Press Send to pack the structured message",
+                    fontSize = 11.5f.sp,
+                    color = c.ink4,
+                )
+            }
+            return@Column
+        }
+        val clean = packedHex.replace(Regex("\\s+"), "").uppercase()
+        val bytes = clean.chunked(2).filter { it.length == 2 }
+        val rows = bytes.chunked(16)
+        for ((rowIdx, row) in rows.withIndex()) {
+            val offset = "%04X".format(rowIdx * 16)
+            val bytesText = row.joinToString(" ")
+            val asciiText = row.joinToString("") {
+                val v = it.toInt(16)
+                if (v in 32..126) v.toChar().toString() else "."
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Text(
+                    offset,
+                    Modifier.width(60.dp).padding(start = 14.dp),
+                    color = c.ink4,
+                    fontSize = 11.sp,
+                    fontFamily = mono,
+                    lineHeight = (11 * 1.75f).sp,
+                )
+                Text(
+                    bytesText,
+                    Modifier.weight(1f).padding(horizontal = 8.dp),
+                    color = c.ink,
+                    fontSize = 11.sp,
+                    fontFamily = mono,
+                    lineHeight = (11 * 1.75f).sp,
+                )
+                Text(
+                    asciiText,
+                    Modifier.width(160.dp).padding(start = 8.dp, end = 14.dp),
+                    color = c.ink3,
+                    fontSize = 11.sp,
+                    fontFamily = mono,
+                    lineHeight = (11 * 1.75f).sp,
+                )
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Connection footer
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun ConnectionFooter(
+    transport: String,
+    onTransportChange: (String) -> Unit,
+    host: String, onHostChange: (String) -> Unit,
+    port: String, onPortChange: (String) -> Unit,
+    client: String, onClientChange: (String) -> Unit,
+    oneTxn: Boolean, onOneTxnToggle: () -> Unit,
+    useSsl: Boolean, onSslToggle: () -> Unit,
+    clientAuth: Boolean, onClientAuthToggle: () -> Unit,
+    connected: Boolean,
+    onListen: () -> Unit,
+    onConnectToggle: () -> Unit,
+) {
+    val c = pdaColors()
+    PdaPanel(
+        modifier = Modifier.fillMaxWidth(),
+        bodyPadding = PaddingValues(0.dp),
+        bodyFillHeight = false,
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PdaSeg(
+                selected = transport,
+                options = listOf(
+                    PdaSegOption.of("tcp", "TCP/IP"),
+                    PdaSegOption.of("rs232", "RS232"),
+                ),
+                onSelect = onTransportChange,
+                height = 26.dp,
+            )
+            VerticalDivider()
+            Text("Host", fontSize = 11.sp, color = c.ink3, fontWeight = FontWeight.Medium)
+            PdaTextField(
+                value = host,
+                onValueChange = onHostChange,
+                modifier = Modifier.width(130.dp),
+                mono = true,
+                height = 26.dp,
+            )
+            Text("Port", fontSize = 11.sp, color = c.ink3, fontWeight = FontWeight.Medium)
+            PdaTextField(
+                value = port,
+                onValueChange = onPortChange,
+                modifier = Modifier.width(70.dp),
+                mono = true,
+                height = 26.dp,
+            )
+            Text("Client", fontSize = 11.sp, color = c.ink3, fontWeight = FontWeight.Medium)
+            PdaTextField(
+                value = client,
+                onValueChange = onClientChange,
+                modifier = Modifier.width(130.dp),
+                mono = true,
+                height = 26.dp,
+            )
+            PdaBtn(label = "Listen", onClick = onListen, size = PdaBtnSize.Small)
+            PdaBtn(
+                label = if (connected) "Close" else "Connect",
+                onClick = onConnectToggle,
+                size = PdaBtnSize.Small,
+                variant = PdaBtnVariant.Primary,
+                leadingIcon = {
+                    if (connected) Icon(Icons.Outlined.Stop, null, Modifier.size(12.dp))
+                    else Icon(Icons.Outlined.Power, null, Modifier.size(12.dp))
+                },
+            )
+            VerticalDivider()
+            PdaCheckChip("One Txn", oneTxn, onOneTxnToggle)
+            PdaCheckChip("SSL", useSsl, onSslToggle)
+            PdaCheckChip("ClientAuth", clientAuth, onClientAuthToggle)
+            Box(Modifier.weight(1f))
+            PdaPill(
+                text = if (connected) "Connected · $host:$port" else "Disconnected · $host:$port",
+                kind = if (connected) PdaPillKind.Green else PdaPillKind.Red,
+                showDot = true,
+            )
+            Text(
+                text = "RTT 14ms · TX 312 · RX 309",
+                fontSize = 11.sp,
+                color = c.ink4,
+                fontFamily = pdaFonts().mono,
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Small UI primitives
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun StatusDotInline(color: androidx.compose.ui.graphics.Color) {
+    Box(Modifier.size(6.dp).clip(CircleShape).background(color))
+}
+
+@Composable
+private fun VerticalDivider() {
+    val c = pdaColors()
+    Box(Modifier.width(1.dp).height(18.dp).background(c.hairline))
+}
+
+// ---------------------------------------------------------------------------
+// Helpers — parse/rebuild structured "Bit N = value" lines for display
+// ---------------------------------------------------------------------------
+
+private data class StructuredLine(
+    val bitNo: Int?,
+    val name: String,
+    val value: String,
+    val isMtiOrBitmap: Boolean,
+)
+
+private val MESSAGE_LINE = Regex("""^Message\s*=\s*(\S.*?)\s*$""", RegexOption.IGNORE_CASE)
+private val BITMAP_LINE = Regex("""^Bitmap\s*=\s*(.*?)\s*$""", RegexOption.IGNORE_CASE)
+private val BIT_LINE = Regex("""^Bit\s+(\d+)\s*=\s*(.*?)\s*$""", RegexOption.IGNORE_CASE)
+
+private fun parseStructuredLine(line: String): StructuredLine? {
+    val trimmed = line.trim()
+    if (trimmed.isEmpty()) return null
+    MESSAGE_LINE.matchEntire(trimmed)?.let {
+        return StructuredLine(null, "Message", it.groupValues[1], isMtiOrBitmap = true)
+    }
+    BITMAP_LINE.matchEntire(trimmed)?.let {
+        return StructuredLine(null, "Bitmap", it.groupValues[1], isMtiOrBitmap = true)
+    }
+    BIT_LINE.matchEntire(trimmed)?.let {
+        val bit = it.groupValues[1].toInt()
+        return StructuredLine(bit, bitFriendlyName(bit), it.groupValues[2], isMtiOrBitmap = false)
+    }
+    return null
+}
+
+private fun rebuildStructuredLine(original: String, newValue: String): String {
+    val trimmed = original.trim()
+    MESSAGE_LINE.matchEntire(trimmed)?.let { return "Message = $newValue" }
+    BITMAP_LINE.matchEntire(trimmed)?.let { return "Bitmap = $newValue" }
+    BIT_LINE.matchEntire(trimmed)?.let {
+        val bit = it.groupValues[1].toInt()
+        return "Bit $bit = $newValue"
+    }
+    return original
+}
+
+private fun parsedBitsCount(structured: String): Int {
+    if (structured.isBlank()) return 0
+    return structured.lines().count { BIT_LINE.matches(it.trim()) }
+}
+
+private fun extractMti(structured: String): String {
+    if (structured.isBlank()) return "----"
+    for (line in structured.lines()) {
+        MESSAGE_LINE.matchEntire(line.trim())?.let { return it.groupValues[1] }
+    }
+    return "----"
+}
+
+/** Shorthand human names for the bits we're likely to render. */
+private fun bitFriendlyName(bit: Int): String = when (bit) {
+    2 -> "PAN"
+    3 -> "Processing Code"
+    4 -> "Amount, Transaction"
+    11 -> "STAN"
+    12 -> "Time, Local"
+    13 -> "Date, Local"
+    14 -> "Date, Expiration"
+    22 -> "POS Entry Mode"
+    24 -> "Function Code"
+    25 -> "POS Cond. Code"
+    37 -> "Retrieval Reference"
+    38 -> "Authorization ID"
+    39 -> "Response Code"
+    41 -> "Terminal ID"
+    42 -> "Card Acceptor ID"
+    49 -> "Currency Code"
+    54 -> "Additional Amounts"
+    55 -> "ICC Data"
+    57 -> "Reserved (national)"
+    64 -> "MAC"
+    else -> "Bit $bit"
 }
 
 private fun errorMessageOf(t: Throwable): String = t.message ?: t.javaClass.simpleName

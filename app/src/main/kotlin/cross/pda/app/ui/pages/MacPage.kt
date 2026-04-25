@@ -1,21 +1,27 @@
 package cross.pda.app.ui.pages
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,152 +30,432 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cross.pda.app.logs.LogLevel
+import cross.pda.app.ui.components.PdaBtn
+import cross.pda.app.ui.components.PdaBtnSize
+import cross.pda.app.ui.components.PdaCheckChip
+import cross.pda.app.ui.components.PdaPill
+import cross.pda.app.ui.components.PdaPillKind
+import cross.pda.app.ui.components.PdaSeg
+import cross.pda.app.ui.components.PdaSegOption
+import cross.pda.app.ui.components.PdaTextArea
+import cross.pda.app.ui.components.PdaTextField
+import cross.pda.app.ui.components.PdaToolbar
+import cross.pda.app.ui.theme.pdaColors
+import cross.pda.app.ui.theme.pdaFonts
 import cross.pda.crypto.MacCipher
 import cross.pda.crypto.MacPadding
 
 /**
- * Mac tab: compute CBC-MAC / Fast MAC / XOR MAC / ANSI X9.19 Retail MAC / UnionPay MAC.
+ * Mac tab — `mac.jsx :: MacScreen` translated to Compose.
  *
- * Business logic lives in [MacPageState]; this Composable only binds inputs.
- * Cipher picker is hidden for X9.19 Retail (DES-only). IV field is hidden for
- * Fast MAC. The `ICC Mac` checkbox appears only for X9.19 Retail, and the
- * `Bcd2Asc` checkbox only for CUP MAC.
+ * Layout:
+ *  * `PdaToolbar` showing the active mode/type and a Hex/ASCII view selector.
+ *  * "Data:" header strip (length pill + Paste/Clear), then a tall hex
+ *    `PdaTextArea` filling remaining vertical space.
+ *  * Bottom 5-column param panel: Key+Type | Mode | Options | Go | IV+Result.
+ *
+ * Wires through [MacPageState.compute]; see the mapping helpers at the bottom
+ * for how the radio labels translate into engine enums.
  */
 @Composable
 fun MacPage(onLog: (LogLevel, String) -> Unit) {
-    var macMode by remember { mutableStateOf(MacPageState.Mode.CBC) }
-    var cipher by remember { mutableStateOf(MacCipher.AES) }
-    var padding by remember { mutableStateOf(MacPadding.ISO9797_METHOD_1) }
+    val c = pdaColors()
+
+    var dataView by remember { mutableStateOf("hex") }
+    var data by remember {
+        mutableStateOf(
+            "60 00 00 00 00 02 00 72 3C 44 81 28 E0 9A 00 00 00 00 00 02 80 00\n" +
+                "16 62 25 88 88 88 88 88 88 00 00 00 00 00 00 00 00 12 80",
+        )
+    }
+    var key by remember { mutableStateOf("E9911A4062EFAEE3") }
+    var iv by remember { mutableStateOf("0000000000000000") }
+    var type by remember { mutableStateOf("des") } // des | sm4 | 3des
+    var mode by remember { mutableStateOf("x919") } // none | xor | x919 | cup | cbc
     var iccMac by remember { mutableStateOf(false) }
-    var bcd2Asc by remember { mutableStateOf(false) }
-    var keyHex by remember { mutableStateOf("") }
-    var ivHex by remember { mutableStateOf("") }
-    var dataHex by remember { mutableStateOf("") }
-    var outputHex by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    var x952 by remember { mutableStateOf(false) }
+    var bcd2asc by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf("5A 7B 91 03 8E DC 22 1F") }
+    var resultOk by remember { mutableStateOf(true) }
 
-    val scroll = rememberScrollState()
+    val dataLen = data.replace(Regex("\\s+"), "").length / 2
+    val keyLen = key.replace(Regex("\\s+"), "").length / 2
 
-    Column(
-        Modifier.fillMaxSize().padding(16.dp).verticalScroll(scroll),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("Message Authentication Code", style = MaterialTheme.typography.headlineSmall)
+    val subtitle = buildString {
+        append(type.uppercase())
+        append(" · ")
+        append(mode.uppercase())
+        if (iccMac) append(" · ICC")
+        if (x952) append(" · X9.52")
+        if (bcd2asc) append(" · BCD→ASC")
+    }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            EnumDropdown("Mode", macMode, MacPageState.Mode.entries.toList()) { macMode = it }
-            if (macMode != MacPageState.Mode.X9_19_RETAIL) {
-                EnumDropdown("Cipher", cipher, MacCipher.entries.toList()) { cipher = it }
-            }
-            EnumDropdown("Padding", padding, MacPadding.entries.toList()) { padding = it }
-        }
-
-        if (macMode == MacPageState.Mode.X9_19_RETAIL ||
-            macMode == MacPageState.Mode.CUP
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (macMode == MacPageState.Mode.X9_19_RETAIL) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = iccMac, onCheckedChange = { iccMac = it })
-                        Spacer(Modifier.width(4.dp))
-                        Text("ICC Mac (prepend 0x80 before padding)")
-                    }
-                }
-                if (macMode == MacPageState.Mode.CUP) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = bcd2Asc, onCheckedChange = { bcd2Asc = it })
-                        Spacer(Modifier.width(4.dp))
-                        Text("Bcd2Asc (return first half-block as ASCII hex)")
-                    }
-                }
-            }
-        }
-
-        OutlinedTextField(
-            value = keyHex,
-            onValueChange = { keyHex = it },
-            label = { Text(keyLabel(macMode)) },
-            modifier = Modifier.fillMaxWidth(),
+    val onCompute = {
+        val r = MacPageState.compute(
+            macMode = mapMacMode(mode),
+            cipher = mapMacCipher(type),
+            keyHex = key,
+            ivHex = iv,
+            dataHex = data,
+            padding = MacPadding.ISO9797_METHOD_2,
+            iccMacPadding = iccMac,
+            bcd2Asc = bcd2asc,
         )
-
-        if (macMode != MacPageState.Mode.FAST) {
-            OutlinedTextField(
-                value = ivHex,
-                onValueChange = { ivHex = it },
-                label = { Text("IV (hex, optional; defaults to zero)") },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        OutlinedTextField(
-            value = dataHex,
-            onValueChange = { dataHex = it },
-            label = { Text("Data (hex)") },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp),
+        r.fold(
+            onSuccess = { hex ->
+                result = formatHex(hex)
+                resultOk = true
+                onLog(LogLevel.INFO, "Mac $mode/$type: $hex")
+            },
+            onFailure = { err ->
+                result = ""
+                resultOk = false
+                onLog(LogLevel.ERROR, "Mac $mode/$type: ${err.message ?: err.javaClass.simpleName}")
+            },
         )
+    }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                MacPageState.compute(
-                    macMode = macMode,
-                    cipher = cipher,
-                    keyHex = keyHex,
-                    ivHex = ivHex,
-                    dataHex = dataHex,
-                    padding = padding,
-                    iccMacPadding = iccMac,
-                    bcd2Asc = bcd2Asc,
-                ).fold(
-                    onSuccess = {
-                        outputHex = it
-                        error = null
-                        onLog(LogLevel.INFO, "Mac ${macMode.name}: $it")
-                    },
-                    onFailure = {
-                        outputHex = ""
-                        error = errorMessageOf(it)
-                        onLog(LogLevel.ERROR, "Mac ${macMode.name}: ${errorMessageOf(it)}")
-                    },
+    Column(Modifier.fillMaxSize().background(c.bg)) {
+        PdaToolbar(
+            title = "MAC calculation",
+            sub = subtitle,
+            leading = {
+                PdaSeg(
+                    selected = dataView,
+                    options = listOf(
+                        PdaSegOption.of("hex", "Hex"),
+                        PdaSegOption.of("ascii", "ASCII"),
+                    ),
+                    onSelect = { dataView = it },
                 )
-            }) { Text("Compute MAC") }
-
-            OutlinedButton(onClick = {
-                keyHex = ""; ivHex = ""; dataHex = ""; outputHex = ""
-                error = null
-                iccMac = false
-                bcd2Asc = false
-            }) { Text("Clear") }
-        }
-
-        OutlinedTextField(
-            value = outputHex,
-            onValueChange = {},
-            label = { Text("MAC (hex)") },
-            readOnly = true,
-            modifier = Modifier.fillMaxWidth(),
+            },
         )
 
-        error?.let {
+        // ── Data header row ──────────────────────────────────────────────
+        Row(
+            Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Text(
-                text = it,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
+                "Data:",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = c.ink2,
+                modifier = Modifier.width(50.dp),
+            )
+            PdaPill("Length $dataLen", kind = PdaPillKind.Violet)
+            Text("Hex bytes, whitespace ignored", fontSize = 11.sp, color = c.ink4)
+            Box(Modifier.weight(1f))
+            PdaBtn(
+                label = "Paste",
+                onClick = {},
+                size = PdaBtnSize.Small,
+                leadingIcon = {
+                    Icon(
+                        Icons.Outlined.ContentCopy,
+                        null,
+                        tint = c.ink3,
+                        modifier = Modifier.size(12.dp),
+                    )
+                },
+            )
+            PdaBtn(
+                label = "Clear",
+                onClick = { data = "" },
+                size = PdaBtnSize.Small,
+                leadingIcon = {
+                    Icon(
+                        Icons.Outlined.Delete,
+                        null,
+                        tint = c.ink3,
+                        modifier = Modifier.size(12.dp),
+                    )
+                },
             )
         }
+
+        // ── Data textarea (fills remaining height) ───────────────────────
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(start = 22.dp, end = 22.dp, top = 8.dp),
+        ) {
+            PdaTextArea(
+                value = data,
+                onValueChange = { data = it },
+                modifier = Modifier.fillMaxSize(),
+                mono = true,
+                placeholder = if (data.isBlank()) "Please input source data" else null,
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // ── Bottom 5-column params panel ─────────────────────────────────
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(c.surface)
+                .border(1.dp, c.hairline, RoundedCornerShape(10.dp)),
+        ) {
+            Row(Modifier.fillMaxWidth()) {
+                // Col 1 — Key + Type
+                MacParamCol(modifier = Modifier.weight(1.1f), borderRight = true) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Key", fontSize = 11.5f.sp, fontWeight = FontWeight.SemiBold, color = c.ink2)
+                        Text(
+                            "Length: $keyLen",
+                            fontSize = 10.5f.sp,
+                            color = c.ink4,
+                            fontFamily = pdaFonts().mono,
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    PdaTextField(value = key, onValueChange = { key = it.uppercase() }, mono = true)
+                    Spacer(Modifier.height(12.dp))
+                    SectionLabel("Type")
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+                            RadioRow("DES", selected = type == "des") { type = "des" }
+                            RadioRow("3DES", selected = type == "3des") { type = "3des" }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+                            RadioRow("SM4", selected = type == "sm4") { type = "sm4" }
+                        }
+                    }
+                }
+
+                // Col 2 — Mode
+                MacParamCol(modifier = Modifier.weight(0.9f), borderRight = true) {
+                    SectionLabel("Mode")
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+                            RadioRow("None", selected = mode == "none") { mode = "none" }
+                            RadioRow("X9.19", selected = mode == "x919") { mode = "x919" }
+                            RadioRow("CBC", selected = mode == "cbc") { mode = "cbc" }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+                            RadioRow("Xor", selected = mode == "xor") { mode = "xor" }
+                            RadioRow("CUP", selected = mode == "cup") { mode = "cup" }
+                        }
+                    }
+                }
+
+                // Col 3 — Options
+                MacParamCol(modifier = Modifier.weight(0.9f), borderRight = true) {
+                    SectionLabel("Options")
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        PdaCheckChip(label = "ICC Mac", checked = iccMac, onClick = { iccMac = !iccMac })
+                        PdaCheckChip(label = "X9.52", checked = x952, onClick = { x952 = !x952 })
+                        PdaCheckChip(label = "Bcd2Asc", checked = bcd2asc, onClick = { bcd2asc = !bcd2asc })
+                    }
+                }
+
+                // Col 4 — Go
+                Box(
+                    Modifier
+                        .width(60.dp)
+                        .fillMaxHeight()
+                        .padding(horizontal = 8.dp, vertical = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    GoButton(onClick = onCompute)
+                }
+
+                Box(Modifier.fillMaxHeight().width(1.dp).background(c.hairline))
+
+                // Col 5 — IV + Result
+                MacParamCol(modifier = Modifier.weight(1.2f), borderRight = false) {
+                    SectionLabel("Initial Vector")
+                    PdaTextField(
+                        value = iv,
+                        onValueChange = { iv = it.uppercase() },
+                        mono = true,
+                        height = 28.dp,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        SectionLabelInline("Result")
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(
+                                Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (resultOk) c.green else c.red),
+                            )
+                            Text(
+                                if (resultOk) "OK" else "ERR",
+                                fontSize = 10.5f.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (resultOk) c.green else c.red,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(c.surface2)
+                            .border(1.dp, c.hairline, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(
+                            text = result,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = c.ink,
+                            fontFamily = pdaFonts().mono,
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
     }
 }
 
-private fun keyLabel(mode: MacPageState.Mode): String = when (mode) {
-    MacPageState.Mode.X9_19_RETAIL ->
-        "Key (hex — 8 = DES, 16 = 2-key 3DES, 24 = X9.52 3-key 3DES)"
-    MacPageState.Mode.XOR -> "Key (hex, not used in XOR mode — leave blank if you like)"
-    else -> "Key (hex)"
+@Composable
+private fun MacParamCol(
+    modifier: Modifier,
+    borderRight: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val c = pdaColors()
+    Row(modifier.fillMaxHeight()) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            content()
+        }
+        if (borderRight) Box(Modifier.fillMaxHeight().width(1.dp).background(c.hairline))
+    }
 }
 
-/** Falls back to the exception class name when `message` happens to be null. */
-private fun errorMessageOf(t: Throwable): String = t.message ?: t.javaClass.simpleName
+@Composable
+private fun SectionLabel(text: String) {
+    val c = pdaColors()
+    Text(
+        text.uppercase(),
+        fontSize = 10.5f.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = c.ink3,
+        letterSpacing = 0.5f.sp,
+        modifier = Modifier.padding(bottom = 6.dp),
+    )
+}
+
+@Composable
+private fun SectionLabelInline(text: String) {
+    val c = pdaColors()
+    Text(
+        text.uppercase(),
+        fontSize = 10.5f.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = c.ink3,
+        letterSpacing = 0.5f.sp,
+    )
+}
+
+@Composable
+private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    val c = pdaColors()
+    Row(
+        Modifier
+            .clickable { onClick() }
+            .padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier
+                .size(13.dp)
+                .clip(CircleShape)
+                .background(c.surface)
+                .border(1.5.dp, if (selected) c.accent else c.hairlineStrong, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Box(
+                    Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(c.accent),
+                )
+            }
+        }
+        Text(label, fontSize = 12.sp, color = c.ink2)
+    }
+}
+
+@Composable
+private fun GoButton(onClick: () -> Unit) {
+    val c = pdaColors()
+    Column(
+        Modifier
+            .size(56.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(c.accent)
+            .clickable { onClick() },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            Icons.Outlined.Bolt,
+            null,
+            tint = Color.White,
+            modifier = Modifier.size(14.dp),
+        )
+        Spacer(Modifier.height(2.dp))
+        Text("Go", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
+    }
+}
+
+// ─── Mapping helpers ──────────────────────────────────────────────────────
+
+private fun mapMacMode(mode: String): MacPageState.Mode = when (mode) {
+    "cbc" -> MacPageState.Mode.CBC
+    "x919" -> MacPageState.Mode.X9_19_RETAIL
+    "cup" -> MacPageState.Mode.CUP
+    "xor" -> MacPageState.Mode.XOR
+    "none" -> MacPageState.Mode.FAST // closest no-IV, single-pass option
+    else -> MacPageState.Mode.CBC
+}
+
+private fun mapMacCipher(type: String): MacCipher = when (type) {
+    "des" -> MacCipher.DES
+    "3des" -> MacCipher.TDES
+    "sm4" -> MacCipher.SM4
+    else -> MacCipher.TDES
+}
+
+/** Group the engine's contiguous hex output into space-separated bytes. */
+private fun formatHex(hex: String): String {
+    val clean = hex.replace(Regex("\\s+"), "").uppercase()
+    if (clean.isEmpty()) return ""
+    return clean.chunked(2).joinToString(" ")
+}
