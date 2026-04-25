@@ -1,7 +1,10 @@
 package cross.pda.app
 
+import cross.pda.storage.BitDataDao
 import cross.pda.storage.Database
 import cross.pda.storage.Iso8583FieldDao
+import cross.pda.storage.RspRuleDao
+import cross.pda.storage.RuleDataDao
 import cross.pda.storage.SysParamDao
 
 /**
@@ -19,6 +22,9 @@ class AppServices(val database: Database) : AutoCloseable {
 
     val sysParamDao: SysParamDao get() = SysParamDao(database)
     val iso8583FieldDao: Iso8583FieldDao get() = Iso8583FieldDao(database)
+    val rspRuleDao: RspRuleDao get() = RspRuleDao(database)
+    val ruleDataDao: RuleDataDao get() = RuleDataDao(database)
+    val bitDataDao: BitDataDao get() = BitDataDao(database)
 
     /**
      * Id of the first row in `t_sysparam` (BMI after first-launch
