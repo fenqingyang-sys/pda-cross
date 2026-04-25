@@ -34,10 +34,10 @@ private fun rule(
     msgCode = msgCode,
     procCode = procCode,
     bitNo = bitNo,
-    criteria = criteria,
-    length = length,
     offset = offset,
-    data = data,
+    length = length,
+    criteria = criteria,
+    value = data,
     dataId = dataId,
 )
 
@@ -53,7 +53,7 @@ class RspRuleMatcherTest : StringSpec({
         }
     }
 
-    "normal rule matches when bit bytes equal rule.data" {
+    "normal rule matches when bit bytes equal rule.value" {
         Database.inMemory().use { db ->
             val dao = RspRuleDao(db)
             dao.upsert(

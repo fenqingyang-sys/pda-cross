@@ -13,9 +13,9 @@ import java.util.TimeZone
  * [Iso8583Message] given a request.
  *
  * For every row returned by [BitDataDao.listForDataset], the generator
- * dispatches on [BitDataRow.type] (interpreted via [BitDataType]) and
+ * dispatches on [BitDataRow.genrule] (interpreted via [BitDataType]) and
  * produces the field bytes for the row's `bitNo`. Bit 0 is treated
- * specially: its `data` column is an ASCII 4-digit MTI that overrides
+ * specially: its `bitdata` column is an ASCII 4-digit MTI that overrides
  * the response MTI. Bit 1 is skipped because the ISO 8583 packer
  * re-computes the secondary bitmap. If no bit 0 row exists, the
  * response MTI defaults to the request's MTI + `0x10` (the usual
@@ -46,8 +46,8 @@ class BitDataGenerator(
      * Build a response [Iso8583Message] for the given `(paramId, dataId)`.
      *
      * @throws GenerateException when a row requires a bit absent from
-     *   [request] (ECHO), when its `data` column is malformed (e.g.
-     *   bad hex for FIXED), or when its `type` column is unrecognised.
+     *   [request] (ECHO), when its `bitdata` column is malformed (e.g.
+     *   bad hex for FIXED), or when its `genrule` column is unrecognised.
      */
     fun generate(request: Iso8583Message, paramId: Int, dataId: Int): Iso8583Message {
         val rows = bitDataDao.listForDataset(paramId, dataId)
@@ -101,10 +101,10 @@ class BitDataGenerator(
      * would mask misconfigured datasets.
      */
     private fun resolveResponseMti(row: BitDataRow): String {
-        val candidate = row.data
+        val candidate = row.bitdata
         if (candidate.length != 4 || candidate.any { it !in '0'..'9' }) {
             throw GenerateException(
-                "Bit 0 row must carry a 4-digit ASCII MTI, got '${row.data}'"
+                "Bit 0 row must carry a 4-digit ASCII MTI, got '${row.bitdata}'"
             )
         }
         return candidate
@@ -115,10 +115,10 @@ class BitDataGenerator(
     // ------------------------------------------------------------------
 
     private fun generateField(row: BitDataRow, effectiveBit: Int, request: Iso8583Message): ByteArray? {
-        val type = BitDataType.fromCode(row.type)
+        val type = BitDataType.fromCode(row.genrule)
         if (!type.supported) {
             throw GenerateException(
-                "BitData type $type (code=${row.type}) is not supported in Wave 2 " +
+                "BitData type $type (code=${row.genrule}) is not supported in Wave 2 " +
                     "(bit=$effectiveBit)"
             )
         }
@@ -136,16 +136,16 @@ class BitDataGenerator(
     }
 
     private fun decodeFixed(row: BitDataRow, effectiveBit: Int): ByteArray {
-        if (row.data.isEmpty()) {
+        if (row.bitdata.isEmpty()) {
             throw GenerateException(
                 "FIXED row for bit $effectiveBit has empty hex data"
             )
         }
         return try {
-            HexBytes.decode(row.data)
+            HexBytes.decode(row.bitdata)
         } catch (t: IllegalArgumentException) {
             throw GenerateException(
-                "FIXED row for bit $effectiveBit has malformed hex '${row.data}': ${t.message}",
+                "FIXED row for bit $effectiveBit has malformed hex '${row.bitdata}': ${t.message}",
                 t,
             )
         }
@@ -161,7 +161,7 @@ class BitDataGenerator(
     }
 
     private fun formatTime(row: BitDataRow, effectiveBit: Int): ByteArray {
-        val pattern = row.data
+        val pattern = row.bitdata
         if (pattern.isBlank()) {
             throw GenerateException(
                 "TIME row for bit $effectiveBit has blank format pattern"
@@ -176,9 +176,9 @@ class BitDataGenerator(
     private fun bumpCounter(row: BitDataRow, effectiveBit: Int): ByteArray {
         val current = increaseCounters[effectiveBit]
         val next = if (current == null) {
-            val seed = row.data.trim().toLongOrNull()
+            val seed = row.bitdata.trim().toLongOrNull()
                 ?: throw GenerateException(
-                    "INCREASE row for bit $effectiveBit has non-numeric seed '${row.data}'"
+                    "INCREASE row for bit $effectiveBit has non-numeric seed '${row.bitdata}'"
                 )
             seed
         } else {

@@ -82,10 +82,10 @@ class RspRuleMatcher(private val dao: RspRuleDao) {
         }
         val end = rule.offset + rule.length
         if (end > bit.size) return false
-        val expected = parseHexToBytes(rule.data)
+        val expected = parseHexToBytes(rule.value)
         if (expected.size != rule.length) {
             throw MatchException(
-                "rule.data ('${rule.data}') decodes to ${expected.size} bytes but length=${rule.length} (${ruleId(rule)})"
+                "rule.value ('${rule.value}') decodes to ${expected.size} bytes but length=${rule.length} (${ruleId(rule)})"
             )
         }
         for (i in 0 until rule.length) {
@@ -95,13 +95,13 @@ class RspRuleMatcher(private val dao: RspRuleDao) {
     }
 
     private fun bitmapMatches(rule: RspRule, request: Iso8583Message): Boolean {
-        val mandatory = parseBitmapBits(rule.data)
+        val mandatory = parseBitmapBits(rule.value)
         return mandatory.all { it in request }
     }
 
     private fun extraBitMatches(rule: RspRule, request: Iso8583Message): Boolean {
         val hasBit = rule.bitNo in request
-        if (rule.data.isEmpty()) {
+        if (rule.value.isEmpty()) {
             // "If no data set, match the empty/nonexistent bit" — reports/12 §6.2
             return !hasBit
         }
@@ -114,10 +114,10 @@ class RspRuleMatcher(private val dao: RspRuleDao) {
         }
         val end = rule.offset + rule.length
         if (end > bit.size) return false
-        val expected = parseHexToBytes(rule.data)
+        val expected = parseHexToBytes(rule.value)
         if (expected.size != rule.length) {
             throw MatchException(
-                "rule.data ('${rule.data}') decodes to ${expected.size} bytes but length=${rule.length} (${ruleId(rule)})"
+                "rule.value ('${rule.value}') decodes to ${expected.size} bytes but length=${rule.length} (${ruleId(rule)})"
             )
         }
         for (i in 0 until rule.length) {

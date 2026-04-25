@@ -67,7 +67,7 @@ class BitDataGeneratorTest : StringSpec({
 
     "single FIXED row with hex data emits decoded bytes for that bit" {
         val (gen, db) = freshGenerator(
-            listOf(BitDataRow(paramId = 1, dataId = 1, bitNo = 2, type = FIXED, data = "1234"))
+            listOf(BitDataRow(paramId = 1, dataId = 1, bitNo = 2, genrule = FIXED, bitdata = "1234"))
         )
         try {
             val resp = gen.generate(msg("0200"), 1, 1)
@@ -219,7 +219,7 @@ class BitDataGeneratorTest : StringSpec({
 
     "unknown type code raises GenerateException whose message names the code" {
         val (gen, db) = freshGenerator(
-            listOf(BitDataRow(1, 1, 2, type = 9999, data = ""))
+            listOf(BitDataRow(1, 1, 2, genrule = 9999, bitdata = ""))
         )
         try {
             val ex = shouldThrow<GenerateException> { gen.generate(msg("0200"), 1, 1) }
@@ -229,7 +229,7 @@ class BitDataGeneratorTest : StringSpec({
 
     "reserved but unsupported type code (3 = TRACK) raises GenerateException" {
         val (gen, db) = freshGenerator(
-            listOf(BitDataRow(1, 1, 35, type = 3, data = ""))
+            listOf(BitDataRow(1, 1, 35, genrule = 3, bitdata = ""))
         )
         try {
             shouldThrow<GenerateException> { gen.generate(msg("0200"), 1, 1) }
