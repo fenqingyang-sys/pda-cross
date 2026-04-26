@@ -135,6 +135,50 @@ class Iso8583PackerTest : StringSpec({
         bytes shouldBe expected
     }
 
+    "LLVAR BINARY length prefix: 5 ASCII bytes -> 0x05 prefix (1 byte)" {
+        val specs = mapOf(
+            48 to BitSpec(DataType.ANS, LengthType.LLVAR, 99, Encoding.ASCII, Encoding.BINARY),
+        )
+        val payload = "hello".toByteArray(Charsets.US_ASCII)
+        val msg = Iso8583Message(mti = "0200", fields = mapOf(48 to payload))
+        val bytes = Iso8583Packer.pack(msg, specs)
+        val bitmap = Bitmap(setOf(48)).encode()
+        val expected = Hex.decode("0200") + bitmap + byteArrayOf(0x05) + payload
+        bytes shouldBe expected
+    }
+
+    "LLVAR BINARY round-trip: pack then unpack returns original message" {
+        val specs = mapOf(
+            48 to BitSpec(DataType.ANS, LengthType.LLVAR, 99, Encoding.ASCII, Encoding.BINARY),
+        )
+        val msg = Iso8583Message(
+            mti = "0200",
+            fields = mapOf(48 to "hello".toByteArray(Charsets.US_ASCII)),
+        )
+        Iso8583Unpacker.unpack(Iso8583Packer.pack(msg, specs), specs) shouldBe msg
+    }
+
+    "LLLVAR BINARY length prefix: length 256 -> 0x01 0x00 (2 bytes)" {
+        val specs = mapOf(
+            48 to BitSpec(DataType.ANS, LengthType.LLLVAR, 999, Encoding.ASCII, Encoding.BINARY),
+        )
+        val payload = ByteArray(256) { ('A'.code + (it % 26)).toByte() }
+        val msg = Iso8583Message(mti = "0200", fields = mapOf(48 to payload))
+        val bytes = Iso8583Packer.pack(msg, specs)
+        val bitmap = Bitmap(setOf(48)).encode()
+        val expected = Hex.decode("0200") + bitmap + byteArrayOf(0x01, 0x00) + payload
+        bytes shouldBe expected
+    }
+
+    "LLLVAR BINARY round-trip: pack then unpack returns original message" {
+        val specs = mapOf(
+            48 to BitSpec(DataType.ANS, LengthType.LLLVAR, 999, Encoding.ASCII, Encoding.BINARY),
+        )
+        val payload = ByteArray(256) { ('A'.code + (it % 26)).toByte() }
+        val msg = Iso8583Message(mti = "0200", fields = mapOf(48 to payload))
+        Iso8583Unpacker.unpack(Iso8583Packer.pack(msg, specs), specs) shouldBe msg
+    }
+
     "LLLVAR BCD length prefix: length 123 -> 0x01 0x23 (2 bytes)" {
         val specs = mapOf(
             55 to BitSpec(DataType.B, LengthType.LLLVAR, 999, Encoding.BINARY, Encoding.BCD),

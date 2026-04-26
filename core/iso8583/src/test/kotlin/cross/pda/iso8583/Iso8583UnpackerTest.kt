@@ -134,6 +134,50 @@ class Iso8583UnpackerTest : StringSpec({
         msg[48]!!.contentEquals("hello".toByteArray(US_ASCII)) shouldBe true
     }
 
+    "unpacks an LLVAR-BINARY field (1-byte big-endian length prefix)" {
+        // length 5 -> 0x05; payload = 5 ASCII bytes "hello"
+        val wireHex = buildString {
+            append("0200")
+            append("0000000000010000")        // bit 48
+            append("05")                      // LLVAR BINARY length = 0x05 = 5
+            append("68656C6C6F")              // "hello"
+        }
+        val bytes = Hex.decode(wireHex)
+        val specs = mapOf(
+            48 to BitSpec(
+                dataType = DataType.ANS,
+                lengthType = LengthType.LLVAR,
+                maxLength = 99,
+                dataEncoding = Encoding.ASCII,
+                lengthEncoding = Encoding.BINARY,
+            ),
+        )
+        val msg = Iso8583Unpacker.unpack(bytes, specs)
+        msg[48]!!.contentEquals("hello".toByteArray(US_ASCII)) shouldBe true
+    }
+
+    "unpacks an LLLVAR-BINARY field (2-byte big-endian length prefix, length 256)" {
+        // length 256 -> 0x01 0x00; payload = 256 ASCII bytes (cycling)
+        val payload = ByteArray(256) { ('A'.code + (it % 26)).toByte() }
+        val wireHex = buildString {
+            append("0200")
+            append("0000000000010000")        // bit 48
+            append("0100")                    // LLLVAR BINARY length = 256 BE
+        }
+        val bytes = Hex.decode(wireHex) + payload
+        val specs = mapOf(
+            48 to BitSpec(
+                dataType = DataType.ANS,
+                lengthType = LengthType.LLLVAR,
+                maxLength = 999,
+                dataEncoding = Encoding.ASCII,
+                lengthEncoding = Encoding.BINARY,
+            ),
+        )
+        val msg = Iso8583Unpacker.unpack(bytes, specs)
+        msg[48]!!.contentEquals(payload) shouldBe true
+    }
+
     "unpacks an LLLVAR-BCD field (stored as 4 BCD digits with leading zero)" {
         // LLLVAR BCD: 2 bytes -> "0xyz" with leading 0 nibble. Length = 5 -> "0005" -> 00 05.
         val wireHex = buildString {
