@@ -29,6 +29,15 @@ object MacPageState {
      */
     val LEGACY_PDA_PADDING: MacPadding = MacPadding.ISO9797_METHOD_1
 
+    const val ICC_MAC_TOOLTIP: String =
+        "ICC Mac: X9.19 前先在数据末尾追加 0x80，再按老 PDA 的 zero padding 补齐；常用于 ICC/EMV MAC 兼容。"
+
+    const val X952_TOOLTIP: String =
+        "X9.52: 3DES 使用 24-byte (3-key) 密钥；不选时使用 16-byte (2-key) 3DES。只影响 3DES。"
+
+    const val BCD2ASC_TOOLTIP: String =
+        "Bcd2Asc: CUP MAC 输出时取结果前半块并转成大写 ASCII HEX，便于需要明文十六进制 MAC 的报文。"
+
     fun computeLegacyPda(
         macMode: Mode,
         cipher: MacCipher,

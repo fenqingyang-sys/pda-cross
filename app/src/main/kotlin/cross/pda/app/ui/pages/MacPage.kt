@@ -242,9 +242,24 @@ fun MacPage(onLog: (LogLevel, String) -> Unit) {
                 MacParamCol(modifier = Modifier.weight(0.9f), borderRight = true) {
                     SectionLabel("Options")
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        PdaCheckChip(label = "ICC Mac", checked = iccMac, onClick = { iccMac = !iccMac })
-                        X952CheckChip(checked = x952, onClick = { x952 = !x952 })
-                        PdaCheckChip(label = "Bcd2Asc", checked = bcd2asc, onClick = { bcd2asc = !bcd2asc })
+                        TooltipCheckChip(
+                            label = "ICC Mac",
+                            checked = iccMac,
+                            tooltip = MacPageState.ICC_MAC_TOOLTIP,
+                            onClick = { iccMac = !iccMac },
+                        )
+                        TooltipCheckChip(
+                            label = "X9.52",
+                            checked = x952,
+                            tooltip = MacPageState.X952_TOOLTIP,
+                            onClick = { x952 = !x952 },
+                        )
+                        TooltipCheckChip(
+                            label = "Bcd2Asc",
+                            checked = bcd2asc,
+                            tooltip = MacPageState.BCD2ASC_TOOLTIP,
+                            onClick = { bcd2asc = !bcd2asc },
+                        )
                     }
                 }
 
@@ -323,7 +338,12 @@ fun MacPage(onLog: (LogLevel, String) -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun X952CheckChip(checked: Boolean, onClick: () -> Unit) {
+private fun TooltipCheckChip(
+    label: String,
+    checked: Boolean,
+    tooltip: String,
+    onClick: () -> Unit,
+) {
     val c = pdaColors()
     TooltipArea(
         tooltip = {
@@ -336,7 +356,7 @@ private fun X952CheckChip(checked: Boolean, onClick: () -> Unit) {
                     .padding(horizontal = 10.dp, vertical = 7.dp),
             ) {
                 Text(
-                    "X9.52: 3DES 使用 24-byte (3-key) 密钥；不选时使用 16-byte (2-key) 3DES。只影响 3DES。",
+                    tooltip,
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     color = c.ink2,
@@ -344,7 +364,7 @@ private fun X952CheckChip(checked: Boolean, onClick: () -> Unit) {
             }
         },
     ) {
-        PdaCheckChip(label = "X9.52", checked = checked, onClick = onClick)
+        PdaCheckChip(label = label, checked = checked, onClick = onClick)
     }
 }
 

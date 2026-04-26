@@ -70,6 +70,14 @@ class MacPageStateTest : StringSpec({
         result.getOrThrow().length shouldBe 16
     }
 
+    "MAC option tooltips explain the legacy checkboxes" {
+        MacPageState.ICC_MAC_TOOLTIP should contain("0x80")
+        MacPageState.ICC_MAC_TOOLTIP should contain("X9.19")
+        MacPageState.X952_TOOLTIP should contain("24-byte")
+        MacPageState.BCD2ASC_TOOLTIP should contain("CUP")
+        MacPageState.BCD2ASC_TOOLTIP should contain("ASCII")
+    }
+
     // ---- CBC-MAC ------------------------------------------------------------
 
     "CBC-MAC with AES matches the Phase 3b single-block AES KAT" {
