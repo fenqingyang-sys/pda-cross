@@ -316,4 +316,30 @@ class NacAutoResponderTest : StringSpec({
             sleepCalls shouldHaveSize 0
         }
     }
+
+    "autoEnabled=false short-circuits before matcher and emits Skipped" {
+        Database.inMemory().use { db ->
+            seed(db)
+            val events = mutableListOf<NacResponderEvent>()
+            val responder = NacAutoResponder(
+                paramId = PARAM,
+                fieldDao = Iso8583FieldDao(db),
+                rspRuleDao = RspRuleDao(db),
+                bitDataDao = BitDataDao(db),
+                macProvider = MacProvider { ByteArray(8) },
+                onEvent = { events.add(it) },
+                autoEnabled = { false },
+            )
+            val request = packRequest()
+
+            val ex = shouldThrow<AutoDisabledException> { responder.respond(request) }
+            ex.mti shouldBe MTI_REQ
+
+            events shouldHaveSize 2
+            events[0].shouldBeInstanceOf<NacResponderEvent.Request>()
+            events[1].shouldBeInstanceOf<NacResponderEvent.Skipped>()
+            (events[1] as NacResponderEvent.Skipped).reason shouldBe
+                NacResponderEvent.Skipped.SkipReason.AUTO_DISABLED
+        }
+    }
 })
