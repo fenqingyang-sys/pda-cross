@@ -202,6 +202,10 @@ object Iso8583Packer {
      * that is, we pad the decimal string to an even number of digits with
      * a leading '0' before BCD-packing. This matches the "length 123 ->
      * 0x01 0x23" convention in the spec.
+     *
+     * BINARY prefixes are raw big-endian bytes: 1 byte for LLVAR (0..255),
+     * 2 bytes for LLLVAR (0..65535). LLLLVAR / LLLLLVAR with BINARY are
+     * rejected at construction by [BitSpec.init].
      */
     private fun encodeLengthPrefix(length: Int, width: Int, encoding: Encoding): ByteArray {
         val digitString = length.toString().padStart(width, '0')
@@ -215,9 +219,20 @@ object Iso8583Packer {
                 else "0$digitString"
                 Bcd.encode(evenDigits, padOnRight = true)
             }
-            Encoding.BINARY -> throw IllegalArgumentException(
-                "lengthEncoding=BINARY is not valid; use BCD or ASCII"
-            )
+            Encoding.BINARY -> when (width) {
+                2 -> {
+                    // LLVAR: 1 byte, 0..255. Caller's actualLen check (LLVAR_MAX_LENGTH=99)
+                    // already keeps us within the byte's range.
+                    byteArrayOf(length.toByte())
+                }
+                3 -> {
+                    // LLLVAR: 2 bytes big-endian, 0..65535. LLLVAR_MAX_LENGTH=999 fits.
+                    byteArrayOf(((length ushr 8) and 0xFF).toByte(), (length and 0xFF).toByte())
+                }
+                else -> throw IllegalArgumentException(
+                    "lengthEncoding=BINARY only supported for LLVAR/LLLVAR, got width=$width"
+                )
+            }
         }
     }
 }

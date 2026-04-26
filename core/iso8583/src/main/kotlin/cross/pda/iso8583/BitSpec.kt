@@ -95,12 +95,13 @@ data class BitSpec(
                 "BINARY encoding only valid for DataType.B, got $dataType"
             }
         }
-        // The length prefix of a variable-length field itself uses a
-        // decimal encoding (BCD or ASCII digits). BINARY for the prefix
-        // would be non-standard; reject it.
-        if (lengthType != LengthType.FIXED) {
+        // BINARY length encoding is supported for LLVAR (1 byte, 0..255) and
+        // LLLVAR (2 byte big-endian, 0..65535) — see Iso8583Unpacker. LLLLVAR
+        // and LLLLLVAR keep the throw path because the PDA never uses BINARY
+        // for those wider prefixes.
+        if (lengthType == LengthType.LLLLVAR || lengthType == LengthType.LLLLLVAR) {
             require(lengthEncoding != Encoding.BINARY) {
-                "lengthEncoding=BINARY is not valid; use BCD or ASCII"
+                "lengthEncoding=BINARY is not supported for $lengthType; use BCD or ASCII"
             }
         }
     }

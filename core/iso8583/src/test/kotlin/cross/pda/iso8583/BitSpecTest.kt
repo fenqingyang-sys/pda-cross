@@ -146,30 +146,29 @@ class BitSpecTest : StringSpec({
         }
     }
 
-    // ---- Rejects BINARY length prefix on variable-length specs --------------
+    // ---- BINARY length prefix on variable-length specs ----------------------
 
-    "rejects BINARY lengthEncoding on LLVAR" {
-        shouldThrow<IllegalArgumentException> {
-            BitSpec(
-                dataType = DataType.N,
-                lengthType = LengthType.LLVAR,
-                maxLength = 19,
-                dataEncoding = Encoding.BCD,
-                lengthEncoding = Encoding.BINARY,
-            )
-        }
+    "accepts BINARY lengthEncoding on LLVAR (1 raw byte, 0..255)" {
+        // PDA uses BINARY length on Iso8583 LLVAR for the Recv "Hex Len" chip.
+        val spec = BitSpec(
+            dataType = DataType.N,
+            lengthType = LengthType.LLVAR,
+            maxLength = 19,
+            dataEncoding = Encoding.BCD,
+            lengthEncoding = Encoding.BINARY,
+        )
+        spec.lengthEncoding shouldBe Encoding.BINARY
     }
 
-    "rejects BINARY lengthEncoding on LLLVAR" {
-        shouldThrow<IllegalArgumentException> {
-            BitSpec(
-                dataType = DataType.ANS,
-                lengthType = LengthType.LLLVAR,
-                maxLength = 999,
-                dataEncoding = Encoding.ASCII,
-                lengthEncoding = Encoding.BINARY,
-            )
-        }
+    "accepts BINARY lengthEncoding on LLLVAR (2 raw bytes BE, 0..65535)" {
+        val spec = BitSpec(
+            dataType = DataType.ANS,
+            lengthType = LengthType.LLLVAR,
+            maxLength = 999,
+            dataEncoding = Encoding.ASCII,
+            lengthEncoding = Encoding.BINARY,
+        )
+        spec.lengthEncoding shouldBe Encoding.BINARY
     }
 
     "rejects BINARY lengthEncoding on LLLLVAR" {

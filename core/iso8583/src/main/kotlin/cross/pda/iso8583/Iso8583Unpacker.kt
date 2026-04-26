@@ -143,17 +143,13 @@ object Iso8583Unpacker {
     private fun llvarWireBytes(enc: Encoding): Int = when (enc) {
         Encoding.BCD -> 1      // 2 BCD digits in 1 byte
         Encoding.ASCII -> 2    // 2 ASCII digits in 2 bytes
-        Encoding.BINARY -> throw IllegalArgumentException(
-            "LLVAR lengthEncoding=BINARY is not supported"
-        )
+        Encoding.BINARY -> 1   // 1 raw byte, 0..255
     }
 
     private fun lllvarWireBytes(enc: Encoding): Int = when (enc) {
         Encoding.BCD -> 2      // 4 BCD digits in 2 bytes (leading zero)
         Encoding.ASCII -> 3    // 3 ASCII digits in 3 bytes
-        Encoding.BINARY -> throw IllegalArgumentException(
-            "LLLVAR lengthEncoding=BINARY is not supported"
-        )
+        Encoding.BINARY -> 2   // 2 raw bytes big-endian, 0..65535
     }
 
     private fun llllvarWireBytes(enc: Encoding): Int = when (enc) {
@@ -209,9 +205,15 @@ object Iso8583Unpacker {
                 }
                 String(chars)
             }
-            Encoding.BINARY -> throw IllegalArgumentException(
-                "bit $bit: length encoding BINARY is not supported"
-            )
+            Encoding.BINARY -> {
+                // Big-endian raw bytes: each byte contributes 8 bits to the
+                // length value. wireBytes is 1 (LLVAR) or 2 (LLLVAR).
+                var v = 0
+                for (i in 0 until wireBytes) {
+                    v = (v shl 8) or (slice[i].toInt() and 0xFF)
+                }
+                v.toString()
+            }
         }
         val value = lengthStr.toInt()
         require(value >= 0) { "bit $bit: length prefix parsed to negative value $value" }
