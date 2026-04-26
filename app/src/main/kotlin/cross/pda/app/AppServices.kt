@@ -6,6 +6,8 @@ import cross.pda.storage.ArqcFactorDao
 import cross.pda.storage.BitDataDao
 import cross.pda.storage.Database
 import cross.pda.storage.Iso8583FieldDao
+import cross.pda.storage.NacPageParamDao
+import cross.pda.storage.PageParamDao
 import cross.pda.storage.RspRuleDao
 import cross.pda.storage.RuleDataDao
 import cross.pda.storage.SysParamDao
@@ -30,6 +32,13 @@ class AppServices(val database: Database) : AutoCloseable {
     val bitDataDao: BitDataDao get() = BitDataDao(database)
     val acKeyDao: AcKeyDao get() = AcKeyDao(database)
     val arqcFactorDao: ArqcFactorDao get() = ArqcFactorDao(database)
+    val pageParamDao: PageParamDao get() = PageParamDao(database)
+    /**
+     * Persists Nac page UI state (Recv length mode, header, delay/idle,
+     * SaveLog/Plugin/Arqc) per profile in `t_paramitem` (page=4).
+     * Lives at this layer so unit tests can swap the underlying [Database].
+     */
+    val nacPageParamDao: NacPageParamDao get() = NacPageParamDao(pageParamDao, database)
 
     /**
      * Single shared NAC `Listen` server controller for the UI lifetime.
