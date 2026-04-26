@@ -10,12 +10,10 @@ import io.kotest.matchers.shouldBe
 /**
  * Round-trip + label/code lookup tests for [BitDataMapper].
  *
- * Locks in the integer-code contract so it stays in sync with
- * `cross.pda.nac.generation.BitDataType` (1=FIXED..9=INCREASE), and
- * exercises the non-trivial `bitNo` ↔ `bit` translation:
- *  - 0 ↔ "Message"
- *  - 39 ↔ "Bit39"
- *  - empty / unknown rule labels → FIXED (code 1).
+ * Locks in the dropdown labels against PDA's `Bit Data Setting` combo
+ * (Fixed / Echo / Increase / Random / Get Time / Get Pan / Get Expiry
+ * / Gen Mac) and the canonical 1..8 slot mapping confirmed by the
+ * dispatch table reverse (see `PDA_V10_outputs/reports/18`).
  */
 class BitDataMapperTest : StringSpec({
 
@@ -26,11 +24,11 @@ class BitDataMapperTest : StringSpec({
         storage.toUi() shouldBe ui
     }
 
-    "BitDataRow translates bit 0 to 'Message'" {
+    "BitDataRow translates bit 0 with code 8 (BMI Increase) to 'Message' / 'Increase'" {
         val storage = StorageBitDataRow(
             paramId = 1, dataId = 31, bitNo = 0, genrule = 8, bitdata = "2|1",
         )
-        storage.toUi() shouldBe UiBitDataRow(bit = "Message", rule = "MTI", a = "2|1")
+        storage.toUi() shouldBe UiBitDataRow(bit = "Message", rule = "Increase", a = "2|1")
     }
 
     "BitDataRow translates bit 39 to 'Bit39' and back" {
@@ -52,21 +50,20 @@ class BitDataMapperTest : StringSpec({
         parseBitToken("garbage") shouldBe 0
     }
 
-    "bitDataLabelOf maps every supported code" {
+    "bitDataLabelOf maps every PDA code 1..8" {
         bitDataLabelOf(1) shouldBe "Fixed"
         bitDataLabelOf(2) shouldBe "Echo"
-        bitDataLabelOf(3) shouldBe "Track"
+        bitDataLabelOf(3) shouldBe "Random"
         bitDataLabelOf(4) shouldBe "Get Time"
-        bitDataLabelOf(5) shouldBe "Get PAN"
+        bitDataLabelOf(5) shouldBe "Get Pan"
         bitDataLabelOf(6) shouldBe "Get Expiry"
-        bitDataLabelOf(7) shouldBe "Gen MAC"
-        bitDataLabelOf(8) shouldBe "MTI"
-        bitDataLabelOf(9) shouldBe "Increase"
+        bitDataLabelOf(7) shouldBe "Gen Mac"
+        bitDataLabelOf(8) shouldBe "Increase"
         bitDataLabelOf(99) shouldBe "Fixed" // unknown code defaults to Fixed
     }
 
-    "bitDataCodeOf is the inverse of bitDataLabelOf for known labels" {
-        for (code in 1..9) {
+    "bitDataCodeOf is the inverse of bitDataLabelOf for codes 1..8" {
+        for (code in 1..8) {
             bitDataCodeOf(bitDataLabelOf(code)) shouldBe code
         }
     }
@@ -77,13 +74,44 @@ class BitDataMapperTest : StringSpec({
         bitDataCodeOf("nonsense") shouldBe 1
     }
 
-    "Round-trip preserves all 9 supported codes" {
-        for (code in 1..9) {
+    "Storage round-trip preserves all 8 PDA codes verbatim" {
+        for (code in 1..8) {
             val storage = StorageBitDataRow(
                 paramId = 2, dataId = 5, bitNo = 41, genrule = code, bitdata = "x",
             )
             val ui = storage.toUi()
             ui.toStorage(paramId = 2, dataId = 5) shouldBe storage
+        }
+    }
+
+    "BIT_DATA_RULE_LABELS exposes the 8 PDA dropdown options in order" {
+        BIT_DATA_RULE_LABELS shouldBe listOf(
+            "Fixed",
+            "Echo",
+            "Increase",
+            "Random",
+            "Get Time",
+            "Get Pan",
+            "Get Expiry",
+            "Gen Mac",
+        )
+    }
+
+    "Every dropdown label resolves to a known integer code" {
+        // Locking this contract prevents future label tweaks from silently
+        // falling through to the FIXED default in bitDataCodeOf.
+        for (label in BIT_DATA_RULE_LABELS) {
+            bitDataCodeOf(label) shouldBe when (label) {
+                "Fixed" -> 1
+                "Echo" -> 2
+                "Random" -> 3
+                "Get Time" -> 4
+                "Get Pan" -> 5
+                "Get Expiry" -> 6
+                "Gen Mac" -> 7
+                "Increase" -> 8
+                else -> error("Unhandled label in test: $label")
+            }
         }
     }
 })

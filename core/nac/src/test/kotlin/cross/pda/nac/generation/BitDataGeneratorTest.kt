@@ -1,40 +1,69 @@
 package cross.pda.nac.generation
 
+import cross.pda.iso8583.BitSpec
+import cross.pda.iso8583.DataType
+import cross.pda.iso8583.Encoding
 import cross.pda.iso8583.Iso8583Message
+import cross.pda.iso8583.LengthType
 import cross.pda.storage.BitDataDao
 import cross.pda.storage.BitDataRow
 import cross.pda.storage.Database
+import cross.pda.storage.Iso8583FieldProfile
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import java.time.ZoneId
 import java.util.Date
-import java.util.TimeZone
+import java.util.Random
 
 /**
  * TDD coverage for [BitDataGenerator]. Every test seeds a real in-memory
- * SQLite database so that the generator and DAO integrate end-to-end — no
+ * SQLite database so the generator and DAO integrate end-to-end — no
  * mocks around storage. Only the MAC provider is faked, to keep the
  * generator free of crypto dependencies.
+ *
+ * Type-code mapping (PDA dispatch table @ 0x42ddcc):
+ *   1=FIXED 2=ECHO 3=RANDOM 4=TIME 5=PAN 6=EXPIRY 7=MAC 8=INCREASE
  */
 class BitDataGeneratorTest : StringSpec({
 
-    // Mapping chosen to align with the codes actually used by BMI.dmp:
-    //   FIXED=1, ECHO=2, TIME=4  (observed)
-    //   MAC=7, INCREASE=9        (free slots, see BitDataType KDoc)
     val FIXED = BitDataType.FIXED.code
     val ECHO = BitDataType.ECHO.code
+    val RANDOM = BitDataType.RANDOM.code
     val TIME = BitDataType.TIME.code
+    val PAN = BitDataType.PAN.code
+    val EXPIRY = BitDataType.EXPIRY.code
     val MAC = BitDataType.MAC.code
     val INCREASE = BitDataType.INCREASE.code
 
     val fakeMac = MacProvider { byteArrayOf(0x12, 0x34, 0x56, 0x78) }
 
+    // Pin tests to UTC so TIME slices are deterministic across CI hosts.
+    val TEST_ZONE: ZoneId = ZoneId.of("UTC")
+
+    fun spec(
+        dataType: DataType = DataType.ANS,
+        maxLength: Int = 16,
+        lengthType: LengthType = LengthType.LLVAR,
+    ): BitSpec = BitSpec(
+        dataType = dataType,
+        lengthType = lengthType,
+        maxLength = maxLength,
+        dataEncoding = if (dataType == DataType.B) Encoding.BINARY else Encoding.ASCII,
+    )
+
+    fun profile(vararg entries: Pair<Int, BitSpec>): Iso8583FieldProfile =
+        Iso8583FieldProfile(mtiSpec = null, fields = entries.toMap())
+
     fun freshGenerator(
         rows: List<BitDataRow> = emptyList(),
         mac: MacProvider = fakeMac,
         clock: () -> Date = { Date() },
+        zone: ZoneId = TEST_ZONE,
+        profile: Iso8583FieldProfile = Iso8583FieldProfile.EMPTY,
+        random: Random = Random(0xCA11AB1EL),
     ): Pair<BitDataGenerator, Database> {
         val db = Database.inMemory()
         val dao = BitDataDao(db)
@@ -42,11 +71,15 @@ class BitDataGeneratorTest : StringSpec({
             val byDataset = rows.groupBy { it.paramId to it.dataId }
             byDataset.forEach { (key, list) -> dao.saveDataset(key.first, key.second, list) }
         }
-        return BitDataGenerator(dao, mac, clock) to db
+        return BitDataGenerator(dao, mac, profile, clock, zone, random) to db
     }
 
     fun msg(mti: String, vararg entries: Pair<Int, ByteArray>) =
         Iso8583Message(mti, entries.toMap())
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Default MTI / empty rule set
+    // ─────────────────────────────────────────────────────────────────────
 
     "empty rule set defaults MTI to request + 0x10 and has no fields" {
         val (gen, db) = freshGenerator()
@@ -65,33 +98,181 @@ class BitDataGeneratorTest : StringSpec({
         } finally { db.close() }
     }
 
-    "single FIXED row with hex data emits decoded bytes for that bit" {
+    "default MTI increments only the third digit (0220 → 0230, not 0300)" {
+        val (gen, db) = freshGenerator()
+        try {
+            gen.generate(msg("0220"), 1, 99).mti shouldBe "0230"
+            gen.generate(msg("0420"), 1, 99).mti shouldBe "0430"
+            gen.generate(msg("0800"), 1, 99).mti shouldBe "0810"
+        } finally { db.close() }
+    }
+
+    "default MTI with third digit 9 throws rather than rolling into next class" {
+        val (gen, db) = freshGenerator()
+        try {
+            shouldThrow<GenerateException> { gen.generate(msg("0290"), 1, 99) }
+        } finally { db.close() }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Bit 0 (Message / MTI override)
+    // ─────────────────────────────────────────────────────────────────────
+
+    "bit 0 FIXED row with ASCII MTI overrides the response MTI" {
         val (gen, db) = freshGenerator(
-            listOf(BitDataRow(paramId = 1, dataId = 1, bitNo = 2, genrule = FIXED, bitdata = "1234"))
+            listOf(BitDataRow(1, 1, 0, FIXED, "0430"))
+        )
+        try {
+            gen.generate(msg("0200"), 1, 1).mti shouldBe "0430"
+        } finally { db.close() }
+    }
+
+    "bit 0 FIXED row with malformed MTI raises GenerateException" {
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 0, FIXED, "XY"))
+        )
+        try {
+            shouldThrow<GenerateException> { gen.generate(msg("0200"), 1, 1) }
+        } finally { db.close() }
+    }
+
+    "bit 0 INCREASE '2|1' bumps third MTI character (0200 → 0210)" {
+        // BMI's canonical MTI rule: byte_at(2) += 1 → '0' → '1'.
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 0, INCREASE, "2|1"))
+        )
+        try {
+            gen.generate(msg("0200"), 1, 1).mti shouldBe "0210"
+        } finally { db.close() }
+    }
+
+    "bit 0 INCREASE '2|2' bumps third MTI character by 2 (0200 → 0220)" {
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 0, INCREASE, "2|2"))
+        )
+        try {
+            gen.generate(msg("0200"), 1, 1).mti shouldBe "0220"
+        } finally { db.close() }
+    }
+
+    "bit 0 ECHO is rejected (only FIXED / INCREASE allowed for MTI)" {
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 0, ECHO, ""))
+        )
+        try {
+            shouldThrow<GenerateException> { gen.generate(msg("0200"), 1, 1) }
+        } finally { db.close() }
+    }
+
+    "bitNo 1 row is ignored and does not appear in response fields" {
+        val (gen, db) = freshGenerator(
+            listOf(
+                BitDataRow(1, 1, 1, FIXED, "FF"),
+                BitDataRow(1, 1, 2, FIXED, "AA"),
+            ),
+            profile = profile(2 to spec(DataType.B)),
         )
         try {
             val resp = gen.generate(msg("0200"), 1, 1)
-            resp.fields[2] shouldBe byteArrayOf(0x12, 0x34)
+            (1 in resp.fields) shouldBe false
+            resp.fields[2] shouldBe byteArrayOf(0xAA.toByte())
         } finally { db.close() }
     }
 
-    "FIXED row with odd-length hex raises GenerateException" {
+    // ─────────────────────────────────────────────────────────────────────
+    // FIXED (genrule=1) — branches on field datatype
+    // Reverse evidence: PDA.exe @ 0x42d4ce
+    // ─────────────────────────────────────────────────────────────────────
+
+    "FIXED for datatype A/AN/ANS emits ASCII bytes verbatim" {
+        // Bit 39 (Response Code) in BMI is ANS '00' / 'XY' — must NOT be hex-decoded.
         val (gen, db) = freshGenerator(
-            listOf(BitDataRow(1, 1, 2, FIXED, "123"))
+            rows = listOf(BitDataRow(1, 1, 39, FIXED, "00")),
+            profile = profile(39 to spec(DataType.ANS, maxLength = 2)),
+        )
+        try {
+            val resp = gen.generate(msg("0200"), 1, 1)
+            resp.fields[39] shouldBe byteArrayOf(0x30, 0x30)
+        } finally { db.close() }
+    }
+
+    "FIXED for datatype B (binary) hex-decodes the bitdata into bytes" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 52, FIXED, "1234")),
+            profile = profile(52 to spec(DataType.B, maxLength = 2)),
+        )
+        try {
+            val resp = gen.generate(msg("0200"), 1, 1)
+            resp.fields[52] shouldBe byteArrayOf(0x12, 0x34)
+        } finally { db.close() }
+    }
+
+    "FIXED for datatype B with odd-length hex raises GenerateException" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 52, FIXED, "123")),
+            profile = profile(52 to spec(DataType.B, maxLength = 2)),
         )
         try {
             shouldThrow<GenerateException> { gen.generate(msg("0200"), 1, 1) }
         } finally { db.close() }
     }
 
-    "FIXED row with non-hex characters raises GenerateException" {
+    "FIXED for datatype B with non-hex characters raises GenerateException" {
         val (gen, db) = freshGenerator(
-            listOf(BitDataRow(1, 1, 2, FIXED, "ZZ"))
+            rows = listOf(BitDataRow(1, 1, 52, FIXED, "ZZ")),
+            profile = profile(52 to spec(DataType.B, maxLength = 2)),
         )
         try {
             shouldThrow<GenerateException> { gen.generate(msg("0200"), 1, 1) }
         } finally { db.close() }
     }
+
+    "FIXED for datatype N rejects non-digit characters" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 4, FIXED, "12X")),
+            profile = profile(4 to spec(DataType.N, maxLength = 12)),
+        )
+        try {
+            val ex = shouldThrow<GenerateException> { gen.generate(msg("0200"), 1, 1) }
+            ex.message!!.shouldContain("4")
+        } finally { db.close() }
+    }
+
+    "FIXED for datatype N accepts and emits ASCII digits" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 4, FIXED, "000000010000")),
+            profile = profile(4 to spec(DataType.N, maxLength = 12)),
+        )
+        try {
+            val resp = gen.generate(msg("0200"), 1, 1)
+            resp.fields[4] shouldBe "000000010000".toByteArray(Charsets.US_ASCII)
+        } finally { db.close() }
+    }
+
+    "FIXED with empty data throws GenerateException" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 39, FIXED, "")),
+            profile = profile(39 to spec(DataType.ANS)),
+        )
+        try {
+            shouldThrow<GenerateException> { gen.generate(msg("0200"), 1, 1) }
+        } finally { db.close() }
+    }
+
+    "FIXED falls back to ASCII for fields missing a profile entry" {
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 99, FIXED, "Hi"))
+        )
+        try {
+            val resp = gen.generate(msg("0200"), 1, 1)
+            // No fieldProfile → defaults to ANS → ASCII
+            resp.fields[99] shouldBe byteArrayOf(0x48, 0x69)
+        } finally { db.close() }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // ECHO (genrule=2) — Reverse evidence: PDA.exe @ 0x42d41c
+    // ─────────────────────────────────────────────────────────────────────
 
     "ECHO row copies request bit value into the response" {
         val (gen, db) = freshGenerator(
@@ -114,107 +295,486 @@ class BitDataGeneratorTest : StringSpec({
         } finally { db.close() }
     }
 
-    "TIME row formats the injected clock with SimpleDateFormat in UTC" {
-        // Fixed instant: 2024-05-06 07:08:09 UTC
-        val fixed = Date(1_714_979_289_000L)
+    "ECHO with bitdata = '-1' is equivalent to '' — copies from current bit" {
+        // Production data has 1132 of 9426 ECHO rows using literal '-1'
+        // alongside 8294 using '' on the same bits — they must be equivalent.
+        val amount = byteArrayOf(0x00, 0x00, 0x00, 0x00, 0x01, 0x00)
         val (gen, db) = freshGenerator(
-            rows = listOf(BitDataRow(1, 1, 12, TIME, "HHmmss")),
-            clock = { fixed },
+            listOf(BitDataRow(1, 1, 4, ECHO, "-1"))
+        )
+        try {
+            val resp = gen.generate(msg("0200", 4 to amount), 1, 1)
+            resp.fields[4] shouldBe amount
+        } finally { db.close() }
+    }
+
+    "ECHO with positive bitdata copies from that source bit into the current bit" {
+        val pan = byteArrayOf(0x12, 0x34, 0x56, 0x78)
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 7, ECHO, "35"))
+        )
+        try {
+            val resp = gen.generate(msg("0200", 35 to pan), 1, 1)
+            resp.fields[7] shouldBe pan
+            (35 in resp.fields) shouldBe false
+        } finally { db.close() }
+    }
+
+    "ECHO with positive bitdata fails when the named source bit is absent" {
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 7, ECHO, "35"))
+        )
+        try {
+            val ex = shouldThrow<GenerateException> {
+                gen.generate(msg("0200"), 1, 1)
+            }
+            ex.message!!.shouldContain("35")
+        } finally { db.close() }
+    }
+
+    "ECHO ignores everything after the first '|' in bitdata" {
+        val v = byteArrayOf(0x55.toByte())
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 39, ECHO, "-1|whatever"))
+        )
+        try {
+            val resp = gen.generate(msg("0200", 39 to v), 1, 1)
+            resp.fields[39] shouldBe v
+        } finally { db.close() }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // RANDOM (genrule=3) — Reverse evidence: PDA.exe @ 0x42d5f2
+    // ─────────────────────────────────────────────────────────────────────
+
+    "RANDOM with empty bitdata uses field maxLength and digit alphabet for N" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 37, RANDOM, "")),
+            profile = profile(37 to spec(DataType.N, maxLength = 12)),
         )
         try {
             val resp = gen.generate(msg("0200"), 1, 1)
-            // Expected via same SDF + UTC + ENGLISH
-            val expected = java.text.SimpleDateFormat("HHmmss", java.util.Locale.ENGLISH)
-                .apply { timeZone = TimeZone.getTimeZone("UTC") }
-                .format(fixed)
-                .toByteArray(Charsets.US_ASCII)
-            resp.fields[12] shouldBe expected
+            val bytes = resp.fields[37]!!
+            bytes.size shouldBe 12
+            for (b in bytes) {
+                val c = (b.toInt() and 0xFF).toChar()
+                (c in '0'..'9') shouldBe true
+            }
         } finally { db.close() }
     }
 
-    "INCREASE row seeds from data then increments on each call" {
+    "RANDOM with explicit length overrides the field maxLength" {
         val (gen, db) = freshGenerator(
-            listOf(BitDataRow(1, 1, 11, INCREASE, "100"))
-        )
-        try {
-            val r1 = gen.generate(msg("0200"), 1, 1)
-            r1.fields[11] shouldBe "100".toByteArray(Charsets.US_ASCII)
-            val r2 = gen.generate(msg("0200"), 1, 1)
-            r2.fields[11] shouldBe "101".toByteArray(Charsets.US_ASCII)
-            val r3 = gen.generate(msg("0200"), 1, 1)
-            r3.fields[11] shouldBe "102".toByteArray(Charsets.US_ASCII)
-        } finally { db.close() }
-    }
-
-    "INCREASE rows on different bits maintain independent counters" {
-        val (gen, db) = freshGenerator(
-            listOf(
-                BitDataRow(1, 1, 11, INCREASE, "10"),
-                BitDataRow(1, 1, 37, INCREASE, "500"),
-            )
-        )
-        try {
-            val r1 = gen.generate(msg("0200"), 1, 1)
-            r1.fields[11] shouldBe "10".toByteArray(Charsets.US_ASCII)
-            r1.fields[37] shouldBe "500".toByteArray(Charsets.US_ASCII)
-            val r2 = gen.generate(msg("0200"), 1, 1)
-            r2.fields[11] shouldBe "11".toByteArray(Charsets.US_ASCII)
-            r2.fields[37] shouldBe "501".toByteArray(Charsets.US_ASCII)
-        } finally { db.close() }
-    }
-
-    "MAC row asks the provider and places the result in that bit" {
-        var captured: ByteArray? = null
-        val mac = MacProvider { input ->
-            captured = input
-            byteArrayOf(0xDE.toByte(), 0xAD.toByte(), 0xBE.toByte(), 0xEF.toByte())
-        }
-        val (gen, db) = freshGenerator(
-            rows = listOf(BitDataRow(1, 1, 64, MAC, "")),
-            mac = mac,
-        )
-        try {
-            val request = msg("0200", 3 to byteArrayOf(0x31, 0x00, 0x00), 11 to byteArrayOf(0x00, 0x00, 0x01))
-            val resp = gen.generate(request, 1, 1)
-            resp.fields[64] shouldBe byteArrayOf(0xDE.toByte(), 0xAD.toByte(), 0xBE.toByte(), 0xEF.toByte())
-            // Provider should have been called with MTI bytes + sorted bit contents
-            captured!!.size shouldBe ("0200".toByteArray().size + 3 + 3)
-        } finally { db.close() }
-    }
-
-    "bitNo 0 row with ASCII MTI overrides the response MTI" {
-        // For bit 0, the generator ignores the type column and parses
-        // `data` as a 4-digit ASCII MTI.
-        val (gen, db) = freshGenerator(
-            listOf(BitDataRow(1, 1, 0, FIXED, "0430"))
+            rows = listOf(BitDataRow(1, 1, 37, RANDOM, "8||")),
+            profile = profile(37 to spec(DataType.N, maxLength = 12)),
         )
         try {
             val resp = gen.generate(msg("0200"), 1, 1)
-            resp.mti shouldBe "0430"
+            resp.fields[37]!!.size shouldBe 8
         } finally { db.close() }
     }
 
-    "bitNo 0 row with malformed MTI raises GenerateException" {
+    "RANDOM emits prefix + body + suffix in the right order" {
         val (gen, db) = freshGenerator(
-            listOf(BitDataRow(1, 1, 0, FIXED, "XY"))
+            rows = listOf(BitDataRow(1, 1, 37, RANDOM, "10|AB|YZ")),
+            profile = profile(37 to spec(DataType.N, maxLength = 12)),
+        )
+        try {
+            val resp = gen.generate(msg("0200"), 1, 1)
+            val bytes = resp.fields[37]!!
+            bytes.size shouldBe 10
+            String(bytes, Charsets.US_ASCII).startsWith("AB") shouldBe true
+            String(bytes, Charsets.US_ASCII).endsWith("YZ") shouldBe true
+        } finally { db.close() }
+    }
+
+    "RANDOM falls back to ASCII alphanumeric for ANS fields" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 41, RANDOM, "")),
+            profile = profile(41 to spec(DataType.ANS, maxLength = 8)),
+        )
+        try {
+            val resp = gen.generate(msg("0200"), 1, 1)
+            resp.fields[41]!!.size shouldBe 8
+        } finally { db.close() }
+    }
+
+    "RANDOM with no length and no maxLength fails fast" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 37, RANDOM, ""))
         )
         try {
             shouldThrow<GenerateException> { gen.generate(msg("0200"), 1, 1) }
         } finally { db.close() }
     }
 
-    "bitNo 1 row is ignored and does not appear in response fields" {
+    // ─────────────────────────────────────────────────────────────────────
+    // TIME (genrule=4) — Reverse evidence: PDA.exe @ 0x42d8e2
+    // ─────────────────────────────────────────────────────────────────────
+
+    val FIXED_TIME = Date(1_714_979_289_000L) // 2024-05-06 07:08:09 UTC
+
+    "TIME index 1 emits MMDD slice (offset 4, len 4)" {
         val (gen, db) = freshGenerator(
-            listOf(
-                BitDataRow(1, 1, 1, FIXED, "FF"),
-                BitDataRow(1, 1, 2, FIXED, "AA"),
+            rows = listOf(BitDataRow(1, 1, 13, TIME, "1")),
+            clock = { FIXED_TIME },
+        )
+        try {
+            gen.generate(msg("0200"), 1, 1).fields[13] shouldBe "0506".toByteArray(Charsets.US_ASCII)
+        } finally { db.close() }
+    }
+
+    "TIME index 2 emits HHmmss slice (offset 8, len 6)" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 12, TIME, "2")),
+            clock = { FIXED_TIME },
+        )
+        try {
+            gen.generate(msg("0200"), 1, 1).fields[12] shouldBe "070809".toByteArray(Charsets.US_ASCII)
+        } finally { db.close() }
+    }
+
+    "TIME index 3 emits YYMMDD slice" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 13, TIME, "3")),
+            clock = { FIXED_TIME },
+        )
+        try {
+            gen.generate(msg("0200"), 1, 1).fields[13] shouldBe "240506".toByteArray(Charsets.US_ASCII)
+        } finally { db.close() }
+    }
+
+    "TIME index 4 emits YYYYMMDD slice" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 13, TIME, "4")),
+            clock = { FIXED_TIME },
+        )
+        try {
+            gen.generate(msg("0200"), 1, 1).fields[13] shouldBe "20240506".toByteArray(Charsets.US_ASCII)
+        } finally { db.close() }
+    }
+
+    "TIME index 5 emits YYMMDDhhmmss slice" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 7, TIME, "5")),
+            clock = { FIXED_TIME },
+        )
+        try {
+            gen.generate(msg("0200"), 1, 1).fields[7] shouldBe "240506070809".toByteArray(Charsets.US_ASCII)
+        } finally { db.close() }
+    }
+
+    "TIME index 6 emits full YYYYMMDDhhmmss" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 7, TIME, "6")),
+            clock = { FIXED_TIME },
+        )
+        try {
+            gen.generate(msg("0200"), 1, 1).fields[7] shouldBe "20240506070809".toByteArray(Charsets.US_ASCII)
+        } finally { db.close() }
+    }
+
+    "TIME falls back to full string for unknown / blank / non-numeric bitdata" {
+        listOf("", " ", "0", "abc", "9").forEach { raw ->
+            val (gen, db) = freshGenerator(
+                rows = listOf(BitDataRow(1, 1, 7, TIME, raw)),
+                clock = { FIXED_TIME },
             )
+            try {
+                gen.generate(msg("0200"), 1, 1).fields[7] shouldBe
+                    "20240506070809".toByteArray(Charsets.US_ASCII)
+            } finally { db.close() }
+        }
+    }
+
+    "TIME respects the injected ZoneId (Asia/Shanghai is UTC+8 in May)" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 12, TIME, "2")),
+            clock = { FIXED_TIME },
+            zone = ZoneId.of("Asia/Shanghai"),
+        )
+        try {
+            // 07:08:09 UTC → 15:08:09 in CST (UTC+8)
+            gen.generate(msg("0200"), 1, 1).fields[12] shouldBe "150809".toByteArray(Charsets.US_ASCII)
+        } finally { db.close() }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // PAN (genrule=5) — Reverse evidence: PDA.exe @ 0x42d9f9
+    // ─────────────────────────────────────────────────────────────────────
+
+    "PAN extracts the digits before '=' from the source bit" {
+        val track2 = "1234567890123456=2512101F".toByteArray(Charsets.US_ASCII)
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 2, PAN, "35|0"))
+        )
+        try {
+            val resp = gen.generate(msg("0200", 35 to track2), 1, 1)
+            resp.fields[2] shouldBe "1234567890123456".toByteArray(Charsets.US_ASCII)
+        } finally { db.close() }
+    }
+
+    "PAN with skip > 0 trims the leading characters" {
+        val track2 = "1234567890123456=2512101F".toByteArray(Charsets.US_ASCII)
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 2, PAN, "35|9"))
+        )
+        try {
+            val resp = gen.generate(msg("0200", 35 to track2), 1, 1)
+            // Skip 9 chars → keep "0123456" before '=' (last 7 of the 16-digit PAN)
+            resp.fields[2] shouldBe "0123456".toByteArray(Charsets.US_ASCII)
+        } finally { db.close() }
+    }
+
+    "PAN with skip out of range resets to 0 (PDA bound check)" {
+        val track2 = "1234567890123456=2512101F".toByteArray(Charsets.US_ASCII)
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 2, PAN, "35|99"))
+        )
+        try {
+            val resp = gen.generate(msg("0200", 35 to track2), 1, 1)
+            resp.fields[2] shouldBe "1234567890123456".toByteArray(Charsets.US_ASCII)
+        } finally { db.close() }
+    }
+
+    "PAN raises GenerateException when source bit lacks '='" {
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 2, PAN, "35|0"))
+        )
+        try {
+            shouldThrow<GenerateException> {
+                gen.generate(msg("0200", 35 to "no-separator-here".toByteArray()), 1, 1)
+            }
+        } finally { db.close() }
+    }
+
+    "PAN raises GenerateException when source bit is missing" {
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 2, PAN, "35|0"))
+        )
+        try {
+            val ex = shouldThrow<GenerateException> { gen.generate(msg("0200"), 1, 1) }
+            ex.message!!.shouldContain("35")
+        } finally { db.close() }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // EXPIRY (genrule=6) — Reverse evidence: PDA.exe @ 0x42d9f9 (shared)
+    // ─────────────────────────────────────────────────────────────────────
+
+    "EXPIRY extracts 4 chars after '=' from the source bit" {
+        val track2 = "1234567890123456=2512101F".toByteArray(Charsets.US_ASCII)
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 14, EXPIRY, "35|"))
+        )
+        try {
+            val resp = gen.generate(msg("0200", 35 to track2), 1, 1)
+            resp.fields[14] shouldBe "2512".toByteArray(Charsets.US_ASCII)
+        } finally { db.close() }
+    }
+
+    "EXPIRY raises GenerateException when source has fewer than 4 chars after '='" {
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 14, EXPIRY, "35|"))
+        )
+        try {
+            shouldThrow<GenerateException> {
+                gen.generate(msg("0200", 35 to "1234567890=251".toByteArray()), 1, 1)
+            }
+        } finally { db.close() }
+    }
+
+    "EXPIRY raises GenerateException when source bit lacks '='" {
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 14, EXPIRY, "35|"))
+        )
+        try {
+            shouldThrow<GenerateException> {
+                gen.generate(msg("0200", 35 to "no-eq-here".toByteArray()), 1, 1)
+            }
+        } finally { db.close() }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // MAC (genrule=7) — Reverse evidence: PDA.exe @ 0x42db57
+    // ─────────────────────────────────────────────────────────────────────
+
+    "MAC parses keyId|mode|keyHex|bitList and hands a MacRequest to the provider" {
+        var captured: MacRequest? = null
+        val mac = MacProvider { req ->
+            captured = req
+            byteArrayOf(0xDE.toByte(), 0xAD.toByte(), 0xBE.toByte(), 0xEF.toByte())
+        }
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 64, MAC, "1|1|3333333333333333|3,4")),
+            mac = mac,
+            profile = profile(64 to spec(DataType.B, maxLength = 8, lengthType = LengthType.FIXED)),
+        )
+        try {
+            val request = msg(
+                "0200",
+                3 to "300000".toByteArray(Charsets.US_ASCII),
+                4 to "000000010000".toByteArray(Charsets.US_ASCII),
+                11 to "000123".toByteArray(Charsets.US_ASCII),
+            )
+            val resp = gen.generate(request, 1, 1)
+            resp.fields[64] shouldBe byteArrayOf(0xDE.toByte(), 0xAD.toByte(), 0xBE.toByte(), 0xEF.toByte())
+
+            captured!!.keyId shouldBe 1
+            captured!!.mode shouldBe 1
+            captured!!.key shouldBe byteArrayOf(0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33)
+            captured!!.bitList shouldBe listOf(3, 4)
+            // MTI (4 bytes) + bit3 (6) + bit4 (12) = 22 bytes (bit 11 not selected)
+            captured!!.data.size shouldBe 22
+        } finally { db.close() }
+    }
+
+    "MAC with empty bitList collects MTI + every request bit in ascending order" {
+        var captured: MacRequest? = null
+        val mac = MacProvider { req -> captured = req; byteArrayOf(0xAA.toByte()) }
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 64, MAC, "1|1|3333333333333333|")),
+            mac = mac,
+            profile = profile(64 to spec(DataType.B, maxLength = 8, lengthType = LengthType.FIXED)),
+        )
+        try {
+            val request = msg(
+                "0200",
+                11 to byteArrayOf(0x00, 0x00, 0x01),
+                3 to byteArrayOf(0x31, 0x00, 0x00),
+            )
+            gen.generate(request, 1, 1)
+            captured!!.bitList shouldBe emptyList<Int>()
+            captured!!.data.size shouldBe ("0200".length + 3 + 3)
+        } finally { db.close() }
+    }
+
+    "MAC rejects key length other than 16 / 32 / 48 hex chars" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 64, MAC, "1|1|33333333|")),
+            profile = profile(64 to spec(DataType.B, maxLength = 8, lengthType = LengthType.FIXED)),
+        )
+        try {
+            shouldThrow<GenerateException> { gen.generate(msg("0200"), 1, 1) }
+        } finally { db.close() }
+    }
+
+    "MAC rejects empty key" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 64, MAC, "1|1||")),
+            profile = profile(64 to spec(DataType.B, maxLength = 8, lengthType = LengthType.FIXED)),
+        )
+        try {
+            shouldThrow<GenerateException> { gen.generate(msg("0200"), 1, 1) }
+        } finally { db.close() }
+    }
+
+    "MAC rejects non-binary field datatype" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 64, MAC, "1|1|3333333333333333|")),
+            profile = profile(64 to spec(DataType.ANS, maxLength = 8)),
+        )
+        try {
+            shouldThrow<GenerateException> { gen.generate(msg("0200"), 1, 1) }
+        } finally { db.close() }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // INCREASE on a normal bit (BMI's lone non-bit-0 INCREASE row is on bit 11)
+    // Reverse evidence: PDA.exe @ 0x42dcb6
+    // ─────────────────────────────────────────────────────────────────────
+
+    "INCREASE on a non-MTI bit echoes request value then mutates byte[offset]" {
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 11, INCREASE, "0|1"))
+        )
+        try {
+            val req = msg("0200", 11 to "000123".toByteArray(Charsets.US_ASCII))
+            val resp = gen.generate(req, 1, 1)
+            // byte[0] '0' + 1 = '1' → "100123"
+            resp.fields[11] shouldBe "100123".toByteArray(Charsets.US_ASCII)
+        } finally { db.close() }
+    }
+
+    "INCREASE with empty delta is effectively a no-op echo" {
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 11, INCREASE, "0|"))
+        )
+        try {
+            val req = msg("0200", 11 to "000123".toByteArray(Charsets.US_ASCII))
+            val resp = gen.generate(req, 1, 1)
+            resp.fields[11] shouldBe "000123".toByteArray(Charsets.US_ASCII)
+        } finally { db.close() }
+    }
+
+    "INCREASE on non-MTI bit fails when offset is out of range" {
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 11, INCREASE, "99|1"))
+        )
+        try {
+            val req = msg("0200", 11 to "000123".toByteArray(Charsets.US_ASCII))
+            shouldThrow<GenerateException> { gen.generate(req, 1, 1) }
+        } finally { db.close() }
+    }
+
+    "INCREASE on non-MTI bit fails when source bit missing from request" {
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 11, INCREASE, "0|1"))
+        )
+        try {
+            shouldThrow<GenerateException> { gen.generate(msg("0200"), 1, 1) }
+        } finally { db.close() }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Negative bit, multi-row, dispatch table
+    // ─────────────────────────────────────────────────────────────────────
+
+    "negative bitNo in a row targets its abs() counterpart" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, -3, FIXED, "313233")),
+            profile = profile(3 to spec(DataType.B, maxLength = 3)),
         )
         try {
             val resp = gen.generate(msg("0200"), 1, 1)
-            (1 in resp.fields) shouldBe false
-            resp.fields[2] shouldBe byteArrayOf(0xAA.toByte())
+            resp.fields[3] shouldBe byteArrayOf(0x31, 0x32, 0x33)
+            (resp.fields.keys.any { it < 0 }) shouldBe false
         } finally { db.close() }
+    }
+
+    "multiple FIXED rows for different bits all appear in the response" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(
+                BitDataRow(1, 1, 3, FIXED, "000000"),
+                BitDataRow(1, 1, 11, FIXED, "000042"),
+                BitDataRow(1, 1, 39, FIXED, "00"),
+            ),
+            profile = profile(
+                3 to spec(DataType.N, maxLength = 6),
+                11 to spec(DataType.N, maxLength = 6),
+                39 to spec(DataType.ANS, maxLength = 2),
+            ),
+        )
+        try {
+            val resp = gen.generate(msg("0200"), 1, 1)
+            resp.fields[3] shouldBe "000000".toByteArray(Charsets.US_ASCII)
+            resp.fields[11] shouldBe "000042".toByteArray(Charsets.US_ASCII)
+            resp.fields[39] shouldBe byteArrayOf(0x30, 0x30)
+        } finally { db.close() }
+    }
+
+    "BitDataType.fromCode covers PDA's 8 codes and rejects others" {
+        BitDataType.fromCode(1) shouldBe BitDataType.FIXED
+        BitDataType.fromCode(2) shouldBe BitDataType.ECHO
+        BitDataType.fromCode(3) shouldBe BitDataType.RANDOM
+        BitDataType.fromCode(4) shouldBe BitDataType.TIME
+        BitDataType.fromCode(5) shouldBe BitDataType.PAN
+        BitDataType.fromCode(6) shouldBe BitDataType.EXPIRY
+        BitDataType.fromCode(7) shouldBe BitDataType.MAC
+        BitDataType.fromCode(8) shouldBe BitDataType.INCREASE
+        shouldThrow<GenerateException> { BitDataType.fromCode(9) }
+        shouldThrow<GenerateException> { BitDataType.fromCode(0) }
+        shouldThrow<GenerateException> { BitDataType.fromCode(9999) }
     }
 
     "unknown type code raises GenerateException whose message names the code" {
@@ -224,105 +784,6 @@ class BitDataGeneratorTest : StringSpec({
         try {
             val ex = shouldThrow<GenerateException> { gen.generate(msg("0200"), 1, 1) }
             ex.message!!.shouldContain("9999")
-        } finally { db.close() }
-    }
-
-    "reserved but unsupported type code (3 = TRACK) raises GenerateException" {
-        val (gen, db) = freshGenerator(
-            listOf(BitDataRow(1, 1, 35, genrule = 3, bitdata = ""))
-        )
-        try {
-            shouldThrow<GenerateException> { gen.generate(msg("0200"), 1, 1) }
-        } finally { db.close() }
-    }
-
-    "response does not contain request-only bits when no rule exists for them" {
-        val (gen, db) = freshGenerator(
-            listOf(BitDataRow(1, 1, 39, FIXED, "3030"))
-        )
-        try {
-            val req = msg("0200", 2 to byteArrayOf(0x31, 0x32), 3 to byteArrayOf(0x00, 0x01, 0x00))
-            val resp = gen.generate(req, 1, 1)
-            (2 in resp.fields) shouldBe false
-            (3 in resp.fields) shouldBe false
-            resp.fields[39] shouldBe byteArrayOf(0x30, 0x30)
-        } finally { db.close() }
-    }
-
-    "multiple FIXED rows for different bits all appear in the response" {
-        val (gen, db) = freshGenerator(
-            listOf(
-                BitDataRow(1, 1, 3, FIXED, "000000"),
-                BitDataRow(1, 1, 11, FIXED, "000042"),
-                BitDataRow(1, 1, 39, FIXED, "3030"),
-            )
-        )
-        try {
-            val resp = gen.generate(msg("0200"), 1, 1)
-            resp.fields[3] shouldBe byteArrayOf(0x00, 0x00, 0x00)
-            resp.fields[11] shouldBe byteArrayOf(0x00, 0x00, 0x42)
-            resp.fields[39] shouldBe byteArrayOf(0x30, 0x30)
-        } finally { db.close() }
-    }
-
-    "BitDataType.fromCode maps observed BMI codes and throws on unknown" {
-        BitDataType.fromCode(1) shouldBe BitDataType.FIXED
-        BitDataType.fromCode(2) shouldBe BitDataType.ECHO
-        BitDataType.fromCode(4) shouldBe BitDataType.TIME
-        BitDataType.fromCode(7) shouldBe BitDataType.MAC
-        BitDataType.fromCode(9) shouldBe BitDataType.INCREASE
-        BitDataType.fromCode(3) shouldBe BitDataType.TRACK
-        shouldThrow<GenerateException> { BitDataType.fromCode(9999) }
-    }
-
-    "default MTI increments only the third digit (0220 → 0230, not 0300)" {
-        val (gen, db) = freshGenerator()
-        try {
-            gen.generate(msg("0220"), 1, 99).mti shouldBe "0230"
-            gen.generate(msg("0420"), 1, 99).mti shouldBe "0430"
-            gen.generate(msg("0800"), 1, 99).mti shouldBe "0810"
-        } finally { db.close() }
-    }
-
-    "default MTI with third digit 9 throws rather than rolling into next class" {
-        val (gen, db) = freshGenerator()
-        try {
-            shouldThrow<GenerateException> { gen.generate(msg("0290"), 1, 99) }
-        } finally { db.close() }
-    }
-
-    "negative bitNo in a row targets its abs() counterpart" {
-        // EXE convention: bitNo < 0 flags optional fields; abs(bitNo) is
-        // the effective bit number. The generator must route to that
-        // positive bit rather than silently writing to fields[-3].
-        val (gen, db) = freshGenerator(
-            listOf(BitDataRow(1, 1, -3, FIXED, "313233"))
-        )
-        try {
-            val resp = gen.generate(msg("0200"), 1, 1)
-            resp.fields[3] shouldBe byteArrayOf(0x31, 0x32, 0x33)
-            (resp.fields.keys.any { it < 0 }) shouldBe false
-        } finally { db.close() }
-    }
-
-    "FIXED with empty hex data throws GenerateException rather than emitting empty bytes" {
-        val (gen, db) = freshGenerator(
-            listOf(BitDataRow(1, 1, 39, FIXED, ""))
-        )
-        try {
-            shouldThrow<GenerateException> { gen.generate(msg("0200"), 1, 1) }
-        } finally { db.close() }
-    }
-
-    "ECHO error message names the specific missing bit" {
-        val (gen, db) = freshGenerator(
-            listOf(BitDataRow(1, 1, 11, ECHO, ""))
-        )
-        try {
-            val ex = shouldThrow<GenerateException> {
-                gen.generate(msg("0200"), 1, 1) // bit 11 absent
-            }
-            ex.message!!.shouldContain("bit 11")
         } finally { db.close() }
     }
 })

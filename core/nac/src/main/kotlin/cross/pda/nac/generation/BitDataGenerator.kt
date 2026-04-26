@@ -1,71 +1,83 @@
 package cross.pda.nac.generation
 
+import cross.pda.iso8583.BitSpec
+import cross.pda.iso8583.DataType
 import cross.pda.iso8583.Iso8583Message
 import cross.pda.storage.BitDataDao
 import cross.pda.storage.BitDataRow
-import java.text.SimpleDateFormat
+import cross.pda.storage.Iso8583FieldProfile
+import java.security.SecureRandom
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
+import java.util.Random
 
 /**
  * Translates a `t_bitdata` dataset into a concrete response
  * [Iso8583Message] given a request.
  *
- * For every row returned by [BitDataDao.listForDataset], the generator
- * dispatches on [BitDataRow.genrule] (interpreted via [BitDataType]) and
- * produces the field bytes for the row's `bitNo`. Bit 0 is treated
- * specially: its `bitdata` column is an ASCII 4-digit MTI that overrides
- * the response MTI. Bit 1 is skipped because the ISO 8583 packer
- * re-computes the secondary bitmap. If no bit 0 row exists, the
- * response MTI defaults to the request's MTI + `0x10` (the usual
- * request-to-response convention — e.g. `0200` → `0210`).
+ * Each row dispatches on [BitDataRow.genrule] (see [BitDataType]) to
+ * one of eight handlers. The eight cases mirror PDA.exe's switch
+ * table at `0x42ddcc` exactly — see `PDA_V10_outputs/reports/18` and
+ * `reports/19` for the address chain and per-handler reverse evidence.
+ *
+ * Bit 0 is special: it carries the response MTI and accepts only
+ * [FIXED][BitDataType.FIXED] (literal 4-digit MTI override) or
+ * [INCREASE][BitDataType.INCREASE] (mutate one byte of the request
+ * MTI, e.g. `2|1` turns `0200` into `0210`). Bit 1 is skipped; the
+ * ISO 8583 packer recomputes the secondary bitmap. If no bit-0 row
+ * exists, the response MTI defaults to ISO convention "third digit + 1".
+ *
+ * ## Field-aware handlers
+ *
+ * `FIXED`, `RANDOM`, and `MAC` need the field's [BitSpec.dataType] /
+ * [BitSpec.maxLength] to match PDA's behaviour (e.g. FIXED hex-decodes
+ * for B but ASCII-copies for A/AN/ANS, RANDOM falls back to maxLength
+ * when bitdata len is missing). Pass the active profile via
+ * [fieldProfile]; an empty profile makes the handlers default to
+ * ASCII / maxLength=0 — fine for unit tests that don't exercise those
+ * edges.
  *
  * ## Thread-safety
  *
- * Not thread-safe. The [INCREASE][BitDataType.INCREASE] counters live
- * in a plain [MutableMap] on this instance; a single generator should
- * service one connection at a time. Persistence across process
- * restarts is deliberately out of scope for Wave 2.
+ * Not thread-safe. A single generator should service one connection
+ * at a time.
  */
 class BitDataGenerator(
     private val bitDataDao: BitDataDao,
     private val macProvider: MacProvider,
+    private val fieldProfile: Iso8583FieldProfile = Iso8583FieldProfile.EMPTY,
     private val clock: () -> Date = { Date() },
+    private val zone: ZoneId = ZoneId.systemDefault(),
+    private val random: Random = SecureRandom(),
 ) {
 
-    /**
-     * Per-bit monotonically-increasing counters for
-     * [BitDataType.INCREASE] rules. Keyed by the row's `bitNo`.
-     * The first emission uses the row's seed verbatim; subsequent
-     * emissions use seed + n.
-     */
-    private val increaseCounters: MutableMap<Int, Long> = mutableMapOf()
+    private val timeFormatter: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
 
     /**
      * Build a response [Iso8583Message] for the given `(paramId, dataId)`.
      *
-     * @throws GenerateException when a row requires a bit absent from
-     *   [request] (ECHO), when its `bitdata` column is malformed (e.g.
-     *   bad hex for FIXED), or when its `genrule` column is unrecognised.
+     * @throws GenerateException when a row is malformed for its rule
+     *   (e.g. ECHO source bit absent from request, FIXED non-hex for a
+     *   binary field, MTI INCREASE offset out of range).
      */
     fun generate(request: Iso8583Message, paramId: Int, dataId: Int): Iso8583Message {
         val rows = bitDataDao.listForDataset(paramId, dataId)
-
         var mti: String = defaultResponseMti(request.mti)
         val fields = mutableMapOf<Int, ByteArray>()
 
         for (row in rows) {
-            // `bitNo` can be negative in the dictionary to flag optional
-            // fields (reports/12 §7; matches Iso8583FieldDao `ORDER BY
-            // abs(bitno)`). The generator treats both signs identically.
+            // bitNo can be negative in the dictionary to flag optional fields
+            // (mirrors `Iso8583FieldDao` `ORDER BY abs(bitno)`); the generator
+            // treats both signs identically.
             val effectiveBit = kotlin.math.abs(row.bitNo)
             when (effectiveBit) {
-                0 -> mti = resolveResponseMti(row)
+                0 -> mti = generateMti(row, request.mti)
                 1 -> Unit // secondary-bitmap flag; computed by the packer
                 else -> {
                     val value = generateField(row, effectiveBit, request)
-                    if (value != null) fields[effectiveBit] = value
+                    fields[effectiveBit] = value
                 }
             }
         }
@@ -78,12 +90,10 @@ class BitDataGenerator(
     // ------------------------------------------------------------------
 
     /**
-     * Default response MTI: ISO 8583 convention increments the third digit
-     * (the message-function nibble) by 1, leaving the other three digits
-     * intact. `0200 → 0210`, `0220 → 0230`, `0420 → 0430`. Bare numeric
-     * `+10` is WRONG for the 9 → overflow boundary (e.g. `0290` would
-     * roll into `0300`, a different message class). The arithmetic here
-     * is character-level on digit 3.
+     * ISO 8583 convention increments the third digit (the message-function
+     * nibble) by 1, leaving the other three intact: `0200 → 0210`,
+     * `0220 → 0230`, `0420 → 0430`. The arithmetic is character-level on
+     * digit 3; bare numeric `+10` is wrong at the 9 → overflow boundary.
      */
     private fun defaultResponseMti(requestMti: String): String {
         val d = requestMti[2].digitToInt()
@@ -96,15 +106,24 @@ class BitDataGenerator(
     }
 
     /**
-     * Interpret a bit-0 row's `data` as an ASCII 4-digit MTI.
-     * Any other shape raises [GenerateException] — silent fall-back
-     * would mask misconfigured datasets.
+     * Bit 0 row → response MTI. Only [BitDataType.FIXED] (literal MTI
+     * override) and [BitDataType.INCREASE] (per-byte mutation of the
+     * request MTI) are meaningful here; the rest raise an error.
      */
+    private fun generateMti(row: BitDataRow, requestMti: String): String =
+        when (val type = BitDataType.fromCode(row.genrule)) {
+            BitDataType.FIXED -> resolveResponseMti(row)
+            BitDataType.INCREASE -> applyIncreaseToString(requestMti, row.bitdata)
+            else -> throw GenerateException(
+                "Bit 0 only supports FIXED or INCREASE rules, got $type"
+            )
+        }
+
     private fun resolveResponseMti(row: BitDataRow): String {
         val candidate = row.bitdata
         if (candidate.length != 4 || candidate.any { it !in '0'..'9' }) {
             throw GenerateException(
-                "Bit 0 row must carry a 4-digit ASCII MTI, got '${row.bitdata}'"
+                "Bit 0 FIXED row must carry a 4-digit ASCII MTI, got '${row.bitdata}'"
             )
         }
         return candidate
@@ -114,99 +133,314 @@ class BitDataGenerator(
     // Per-type dispatch
     // ------------------------------------------------------------------
 
-    private fun generateField(row: BitDataRow, effectiveBit: Int, request: Iso8583Message): ByteArray? {
-        val type = BitDataType.fromCode(row.genrule)
-        if (!type.supported) {
-            throw GenerateException(
-                "BitData type $type (code=${row.genrule}) is not supported in Wave 2 " +
-                    "(bit=$effectiveBit)"
-            )
+    private fun generateField(row: BitDataRow, effectiveBit: Int, request: Iso8583Message): ByteArray =
+        when (BitDataType.fromCode(row.genrule)) {
+            BitDataType.FIXED -> generateFixed(row, effectiveBit)
+            BitDataType.ECHO -> echoFrom(row, effectiveBit, request)
+            BitDataType.RANDOM -> generateRandom(row, effectiveBit)
+            BitDataType.TIME -> formatTime(row)
+            BitDataType.PAN -> extractPan(row, request)
+            BitDataType.EXPIRY -> extractExpiry(row, request)
+            BitDataType.MAC -> computeMac(row, effectiveBit, request)
+            BitDataType.INCREASE -> applyIncreaseToBit(row, effectiveBit, request)
         }
-        return when (type) {
-            BitDataType.FIXED -> decodeFixed(row, effectiveBit)
-            BitDataType.ECHO -> echoFrom(effectiveBit, request)
-            BitDataType.TIME -> formatTime(row, effectiveBit)
-            BitDataType.INCREASE -> bumpCounter(row, effectiveBit)
-            BitDataType.MAC -> computeMac(request)
-            // All non-supported branches throw above.
-            else -> throw GenerateException(
-                "Internal: reached unreachable branch for $type"
-            )
-        }
-    }
 
-    private fun decodeFixed(row: BitDataRow, effectiveBit: Int): ByteArray {
+    // ── FIXED ──────────────────────────────────────────────────────────
+    // Reverse evidence: PDA.exe @ 0x42d4ce. The handler reads the field's
+    // datatype (saved at [ebp - 0x15fc4]) and branches:
+    //   datatype == 2 (B/binary) → call ASCII-hex → byte decoder
+    //   datatype == 3 (N) or 4 (Z) → numeric validate, then ASCII bytes
+    //   else (1 = A/AN/ANS)        → ASCII bytes verbatim
+    // The legacy "always hex-decode" behaviour is wrong: BMI's bit 39
+    // FIXED rows like '00' / 'XY' / '1234567-' / 'CCUSD840…' are clearly
+    // ASCII string literals, not hex. We mirror PDA's branch exactly.
+    private fun generateFixed(row: BitDataRow, effectiveBit: Int): ByteArray {
         if (row.bitdata.isEmpty()) {
-            throw GenerateException(
-                "FIXED row for bit $effectiveBit has empty hex data"
-            )
+            throw GenerateException("FIXED row for bit $effectiveBit has empty data")
         }
-        return try {
-            HexBytes.decode(row.bitdata)
-        } catch (t: IllegalArgumentException) {
-            throw GenerateException(
-                "FIXED row for bit $effectiveBit has malformed hex '${row.bitdata}': ${t.message}",
-                t,
-            )
+        return when (val dt = dataTypeOf(effectiveBit)) {
+            DataType.B -> try {
+                HexBytes.decode(row.bitdata)
+            } catch (t: IllegalArgumentException) {
+                throw GenerateException(
+                    "FIXED row for bit $effectiveBit (datatype=B) has malformed hex " +
+                        "'${row.bitdata}': ${t.message}",
+                    t,
+                )
+            }
+            DataType.N, DataType.Z -> {
+                if (row.bitdata.any { it !in '0'..'9' }) {
+                    throw GenerateException(
+                        "FIXED row for bit $effectiveBit (datatype=$dt) requires digits, " +
+                            "got '${row.bitdata}'"
+                    )
+                }
+                row.bitdata.toByteArray(Charsets.US_ASCII)
+            }
+            else -> row.bitdata.toByteArray(Charsets.US_ASCII)
         }
     }
 
-    private fun echoFrom(effectiveBit: Int, request: Iso8583Message): ByteArray {
-        val value = request[effectiveBit]
+    // ── ECHO ───────────────────────────────────────────────────────────
+    // PDA.exe @ 0x42d41c. `bitdata` is the source-bit selector (PDA tooltip:
+    // `Echo bit name(empty for current bit)`):
+    //   - empty token  → use the row's own bit
+    //   - integer < 0  → use the row's own bit (`-1` is the production
+    //     sentinel; 1132 of 9426 ECHO rows use it interchangeably with `''`)
+    //   - integer ≥ 0  → use that explicit source bit
+    // bitdata is `'|'`-split first; only the leading token is parsed.
+    private fun echoFrom(row: BitDataRow, effectiveBit: Int, request: Iso8583Message): ByteArray {
+        val sourceBit = parseEchoSource(row.bitdata, effectiveBit)
+        val value = request[sourceBit]
             ?: throw GenerateException(
-                "Echo requested for missing bit $effectiveBit"
+                "Echo requested for missing bit $sourceBit (target bit $effectiveBit)"
             )
-        // Copy so downstream mutation can't leak back into the request.
         return value.copyOf()
     }
 
-    private fun formatTime(row: BitDataRow, effectiveBit: Int): ByteArray {
-        val pattern = row.bitdata
-        if (pattern.isBlank()) {
+    private fun parseEchoSource(bitdata: String, currentBit: Int): Int {
+        val token = bitdata.substringBefore('|').trim()
+        if (token.isEmpty()) return currentBit
+        val n = token.toIntOrNull() ?: return currentBit
+        return if (n < 0) currentBit else n
+    }
+
+    // ── RANDOM ─────────────────────────────────────────────────────────
+    // PDA.exe @ 0x42d5f2. bitdata = `len|prefix|suffix` (any segment
+    // optional). The handler:
+    //   - parses int len from segment 1; ≤0 falls back to field maxLength
+    //   - emits prefix + random body + suffix, total = len
+    //   - body length = max(0, len - prefix - suffix)
+    //   - body alphabet depends on field datatype:
+    //       N / Z → digits 0..9
+    //       B     → raw random bytes
+    //       else  → ASCII alphanumeric (matches PDA's char_random pool)
+    // Production data: 1587 empty + 220 `||` + 26 `0||` + 5 `40||` —
+    // most rows rely on the maxLength fallback.
+    private fun generateRandom(row: BitDataRow, effectiveBit: Int): ByteArray {
+        val parts = row.bitdata.split('|')
+        val lenToken = parts.getOrNull(0).orEmpty().trim()
+        val prefix = parts.getOrNull(1).orEmpty()
+        val suffix = parts.getOrNull(2).orEmpty()
+
+        val explicitLen = lenToken.toIntOrNull() ?: 0
+        val target = if (explicitLen > 0) explicitLen else maxLengthOf(effectiveBit)
+        if (target <= 0) {
             throw GenerateException(
-                "TIME row for bit $effectiveBit has blank format pattern"
+                "RANDOM bit $effectiveBit has no length (bitdata='${row.bitdata}', " +
+                    "field maxLength missing); cannot generate"
             )
         }
-        val formatter = SimpleDateFormat(pattern, Locale.ENGLISH).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
+        val randomLen = (target - prefix.length - suffix.length).coerceAtLeast(0)
+        val dt = dataTypeOf(effectiveBit)
+
+        if (dt == DataType.B) {
+            val body = ByteArray(randomLen).also { random.nextBytes(it) }
+            return prefix.toByteArray(Charsets.US_ASCII) + body + suffix.toByteArray(Charsets.US_ASCII)
         }
-        return formatter.format(clock()).toByteArray(Charsets.US_ASCII)
+        val charset: String = when (dt) {
+            DataType.N, DataType.Z -> "0123456789"
+            else -> "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        }
+        val body = CharArray(randomLen) { charset[random.nextInt(charset.length)] }
+        return (prefix + String(body) + suffix).toByteArray(Charsets.US_ASCII)
     }
 
-    private fun bumpCounter(row: BitDataRow, effectiveBit: Int): ByteArray {
-        val current = increaseCounters[effectiveBit]
-        val next = if (current == null) {
-            val seed = row.bitdata.trim().toLongOrNull()
-                ?: throw GenerateException(
-                    "INCREASE row for bit $effectiveBit has non-numeric seed '${row.bitdata}'"
-                )
-            seed
-        } else {
-            current + 1
+    // ── TIME ───────────────────────────────────────────────────────────
+    // PDA.exe @ 0x42d8e2. See KDoc table for the index → (offset,len)
+    // slicing of the canonical local-time string `YYYYMMDDhhmmss`.
+    //
+    // | index | offset | length | substring        |
+    // |------:|-------:|-------:|------------------|
+    // | 1     |      4 |      4 | `MMDD`           |
+    // | 2     |      8 |      6 | `HHmmss`         |
+    // | 3     |      2 |      6 | `YYMMDD`         |
+    // | 4     |      0 |      8 | `YYYYMMDD`       |
+    // | 5     |      2 |     12 | `YYMMDDhhmmss`   |
+    // | 6 / other | 0 |     14 | `YYYYMMDDhhmmss` |
+    private fun formatTime(row: BitDataRow): ByteArray {
+        val full = timeFormatter.withZone(zone).format(clock().toInstant())
+        val index = row.bitdata.trim().toIntOrNull() ?: 6
+        val (offset, length) = when (index) {
+            1 -> 4 to 4
+            2 -> 8 to 6
+            3 -> 2 to 6
+            4 -> 0 to 8
+            5 -> 2 to 12
+            else -> 0 to 14
         }
-        increaseCounters[effectiveBit] = next
-        return next.toString().toByteArray(Charsets.US_ASCII)
+        return full.substring(offset, offset + length).toByteArray(Charsets.US_ASCII)
     }
 
-    private fun computeMac(request: Iso8583Message): ByteArray {
-        // Wave 2 stand-in: hand the MAC provider a canonical buffer of
-        // `MTI bytes || every request bit's value, ascending bit order`.
-        // Reports/12 §5.8 / §7 describe a selection mechanism configured
-        // elsewhere; Wave 4 will replace this with the real selection.
+    // ── PAN / EXPIRY ───────────────────────────────────────────────────
+    // PDA.exe @ 0x42d9f9 (PAN and EXPIRY share the handler; the only fork
+    // is `cmp [edi+8], 5` selecting the PAN-vs-EXPIRY branch at the end).
+    //
+    // PAN     bitdata = `srcBit|skip` → request[srcBit] read as ASCII
+    //         (Track2-like), find '=', output substring(skip..eqIdx).
+    //         Skip resets to 0 if it is < 0 or > eqIdx (PDA bound check).
+    // EXPIRY  bitdata = `srcBit|`     → same source, output the 4 chars
+    //         after '=' (format `%.4s`).
+    private fun extractPan(row: BitDataRow, request: Iso8583Message): ByteArray {
+        val (srcBit, skipToken) = parsePanLikeBitdata(row.bitdata, "PAN")
+        val src = sourceTrack(request, srcBit, role = "PAN")
+        val eqIdx = src.indexOf('=')
+        if (eqIdx < 0) {
+            throw GenerateException(
+                "PAN extraction needs '=' in source bit $srcBit, got '${src.take(40)}…'"
+            )
+        }
+        val rawSkip = skipToken.trim().toIntOrNull() ?: 0
+        val skip = if (rawSkip < 0 || rawSkip > eqIdx) 0 else rawSkip
+        return src.substring(skip, eqIdx).toByteArray(Charsets.US_ASCII)
+    }
+
+    private fun extractExpiry(row: BitDataRow, request: Iso8583Message): ByteArray {
+        val (srcBit, _) = parsePanLikeBitdata(row.bitdata, "Expiry")
+        val src = sourceTrack(request, srcBit, role = "Expiry")
+        val eqIdx = src.indexOf('=')
+        if (eqIdx < 0) {
+            throw GenerateException(
+                "Expiry extraction needs '=' in source bit $srcBit, got '${src.take(40)}…'"
+            )
+        }
+        if (eqIdx + 5 > src.length) {
+            throw GenerateException(
+                "Expiry extraction needs ≥4 chars after '=' in source bit $srcBit (have ${src.length - eqIdx - 1})"
+            )
+        }
+        return src.substring(eqIdx + 1, eqIdx + 5).toByteArray(Charsets.US_ASCII)
+    }
+
+    private fun parsePanLikeBitdata(bitdata: String, role: String): Pair<Int, String> {
+        val parts = bitdata.split('|', limit = 3)
+        val srcBit = parts.firstOrNull()?.trim()?.toIntOrNull()
+            ?: throw GenerateException(
+                "$role bitdata must start with source bit number, got '$bitdata'"
+            )
+        return srcBit to (parts.getOrNull(1) ?: "")
+    }
+
+    private fun sourceTrack(request: Iso8583Message, srcBit: Int, role: String): String {
+        val raw = request[srcBit]
+            ?: throw GenerateException("$role extraction needs request bit $srcBit, missing")
+        return String(raw, Charsets.US_ASCII)
+    }
+
+    // ── INCREASE ───────────────────────────────────────────────────────
+    // PDA.exe @ 0x42dcb6. bitdata = `offset|delta`. The handler does
+    // `response_buffer[offset] += atoi(delta)` as a single-byte ASCII-char
+    // arithmetic (e.g. `'0' + 1 = '1'`), which is why the BMI-default
+    // `'2|1'` on bit 0 turns `0200` into `0210`: byte index 2 is `'0'`,
+    // +1 yields `'1'`.
+    //
+    // For non-MTI bits PDA echoes the request value into the response
+    // buffer first, then mutates byte[offset]. We mirror that: read the
+    // same bit out of the request, apply the byte add, write back. This
+    // matches BMI's lone non-bit-0 INCREASE row `(bit 11, '0|')` (no
+    // delta, i.e. no-op echo).
+    private fun applyIncreaseToBit(row: BitDataRow, effectiveBit: Int, request: Iso8583Message): ByteArray {
+        val src = request[effectiveBit]
+            ?: throw GenerateException(
+                "INCREASE on bit $effectiveBit needs request bit $effectiveBit, missing"
+            )
+        val str = String(src, Charsets.US_ASCII)
+        return applyIncreaseToString(str, row.bitdata).toByteArray(Charsets.US_ASCII)
+    }
+
+    private fun applyIncreaseToString(input: String, bitdata: String): String {
+        val parts = bitdata.split('|', limit = 2)
+        val offset = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: 0
+        val delta = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
+        if (offset !in input.indices) {
+            throw GenerateException(
+                "INCREASE offset $offset out of range for value '$input' (length ${input.length})"
+            )
+        }
+        val mutated = input.toCharArray()
+        // Byte-wise add of delta's low 8 bits — mirrors PDA's
+        // `add byte ptr [eax], cl` at 0x42dd28.
+        val newByte = (mutated[offset].code + delta) and 0xFF
+        mutated[offset] = newByte.toChar()
+        return String(mutated)
+    }
+
+    // ── MAC ────────────────────────────────────────────────────────────
+    // PDA.exe @ 0x42db57. bitdata = `keyId|mode|keyHex|bitList`. The
+    // handler enforces:
+    //   - field datatype must be B (binary); else error
+    //   - keyHex non-empty, length 16/32/48 ASCII hex chars
+    //     → 8/16/24-byte single / 2-key / 3-key 3DES key
+    // The actual MAC math (DES CBC chain + final EDE per X9.19, optional
+    // 24-byte 3DES per X9.52 — see reports/07) lives in `core/crypto`.
+    // We parse, validate, gather the request payload over [bitList]
+    // (empty = full request), and hand a [MacRequest] to [macProvider].
+    private fun computeMac(row: BitDataRow, effectiveBit: Int, request: Iso8583Message): ByteArray {
+        val dt = dataTypeOf(effectiveBit)
+        if (dt != DataType.B) {
+            throw GenerateException(
+                "MAC bit $effectiveBit must be datatype=B (binary), got $dt"
+            )
+        }
+        val parts = row.bitdata.split('|')
+        val keyId = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: 0
+        val mode = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
+        val keyHex = parts.getOrNull(2)?.trim().orEmpty()
+        val bitListToken = parts.getOrNull(3).orEmpty()
+
+        if (keyHex.isEmpty()) {
+            throw GenerateException(
+                "MAC bit $effectiveBit has empty key " +
+                    "(PDA: 'Empty MAC key, MAC was NOT generated.')"
+            )
+        }
+        val keyLen = keyHex.length
+        if (keyLen != 16 && keyLen != 32 && keyLen != 48) {
+            throw GenerateException(
+                "MAC key length must be 16/32/48 hex chars (single/2-key/3-key 3DES), " +
+                    "got $keyLen ('$keyHex')"
+            )
+        }
+        val key = try {
+            HexBytes.decode(keyHex)
+        } catch (t: IllegalArgumentException) {
+            throw GenerateException("MAC key has malformed hex: ${t.message}", t)
+        }
+        val bitList = parseMacBitList(bitListToken)
+        val data = collectMacData(request, bitList)
+        return macProvider.compute(MacRequest(keyId, mode, key, bitList, data))
+    }
+
+    private fun parseMacBitList(token: String): List<Int> {
+        if (token.isBlank()) return emptyList()
+        return token.split(',', ';').mapNotNull { it.trim().toIntOrNull() }
+    }
+
+    private fun collectMacData(request: Iso8583Message, bitList: List<Int>): ByteArray {
         val buf = ArrayList<Byte>()
         request.mti.toByteArray(Charsets.US_ASCII).forEach { buf.add(it) }
-        for (bit in request.fields.keys.sorted()) {
-            request.fields.getValue(bit).forEach { buf.add(it) }
+        val bits = if (bitList.isEmpty()) request.fields.keys.sorted() else bitList
+        for (bit in bits) {
+            request.fields[bit]?.forEach { buf.add(it) }
         }
-        return macProvider.compute(buf.toByteArray())
+        return buf.toByteArray()
     }
+
+    // ── helpers ────────────────────────────────────────────────────────
+
+    private fun fieldSpec(effectiveBit: Int): BitSpec? = fieldProfile.fields[effectiveBit]
+
+    private fun dataTypeOf(effectiveBit: Int): DataType =
+        fieldSpec(effectiveBit)?.dataType ?: DataType.ANS
+
+    private fun maxLengthOf(effectiveBit: Int): Int =
+        fieldSpec(effectiveBit)?.maxLength ?: 0
 }
 
 /**
- * Small hex-string utility kept [internal] because it's a trivial
- * helper scoped to the generator. If another component needs the same
- * encoding later, promote it to a shared module rather than
- * duplicating.
+ * Trivial hex-string utility kept [internal] because it is only used
+ * by the generator. Promote to a shared module if another component
+ * needs the same encoding.
  */
 internal object HexBytes {
     fun decode(hex: String): ByteArray {

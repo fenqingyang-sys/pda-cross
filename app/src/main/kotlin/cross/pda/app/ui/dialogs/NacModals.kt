@@ -66,6 +66,7 @@ import cross.pda.app.ui.components.PdaModal
 import cross.pda.app.ui.components.PdaPill
 import cross.pda.app.ui.components.PdaPillKind
 import cross.pda.app.ui.components.PdaTextField
+import cross.pda.app.ui.pages.BIT_DATA_RULE_LABELS
 import cross.pda.app.ui.theme.pdaColors
 import cross.pda.app.ui.theme.pdaFonts
 import cross.pda.iso8583.Alignment as IsoAlignment
@@ -928,7 +929,7 @@ fun BitDataModal(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Icons.Outlined.Info, null, tint = c.ink3, modifier = Modifier.size(11.dp))
                 Text(
-                    "Echo = copy from request · Fixed = static value · Random / Increase / Get Time / Sub MAC",
+                    "Echo = copy from request · Fixed = static value · Random / Increase / Get Time / Gen Mac",
                     fontSize = 11.5f.sp, color = c.ink3,
                 )
             }
@@ -980,9 +981,18 @@ fun BitDataModal(
                                 onSelect = { onUpdate(i, row.copy(bit = it)) },
                                 allowMessage = true,
                             )
-                            EditableCell(row.rule, Modifier.width(140.dp)) {
-                                onUpdate(i, row.copy(rule = it))
-                            }
+                            // Rule column mirrors the legacy PDA's 8-option
+                            // combo (reports/12 + the original "Bit Data
+                            // Setting" screenshot). Falling back to "Fixed"
+                            // for blank/unknown values keeps the dropdown
+                            // anchored on a valid selection — e.g. when a
+                            // freshly-added row has not been edited yet.
+                            EnumDropdownCell(
+                                current = row.rule.takeIf { it in BIT_DATA_RULE_LABELS } ?: "Fixed",
+                                options = BIT_DATA_RULE_LABELS.map { it to it },
+                                modifier = Modifier.width(140.dp),
+                                onSelect = { picked -> onUpdate(i, row.copy(rule = picked)) },
+                            )
                             EditableCell(row.a, Modifier.weight(1f), mono = true) {
                                 onUpdate(i, row.copy(a = it))
                             }

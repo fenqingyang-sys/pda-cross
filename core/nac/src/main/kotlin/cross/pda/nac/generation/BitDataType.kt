@@ -1,45 +1,38 @@
 package cross.pda.nac.generation
 
 /**
- * Enumerates the per-bit response-generation strategies stored in
- * `t_bitdata.type`.
+ * Per-bit response-generation strategy stored in `t_bitdata.genrule`.
  *
- * ## Integer code mapping
+ * Codes 1..8 mirror the legacy Windows PDA's `Bit Data Setting`
+ * dropdown verbatim — confirmed against `PDA.exe`'s 8-entry switch
+ * table at `0x42ddcc`:
  *
- * The original Windows PDA tool does not ship a public mapping — the
- * integer code is chosen by the C++ UI and written straight into the
- * column. The codes below are what we actually observed in
- * `BMI.dmp`'s 615 `t_bitdata` rows:
+ * ```
+ * case 1 (FIXED)    -> 0x0042d4ce
+ * case 2 (ECHO)     -> 0x0042d41c
+ * case 3 (RANDOM)   -> 0x0042d5f2
+ * case 4 (TIME)     -> 0x0042d8e2
+ * case 5 (PAN)      -> 0x0042d9f9
+ * case 6 (EXPIRY)   -> 0x0042d9f9   (shares handler with PAN)
+ * case 7 (MAC)      -> 0x0042db57
+ * case 8 (INCREASE) -> 0x0042dcb6
+ * ```
  *
- * | Code | Entry    | Example row                             |
- * |-----:|----------|-----------------------------------------|
- * | 1    | FIXED    | `(1, 39, 1, '00')`    — ISO response code |
- * | 2    | ECHO     | `(1, 3, 2, '')`       — echo bit 3        |
- * | 3    | TRACK    | `(1, 37, 3, '||')`    — track ref (stub)  |
- * | 4    | TIME     | `(1, 12, 4, '2')`     — local time        |
- * | 5    | PAN      | `(1, 2, 5, '35|0')`   — masked PAN (stub) |
- * | 6    | EXPIRY   | `(1, 14, 6, '35|')`   — expiry (stub)     |
- * | 8    | MTI_GEN  | `(1, 0, 8, '2|1')`    — MTI formula       |
- *
- * Codes `7` and `9` were unused by BMI and are reserved here for
- * [MAC] and [INCREASE] respectively. They may need to be adjusted in
- * Wave 3 once real profiles exercising MAC / INCREASE are imported.
- *
- * Only [FIXED], [ECHO], [TIME], [INCREASE] and [MAC] are implemented
- * in Wave 2; the rest are declared so the enum round-trips the
- * observed data, but the generator throws [GenerateException] when it
- * encounters them.
+ * Earlier waves parked `INCREASE` on a fictitious code 9 because the
+ * dispatcher had not been reverse-engineered yet. The mapping has been
+ * corrected to PDA's slot 8, matching `BMI.dmp` and the production
+ * `pda.db` (1754/1754 INCREASE rows live on code 8; no row was ever
+ * observed on code 9).
  */
-enum class BitDataType(val code: Int, val supported: Boolean) {
-    FIXED(code = 1, supported = true),
-    ECHO(code = 2, supported = true),
-    TRACK(code = 3, supported = false),
-    TIME(code = 4, supported = true),
-    PAN(code = 5, supported = false),
-    EXPIRY(code = 6, supported = false),
-    MAC(code = 7, supported = true),
-    MTI_GEN(code = 8, supported = false),
-    INCREASE(code = 9, supported = true);
+enum class BitDataType(val code: Int) {
+    FIXED(code = 1),
+    ECHO(code = 2),
+    RANDOM(code = 3),
+    TIME(code = 4),
+    PAN(code = 5),
+    EXPIRY(code = 6),
+    MAC(code = 7),
+    INCREASE(code = 8);
 
     companion object {
         private val byCode: Map<Int, BitDataType> = entries.associateBy(BitDataType::code)
@@ -47,9 +40,9 @@ enum class BitDataType(val code: Int, val supported: Boolean) {
         /**
          * Look up a [BitDataType] by its stored integer [code].
          *
-         * @throws GenerateException if [code] is not one of the known
-         *   types. The message includes the offending code so the
-         *   user-facing error pinpoints the row that caused it.
+         * @throws GenerateException if [code] is not one of the eight
+         *   known PDA codes. The message includes the offending code so
+         *   the user-facing error pinpoints the row that caused it.
          */
         fun fromCode(code: Int): BitDataType =
             byCode[code]

@@ -18,9 +18,28 @@ import cross.pda.storage.RuleData as StorageRuleData
  *    pass-through reserved cell that is currently unused — see Agent 3's
  *    Phase 1 note.
  *
- * The integer code mapping below mirrors
- * `cross.pda.nac.generation.BitDataType` exactly (1=FIXED..9=INCREASE).
+ * Rule labels mirror the original Windows PDA's "Bit Data Setting"
+ * dropdown verbatim — Fixed / Echo / Increase / Random / Get Time /
+ * Get Pan / Get Expiry / Gen Mac. The integer code mapping below still
+ * reflects the codes observed in BMI.dmp and is being tracked for a
+ * follow-up swap in `cross.pda.nac.generation.BitDataType`.
  */
+
+/**
+ * Ordered list of rule labels shown in the Bit Data Setting Rule
+ * dropdown. Order matches the original Windows PDA combo (reports/12
+ * / `BitData Setting` screenshot).
+ */
+val BIT_DATA_RULE_LABELS: List<String> = listOf(
+    "Fixed",
+    "Echo",
+    "Increase",
+    "Random",
+    "Get Time",
+    "Get Pan",
+    "Get Expiry",
+    "Gen Mac",
+)
 
 internal fun StorageRuleData.toUi(): UiRuleData = UiRuleData(id = id, name = name)
 
@@ -51,28 +70,39 @@ internal fun parseBitToken(s: String): Int {
     return t.removePrefix("Bit").removePrefix("bit").toIntOrNull() ?: 0
 }
 
+/**
+ * Resolve `t_bitdata.genrule` integer code → display label.
+ *
+ * Codes 1..8 are PDA's canonical slots (see
+ * `cross.pda.nac.generation.BitDataType` and `PDA_V10_outputs/reports/18`).
+ * Unknown / out-of-range codes default to "Fixed" so the dropdown stays
+ * anchored on a valid selection.
+ */
 internal fun bitDataLabelOf(code: Int): String = when (code) {
     1 -> "Fixed"
     2 -> "Echo"
-    3 -> "Track"
+    3 -> "Random"
     4 -> "Get Time"
-    5 -> "Get PAN"
+    5 -> "Get Pan"
     6 -> "Get Expiry"
-    7 -> "Gen MAC"
-    8 -> "MTI"
-    9 -> "Increase"
+    7 -> "Gen Mac"
+    8 -> "Increase"
     else -> "Fixed"
 }
 
+/**
+ * Resolve display label → `t_bitdata.genrule` integer code.
+ * Empty / unknown labels collapse to FIXED (1), matching how PDA
+ * treats a freshly-added row with no rule selected.
+ */
 internal fun bitDataCodeOf(label: String): Int = when (label.trim()) {
     "Fixed", "" -> 1
     "Echo" -> 2
-    "Track" -> 3
+    "Random" -> 3
     "Get Time" -> 4
-    "Get PAN" -> 5
-    "Gen MAC" -> 7
-    "MTI" -> 8
-    "Increase" -> 9
+    "Get Pan" -> 5
     "Get Expiry" -> 6
-    else -> 1 // TODO Phase 2C: surface unknown labels
+    "Gen Mac" -> 7
+    "Increase" -> 8
+    else -> 1
 }
