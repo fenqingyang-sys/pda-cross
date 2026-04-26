@@ -9,6 +9,7 @@ import cross.pda.iso8583.Iso8583Unpacker
 import cross.pda.iso8583.LengthType
 import cross.pda.nac.generation.BitDataType
 import cross.pda.nac.generation.MacProvider
+import cross.pda.nac.rules.Criteria
 import cross.pda.storage.BitDataDao
 import cross.pda.storage.BitDataRow
 import cross.pda.storage.Database
@@ -67,7 +68,7 @@ class NacAutoResponderTest : StringSpec({
                 bitNo = 0,
                 offset = 0,
                 length = 0,
-                criteria = 1, // BITMAP
+                criteria = Criteria.BITMAP.code,
                 value = "",
                 dataId = DATA,
             ),
