@@ -1,5 +1,6 @@
 package cross.pda.app
 
+import cross.pda.app.nac.NacServerController
 import cross.pda.storage.BitDataDao
 import cross.pda.storage.Database
 import cross.pda.storage.Iso8583FieldDao
@@ -27,6 +28,15 @@ class AppServices(val database: Database) : AutoCloseable {
     val bitDataDao: BitDataDao get() = BitDataDao(database)
 
     /**
+     * Single shared NAC `Listen` server controller for the UI lifetime.
+     * Lazy because not every session opens the Nac tab — keeping the
+     * underlying [NacServerController] uninitialised costs nothing and
+     * also avoids spinning a CryptoMacProvider until the user clicks
+     * Listen.
+     */
+    val nacServerController: NacServerController by lazy { NacServerController(this) }
+
+    /**
      * Id of the first row in `t_sysparam` (BMI after first-launch
      * bootstrap), or `null` if the registry is empty — e.g. when the
      * bundled BMI.dmp import failed and the user has not imported a
@@ -38,6 +48,11 @@ class AppServices(val database: Database) : AutoCloseable {
     fun activeProfileName(): String? = sysParamDao.listAll().firstOrNull()?.name
 
     override fun close() {
+        // Stop the NAC server first so its worker pool releases the
+        // SQLite connection before we close it. Idempotent: if the user
+        // never opened the Nac tab the lazy delegate returns an idle
+        // controller whose stop() is a no-op.
+        runCatching { nacServerController.stop() }
         database.close()
     }
 }

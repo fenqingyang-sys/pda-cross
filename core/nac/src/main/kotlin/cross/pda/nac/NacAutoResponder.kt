@@ -1,0 +1,227 @@
+package cross.pda.nac
+
+import cross.pda.iso8583.Encoding
+import cross.pda.iso8583.Iso8583Message
+import cross.pda.iso8583.Iso8583Packer
+import cross.pda.iso8583.Iso8583Unpacker
+import cross.pda.nac.generation.BitDataGenerator
+import cross.pda.nac.generation.MacProvider
+import cross.pda.nac.rules.MatchInput
+import cross.pda.nac.rules.MatchResult
+import cross.pda.nac.rules.RspRuleMatcher
+import cross.pda.storage.BitDataDao
+import cross.pda.storage.Iso8583FieldDao
+import cross.pda.storage.Iso8583FieldProfile
+import cross.pda.storage.RspRuleDao
+
+/**
+ * Production [NacResponder] that wires the rule matcher and bit-data
+ * generator together for `NacTcpServer`. Each `respond(bytes)` call:
+ *
+ *   1. **Reloads** the active profile via [Iso8583FieldDao.loadProfile]
+ *      and decodes the request via [Iso8583Unpacker].
+ *   2. Picks a winning [t_rsprule] row via [RspRuleMatcher].
+ *   3. Generates the response message via [BitDataGenerator] using the
+ *      matched rule's `dataId`.
+ *   4. Re-encodes the response via [Iso8583Packer].
+ *
+ * ## No-match policy (silent drop)
+ *
+ * When [RspRuleMatcher.match] returns `null` we throw [NoMatchException]
+ * (a [NacResponderException] subclass) and emit
+ * [NacResponderEvent.NoMatch]. The transport layer catches the subclass
+ * specifically: it logs `"No response rule defined, skipping process."`
+ * (mirrors PDA, reports/16 §8 / reports/12 §5.1) and **does not** write
+ * a reply or close the connection. Other [NacResponderException]s still
+ * close the connection so malformed wire bytes can't leave a worker in
+ * a wedged state.
+ *
+ * Each phase emits a typed [NacResponderEvent] before any throw, giving
+ * the UI a chance to render the failure mode.
+ *
+ * ## Profile hot-reload
+ *
+ * The profile is fetched **per call** rather than snapshotted at
+ * construction. The cost (a single SELECT against `t_iso8583`) is tiny
+ * relative to a wire round-trip and the alternative — having
+ * [cross.pda.app.nac.NacServerController] tear down and rebuild the
+ * responder on every Iso8583 BMI edit — leaks ordering bugs and creates
+ * a window where in-flight requests see a half-updated DB. Reloading
+ * per call keeps the contract dead simple: whatever's in `t_iso8583`
+ * right now decides how the next request unpacks.
+ *
+ * ## Thread-safety
+ *
+ * A single instance is bound to one TCP worker by the server's design
+ * (see `NacTcpServer.handleClient`). Multiple workers each run their own
+ * [BitDataGenerator]; the DAOs are stateless wrappers around a shared
+ * [Database], so they share the underlying SQLite connection.
+ *
+ * SQLite's serialized threading mode (the default in `sqlite-jdbc`) makes
+ * a single connection safe to share across worker threads — every JDBC
+ * call serialises through one mutex. Connection pooling is intentionally
+ * **not** done here: for the simulator's typical workload (one-to-two
+ * POS terminals against one host instance) the pool would be pure
+ * over-engineering. If you ever need to scale to many concurrent clients
+ * on one DB, swap [Database] for a pooled wrapper without touching this
+ * class — the DAO interfaces stay identical.
+ */
+class NacAutoResponder(
+    private val paramId: Int,
+    private val fieldDao: Iso8583FieldDao,
+    rspRuleDao: RspRuleDao,
+    private val bitDataDao: BitDataDao,
+    private val macProvider: MacProvider,
+    private val onEvent: (NacResponderEvent) -> Unit = {},
+    private val delaySeconds: Int = 0,
+    private val sleeper: (Long) -> Unit = Thread::sleep,
+) : NacResponder {
+
+    private val matcher: RspRuleMatcher = RspRuleMatcher(rspRuleDao)
+
+    override fun respond(request: ByteArray): ByteArray {
+        emit(NacResponderEvent.Request(request))
+
+        // Hot-reload: pick up any in-flight `t_iso8583` edits made by the
+        // UI between requests. See class KDoc "Profile hot-reload".
+        val profile: Iso8583FieldProfile = fieldDao.loadProfile(paramId)
+        val generator = BitDataGenerator(bitDataDao, macProvider, fieldProfile = profile)
+
+        val parsed = try {
+            Iso8583Unpacker.unpack(request, profile.fields, mtiEncoding = MTI_ENCODING)
+        } catch (t: Exception) {
+            val ex = NacResponderException("Failed to parse request: ${t.message}", t)
+            emit(NacResponderEvent.Error(ex))
+            throw ex
+        }
+
+        val match: MatchResult = matcher.match(MatchInput(parsed, paramId))
+            ?: run {
+                val ex = NoMatchException(parsed.mti)
+                emit(NacResponderEvent.NoMatch(parsed))
+                throw ex
+            }
+        emit(NacResponderEvent.MatchedRule(parsed, match))
+
+        val response: Iso8583Message = try {
+            generator.generate(parsed, paramId, match.rule.dataId)
+        } catch (t: Exception) {
+            val ex = NacResponderException(
+                "Failed to generate response (dataId=${match.rule.dataId}): ${t.message}",
+                t,
+            )
+            emit(NacResponderEvent.Error(ex))
+            throw ex
+        }
+
+        val bytes = try {
+            Iso8583Packer.pack(response, profile.fields, mtiEncoding = MTI_ENCODING)
+        } catch (t: Exception) {
+            val ex = NacResponderException(
+                "Failed to pack response (mti=${response.mti}): ${t.message}",
+                t,
+            )
+            emit(NacResponderEvent.Error(ex))
+            throw ex
+        }
+        emit(NacResponderEvent.Response(parsed, response, bytes))
+        if (delaySeconds > 0) {
+            sleeper(delaySeconds * MILLIS_PER_SECOND)
+        }
+        return bytes
+    }
+
+    private fun emit(event: NacResponderEvent) {
+        // Callback runs synchronously on the responder thread (the TCP
+        // worker). UI subscribers must marshal to their own event loop.
+        // Swallow listener errors so a buggy subscriber cannot crash the
+        // responder pipeline; they are not part of the wire-level contract.
+        try {
+            onEvent(event)
+        } catch (_: Throwable) {
+            // best-effort: subscribers should never break the responder.
+        }
+    }
+
+    private companion object {
+        // Profiles imported from real PDA `.dmp` files use BCD MTI, matching
+        // the rest of the project (see `Iso8583Packer.pack` defaults).
+        val MTI_ENCODING: Encoding = Encoding.BCD
+        const val MILLIS_PER_SECOND: Long = 1_000L
+    }
+}
+
+/**
+ * Base error type surfaced by [NacAutoResponder]. The wrapped [cause]
+ * (when non-null) is the original parsing / generation / packing
+ * exception. The transport layer catches this and **closes** the
+ * connection. To distinguish "no rule matched, drop silently" from real
+ * failures, callers must catch [NoMatchException] separately.
+ */
+open class NacResponderException(message: String, cause: Throwable? = null) :
+    RuntimeException(message, cause)
+
+/**
+ * Thrown by [NacAutoResponder] when [RspRuleMatcher] returns `null` for
+ * the request: there is no `t_rsprule` row that matches the incoming MTI
+ * / proc-code / bit predicate. The transport layer treats this specifically
+ * — it logs and continues the read loop without writing a reply or
+ * closing the connection (mirrors PDA's "No response rule defined,
+ * skipping process." behaviour, reports/16 §8 / reports/12 §5.1).
+ *
+ * Carries the request MTI so callers can render an actionable message
+ * without re-parsing the bytes.
+ */
+class NoMatchException(val mti: String) :
+    NacResponderException("No matching rule for MTI=$mti")
+
+/**
+ * Lifecycle events emitted as a request flows through [NacAutoResponder].
+ * UI pages subscribe via the constructor's `onEvent` callback.
+ *
+ *  - [Request] — raw bytes received before any decoding.
+ *  - [MatchedRule] — request decoded and a matching rule was selected.
+ *  - [Response] — response generated, packed, and ready to send.
+ *  - [NoMatch] — request decoded but no `t_rsprule` matched. The
+ *               transport drops the request silently; this event lets
+ *               the UI surface the skip without showing a red error.
+ *  - [Error] — a phase failed; the responder is about to throw.
+ *
+ * Events are delivered synchronously on the responder's worker thread.
+ */
+sealed class NacResponderEvent {
+    data class Request(val bytes: ByteArray) : NacResponderEvent() {
+        override fun equals(other: Any?): Boolean =
+            this === other || (other is Request && bytes.contentEquals(other.bytes))
+
+        override fun hashCode(): Int = bytes.contentHashCode()
+    }
+
+    data class MatchedRule(
+        val request: Iso8583Message,
+        val match: MatchResult,
+    ) : NacResponderEvent()
+
+    data class Response(
+        val request: Iso8583Message,
+        val response: Iso8583Message,
+        val bytes: ByteArray,
+    ) : NacResponderEvent() {
+        override fun equals(other: Any?): Boolean = this === other ||
+            (other is Response &&
+                request == other.request &&
+                response == other.response &&
+                bytes.contentEquals(other.bytes))
+
+        override fun hashCode(): Int {
+            var result = request.hashCode()
+            result = 31 * result + response.hashCode()
+            result = 31 * result + bytes.contentHashCode()
+            return result
+        }
+    }
+
+    data class NoMatch(val request: Iso8583Message) : NacResponderEvent()
+
+    data class Error(val cause: NacResponderException) : NacResponderEvent()
+}

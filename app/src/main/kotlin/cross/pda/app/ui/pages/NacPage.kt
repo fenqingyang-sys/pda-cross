@@ -36,6 +36,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -54,6 +55,11 @@ import androidx.compose.ui.unit.sp
 import cross.pda.app.AppServices
 import cross.pda.app.bootstrap.AppBootstrap
 import cross.pda.app.logs.LogLevel
+import cross.pda.app.nac.NacServerController
+import cross.pda.codec.Hex
+import cross.pda.nac.FrameSpec
+import cross.pda.nac.LengthFormat
+import cross.pda.nac.NacResponderEvent
 import cross.pda.app.ui.components.PdaBtn
 import cross.pda.app.ui.components.PdaBtnSize
 import cross.pda.app.ui.components.PdaBtnVariant
@@ -196,6 +202,62 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     var oneTxn by remember { mutableStateOf(false) }
     var useSsl by remember { mutableStateOf(false) }
     var clientAuth by remember { mutableStateOf(false) }
+
+    // --- NAC Listen state ----------------------------------------------
+    val nacController: NacServerController = remember(services) { services.nacServerController }
+    var listening by remember { mutableStateOf(nacController.isRunning) }
+    var lastListenError by remember { mutableStateOf<String?>(null) }
+
+    // Subscribe once per controller; unsubscribe on dispose. Events arrive
+    // on a `nac-tcp-worker` thread — Compose `mutableStateOf` is thread-
+    // safe (the snapshot system serialises writes), so we can update state
+    // directly without marshalling to the UI thread.
+    DisposableEffect(nacController) {
+        val unsub = nacController.subscribe { event ->
+            when (event) {
+                is NacResponderEvent.Request -> {
+                    recvHex = Hex.encode(event.bytes, uppercase = true)
+                    parsedText = NacPageState.parseRecv(
+                        hex = recvHex,
+                        specs = parserSpecs,
+                        headerHex = header,
+                        autoStripTpdu = !recvNoLen,
+                    ).fold(
+                        onSuccess = { it },
+                        onFailure = { "// ERROR: ${it.message ?: it.javaClass.simpleName}" },
+                    )
+                }
+                is NacResponderEvent.Response -> {
+                    packedHex = Hex.encode(event.bytes, uppercase = true)
+                    sendStructured = NacPageState.parseRecv(
+                        hex = packedHex,
+                        specs = parserSpecs,
+                        headerHex = "",
+                        autoStripTpdu = false,
+                    ).getOrDefault(sendStructured)
+                    onLog(LogLevel.INFO, "Nac auto-response: MTI ${event.response.mti}, ${event.bytes.size} bytes")
+                }
+                is NacResponderEvent.MatchedRule -> {
+                    onLog(LogLevel.INFO, "Nac rule matched: dataId=${event.match.rule.dataId}")
+                }
+                is NacResponderEvent.NoMatch -> {
+                    // Mirrors PDA's "No response rule defined, skipping process."
+                    // (reports/16 §8). We log INFO not WARN — with auto-mode off,
+                    // an unmatched MTI is a normal "wait for the operator" state,
+                    // not an error condition.
+                    onLog(
+                        LogLevel.INFO,
+                        "Nac: no response rule defined for MTI ${event.request.mti}, skipping",
+                    )
+                }
+                is NacResponderEvent.Error -> {
+                    lastListenError = event.cause.message
+                    onLog(LogLevel.WARN, "Nac responder error: ${event.cause.message}")
+                }
+            }
+        }
+        onDispose { unsub() }
+    }
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
         Column(
@@ -386,7 +448,68 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 clientAuth = clientAuth,
                 onClientAuthToggle = { clientAuth = !clientAuth },
                 connected = connected,
-                onListen = {},
+                listening = listening,
+                onListen = {
+                    if (listening) {
+                        runCatching { nacController.stop() }
+                            .onSuccess {
+                                listening = false
+                                onLog(LogLevel.INFO, "Nac Listen stopped")
+                            }
+                            .onFailure {
+                                onLog(LogLevel.ERROR, "Nac Listen stop failed: ${it.message}")
+                            }
+                    } else {
+                        val pid = profileId
+                        val portInt = port.trim().toIntOrNull()
+                        when {
+                            pid == null -> onLog(
+                                LogLevel.ERROR,
+                                "Nac Listen: no active profile (use Load Param first)",
+                            )
+                            portInt == null || portInt !in 0..65_535 -> onLog(
+                                LogLevel.ERROR,
+                                "Nac Listen: port must be 0..65535, got '$port'",
+                            )
+                            else -> runCatching {
+                                lastListenError = null
+                                nacController.start(
+                                    NacServerController.Config(
+                                        paramId = pid,
+                                        port = portInt,
+                                        idleTimeoutSeconds = idle.trim().toIntOrNull()?.coerceAtLeast(1) ?: 60,
+                                        oneTxn = oneTxn,
+                                        frameSpec = if (recvNoLen) {
+                                            // No-length frames cannot be served by NacTcpServer
+                                            // (it requires a length-prefixed format); fall back to BCD.
+                                            FrameSpec(LengthFormat.BCD)
+                                        } else {
+                                            FrameSpec(if (recvBcdLen) LengthFormat.BCD else LengthFormat.ASCII)
+                                        },
+                                        // SSL: useSsl + clientAuth flow into NacServerController,
+                                        // which synthesises a self-signed dev keystore via
+                                        // DevKeystore.loadOrCreate (cached under ~/.pda-cross/).
+                                        // Mirrors the original PDA's "Gen Certs" semantics
+                                        // (reports/12 §8) — there's no UI control to import a
+                                        // user-supplied cert.
+                                        useSsl = useSsl,
+                                        clientAuth = clientAuth,
+                                        responseDelaySeconds = delay.trim().toIntOrNull()
+                                            ?.coerceAtLeast(0) ?: 0,
+                                    ),
+                                )
+                            }.onSuccess {
+                                listening = true
+                                onLog(
+                                    LogLevel.INFO,
+                                    "Nac Listen started on port ${nacController.boundPort()}",
+                                )
+                            }.onFailure {
+                                onLog(LogLevel.ERROR, "Nac Listen start failed: ${it.message}")
+                            }
+                        }
+                    }
+                },
                 onConnectToggle = { connected = !connected },
             )
         }
@@ -1345,6 +1468,7 @@ private fun ConnectionFooter(
     useSsl: Boolean, onSslToggle: () -> Unit,
     clientAuth: Boolean, onClientAuthToggle: () -> Unit,
     connected: Boolean,
+    listening: Boolean,
     onListen: () -> Unit,
     onConnectToggle: () -> Unit,
 ) {
@@ -1395,7 +1519,16 @@ private fun ConnectionFooter(
                 mono = true,
                 height = 26.dp,
             )
-            PdaBtn(label = "Listen", onClick = onListen, size = PdaBtnSize.Small)
+            PdaBtn(
+                label = if (listening) "Stop" else "Listen",
+                onClick = onListen,
+                size = PdaBtnSize.Small,
+                variant = if (listening) PdaBtnVariant.Primary else PdaBtnVariant.Default,
+                leadingIcon = {
+                    if (listening) Icon(Icons.Outlined.Stop, null, Modifier.size(12.dp))
+                    else Icon(Icons.Outlined.Power, null, Modifier.size(12.dp))
+                },
+            )
             PdaBtn(
                 label = if (connected) "Close" else "Connect",
                 onClick = onConnectToggle,

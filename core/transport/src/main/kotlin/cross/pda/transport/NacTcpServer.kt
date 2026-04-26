@@ -3,6 +3,8 @@ package cross.pda.transport
 import cross.pda.nac.FrameCodec
 import cross.pda.nac.FrameSpec
 import cross.pda.nac.LengthFormat
+import cross.pda.nac.NacResponder
+import cross.pda.nac.NoMatchException
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.IOException
@@ -234,9 +236,18 @@ class NacTcpServer(
 
                 val responsePayload = try {
                     responder.respond(request)
+                } catch (_: NoMatchException) {
+                    // No rule matched: PDA logs "No response rule defined,
+                    // skipping process." (reports/16 §8 / reports/12 §5.1)
+                    // and keeps the connection open for the next request.
+                    // We do *not* write back and we do *not* close — the UI
+                    // sees a NoMatch event via NacAutoResponder; the wire
+                    // peer simply waits or sends another request.
+                    if (config.oneTxn) break else continue
                 } catch (_: Exception) {
-                    // Responder failure shouldn't take the server down;
-                    // close this connection only.
+                    // Other responder failures (parse, generate, pack) keep
+                    // the close-on-throw behaviour: a wedged worker must
+                    // not be allowed to keep replying garbage.
                     break
                 }
                 val responseFrame = FrameCodec.encode(responsePayload, config.frameSpec)

@@ -3,6 +3,9 @@ package cross.pda.transport
 import cross.pda.nac.FrameCodec
 import cross.pda.nac.FrameSpec
 import cross.pda.nac.LengthFormat
+import cross.pda.nac.NacResponder
+import cross.pda.nac.NacResponderException
+import cross.pda.nac.NoMatchException
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.ints.shouldBeGreaterThan
@@ -252,6 +255,65 @@ class NacTcpServerTest : StringSpec({
                     write(FrameCodec.encode(payload, bcdSpec)); flush()
                 }
                 readOneFrame(sock, bcdSpec) shouldBe payload
+            }
+        } finally {
+            server.stop()
+        }
+    }
+
+    "NoMatchException is treated as silent drop: connection stays open, next request still answered" {
+        // Mirrors PDA's "No response rule defined, skipping process." (reports/16 §8 /
+        // reports/12 §5.1): worker logs and continues the read loop, no reply, no
+        // close. Other NacResponderExceptions still close the connection.
+        val callCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val responder = NacResponder { req ->
+            val n = callCount.incrementAndGet()
+            // First request triggers a "no rule" silent drop; second request is
+            // echoed. The same TCP connection serves both — proving the worker
+            // did not bail after the first throw.
+            if (n == 1) throw NoMatchException("0100") else req.copyOf()
+        }
+        val server = NacTcpServer(NacServerConfig(port = 0), responder)
+        try {
+            server.start()
+            Socket().use { sock ->
+                sock.connect(InetSocketAddress("127.0.0.1", server.boundPort), 2_000)
+                sock.soTimeout = 3_000
+                val out = sock.getOutputStream()
+
+                val first = byteArrayOf(0x30, 0x31, 0x30, 0x30, 0x55)
+                out.write(FrameCodec.encode(first, frameSpec)); out.flush()
+
+                // Second request on the *same* socket. If the worker had closed
+                // after the throw, the read of this reply would see EOF.
+                val second = byteArrayOf(0x30, 0x32, 0x31, 0x30, 0x66)
+                out.write(FrameCodec.encode(second, frameSpec)); out.flush()
+
+                readOneFrame(sock, frameSpec) shouldBe second
+                callCount.get() shouldBe 2
+            }
+        } finally {
+            server.stop()
+        }
+    }
+
+    "non-NoMatch NacResponderException still closes the connection" {
+        // Sanity: silent-drop is reserved for NoMatchException only. Generic
+        // failures (parse / pack / generate errors) keep the close-on-throw
+        // behaviour so a wedged worker can't keep replying garbage.
+        val responder = NacResponder { _ ->
+            throw NacResponderException("boom")
+        }
+        val server = NacTcpServer(NacServerConfig(port = 0), responder)
+        try {
+            server.start()
+            Socket().use { sock ->
+                sock.connect(InetSocketAddress("127.0.0.1", server.boundPort), 2_000)
+                sock.soTimeout = 3_000
+                val out = sock.getOutputStream()
+                out.write(FrameCodec.encode(byteArrayOf(0x01), frameSpec)); out.flush()
+                // Server should close → next read returns EOF.
+                sock.getInputStream().read() shouldBe -1
             }
         } finally {
             server.stop()
