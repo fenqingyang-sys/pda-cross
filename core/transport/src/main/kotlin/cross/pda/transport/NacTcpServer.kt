@@ -4,6 +4,7 @@ import cross.pda.nac.FrameCodec
 import cross.pda.nac.FrameSpec
 import cross.pda.nac.LengthFormat
 import cross.pda.nac.NacResponder
+import cross.pda.nac.AutoDisabledException
 import cross.pda.nac.NoMatchException
 import java.io.DataInputStream
 import java.io.EOFException
@@ -273,6 +274,11 @@ class NacTcpServer(
                     // We do *not* write back and we do *not* close — the UI
                     // sees a NoMatch event via NacAutoResponder; the wire
                     // peer simply waits or sends another request.
+                    if (config.oneTxn) break else continue
+                } catch (_: AutoDisabledException) {
+                    // User has Auto off — drop request silently, mirror the
+                    // NoMatch path. UI gets a NacResponderEvent.Skipped
+                    // event via the onEvent callback.
                     if (config.oneTxn) break else continue
                 } catch (_: Exception) {
                     // Other responder failures (parse, generate, pack) keep
