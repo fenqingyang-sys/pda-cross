@@ -10,6 +10,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import java.io.DataInputStream
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -337,6 +338,88 @@ class NacTcpServerTest : StringSpec({
                 }
                 readOneFrame(sock, asciiSpec) shouldBe payload
             }
+        } finally {
+            server.stop()
+        }
+    }
+
+    "sendToActiveClient with no peer returns NoActiveClient" {
+        val server = NacTcpServer(NacServerConfig(port = 0), echoResponder())
+        try {
+            server.start()
+            server.sendToActiveClient(byteArrayOf(0x30, 0x30)) shouldBe SendOutcome.NoActiveClient
+        } finally {
+            server.stop()
+        }
+    }
+
+    "sendToActiveClient pushes bytes to the connected peer (BCD framed)" {
+        val frameSpec = FrameSpec(LengthFormat.BCD)
+        val server = NacTcpServer(NacServerConfig(port = 0), echoResponder())
+        try {
+            server.start()
+            Socket().use { sock ->
+                sock.connect(InetSocketAddress("127.0.0.1", server.boundPort), 2_000)
+                sock.soTimeout = 2_000
+
+                // Wait for the server to register the active client. We probe by
+                // sending a no-op echo first so the worker thread has a chance to
+                // register itself before we test the unsolicited push.
+                val ping = FrameCodec.encode(byteArrayOf(0x39, 0x39), frameSpec)
+                sock.getOutputStream().apply { write(ping); flush() }
+                readOneFrame(sock, frameSpec) shouldBe byteArrayOf(0x39, 0x39)
+
+                val pushed = byteArrayOf(0x30, 0x38, 0x31, 0x30, 0x01)
+                val outcome = server.sendToActiveClient(pushed)
+                outcome.shouldBeInstanceOf<SendOutcome.Sent>()
+                (outcome as SendOutcome.Sent).bytesWritten shouldBeGreaterThan pushed.size
+
+                readOneFrame(sock, frameSpec) shouldBe pushed
+            }
+        } finally {
+            server.stop()
+        }
+    }
+
+    "closeActiveClient drops the current peer but keeps listening" {
+        val frameSpec = FrameSpec(LengthFormat.BCD)
+        val server = NacTcpServer(NacServerConfig(port = 0), echoResponder())
+        try {
+            server.start()
+            Socket().use { firstSock ->
+                firstSock.connect(InetSocketAddress("127.0.0.1", server.boundPort), 2_000)
+                firstSock.soTimeout = 2_000
+                val ping = FrameCodec.encode(byteArrayOf(0x39), frameSpec)
+                firstSock.getOutputStream().apply { write(ping); flush() }
+                readOneFrame(sock = firstSock, spec = frameSpec) shouldBe byteArrayOf(0x39)
+
+                server.closeActiveClient() shouldBe true
+
+                // First socket should now see EOF on next read.
+                val firstStream = DataInputStream(firstSock.getInputStream())
+                val sentinel = firstStream.read()
+                sentinel shouldBe -1
+            }
+
+            // The listen socket is still alive — a second connection should be
+            // accepted and serviced.
+            Socket().use { secondSock ->
+                secondSock.connect(InetSocketAddress("127.0.0.1", server.boundPort), 2_000)
+                secondSock.soTimeout = 2_000
+                val ping = FrameCodec.encode(byteArrayOf(0x42), frameSpec)
+                secondSock.getOutputStream().apply { write(ping); flush() }
+                readOneFrame(secondSock, frameSpec) shouldBe byteArrayOf(0x42)
+            }
+        } finally {
+            server.stop()
+        }
+    }
+
+    "closeActiveClient with no peer returns false" {
+        val server = NacTcpServer(NacServerConfig(port = 0), echoResponder())
+        try {
+            server.start()
+            server.closeActiveClient() shouldBe false
         } finally {
             server.stop()
         }
