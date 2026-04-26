@@ -7,16 +7,13 @@ import cross.pda.storage.RspRule
  * Translation between the UI-facing [ResponseRule] (string-typed cells) and
  * the storage row [RspRule] (int-typed columns from `t_rsprule`).
  *
- * Phase 2A keeps the mapping intentionally lossy:
  *  - `dataId` round-trips through `ResponseRule.rsp` as a numeric string
  *    (e.g. "31"). Phase 2C will pretty-print using
  *    [cross.pda.storage.RuleDataDao.findName] so users see "DCC Sale OK"
  *    instead of "31".
- *  - `criteria` codes use a placeholder mapping `0=Normal / 1=Bitmap /
- *    2=ExtraBit`. The real codes need cross-checking against BMI.dmp
- *    imports — see `reports/16 §3.3` (criteria=-1 for default,
- *    criteria=0 for ExtraBit). Phase 2C should reconcile with the
- *    legacy importer.
+ *  - `criteria` mapping confirmed against `BMI.dmp` (reports/16 §3.3):
+ *    -1=Normal, 0=ExtraBit, 1=Bitmap. Unknown labels fall back to Normal
+ *    so blank UI cells round-trip predictably.
  */
 internal fun RspRule.toUi(): ResponseRule = ResponseRule(
     msg = msgCode,
@@ -48,15 +45,15 @@ internal fun parseBitNo(s: String): Int {
 }
 
 internal fun criteriaLabelToCode(label: String): Int = when (label.trim()) {
-    "Normal", "" -> 0
+    "Normal", "" -> -1
     "Bitmap" -> 1
-    "ExtraBit" -> 2
-    else -> 0 // TODO Phase 2C: surface unknown labels
+    "ExtraBit" -> 0
+    else -> -1
 }
 
 internal fun criteriaCodeToLabel(code: Int): String = when (code) {
-    0 -> "Normal"
+    -1 -> "Normal"
+    0 -> "ExtraBit"
     1 -> "Bitmap"
-    2 -> "ExtraBit"
     else -> "Normal"
 }
