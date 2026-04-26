@@ -94,11 +94,27 @@ import cross.pda.iso8583.LengthType
 import cross.pda.storage.DmpExporter
 import cross.pda.storage.DmpImporter
 import cross.pda.storage.Iso8583FieldProfile
+import cross.pda.storage.NacPageParam
 import cross.pda.storage.RuleData as StorageRuleData
 import cross.pda.storage.SysParam
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+
+/**
+ * Recv pane length-prefix mode (4-segment radio chip). Mirrors the PDA's
+ * BcdLength / AsciiLength / HexLength / NoLength chips (controls 1313 /
+ * 1312 / 1492 / 1314). Stored in `t_paramitem` under
+ * [NacPageParam.Key.RECV_LENGTH_MODE] as the enum's `name`.
+ *
+ * `HEX` maps to [LengthFormat.BINARY] (1-byte big-endian length).
+ * `NONE` falls back to BCD on the Listen path because NacTcpServer
+ * needs a length-prefixed format; the chip only affects parsing.
+ */
+private enum class RecvLengthMode { BCD, ASCII, HEX, NONE }
+
+private fun parseRecvLengthMode(stored: String): RecvLengthMode =
+    runCatching { RecvLengthMode.valueOf(stored) }.getOrDefault(RecvLengthMode.BCD)
 
 /**
  * Nac · 8583 Message Console (Compose translation of `pda/project/nac.jsx`).
@@ -130,8 +146,10 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     var recvHex by remember { mutableStateOf("") }
     var parsedText by remember { mutableStateOf("") }
     var recvUnpack by remember { mutableStateOf(true) }
-    var recvBcdLen by remember { mutableStateOf(false) }
-    var recvNoLen by remember { mutableStateOf(false) }
+    // 4-segment radio chip (BCD / Ascii / Hex / No Len). Defaults to BCD,
+    // matching the original `recvBcdLen=false, recvNoLen=false` baseline
+    // (which also resolved to BCD on the Listen path).
+    var recvLengthMode by remember { mutableStateOf(RecvLengthMode.BCD) }
     var recvDisplayMode by remember { mutableStateOf("hex") } // "hex" | "ascii"
 
     // --- Send pane state -------------------------------------------------
@@ -150,6 +168,40 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     // --- Header strip ----------------------------------------------------
     var header by remember { mutableStateOf("") }
     var keyHex by remember { mutableStateOf("") }
+
+    // Single-key persistence helper. Called from each chip / TextField
+    // onChange so a single edit writes only one row. Failures degrade to
+    // a WARN log so a transient DB hiccup doesn't drop the in-memory
+    // state — the next save overwrites whatever stale row remains.
+    fun persistSingle(name: String, value: String) {
+        profileId?.let { pid ->
+            runCatching { services.nacPageParamDao.setSingle(pid, name, value) }
+                .onFailure { onLog(LogLevel.WARN, "Nac persist $name failed: ${it.message}") }
+        }
+    }
+
+    // --- Persisted state hydration --------------------------------------
+    // On profile change, pull the persisted snapshot for that paramId from
+    // t_paramitem (page=4) and inject it into the UI state. New profiles
+    // (no rows yet) get the Snapshot defaults so the initial chip layout
+    // matches the previous hard-coded baseline.
+    LaunchedEffect(profileId) {
+        profileId?.let { pid ->
+            runCatching { services.nacPageParamDao.load(pid) }
+                .onSuccess { snap ->
+                    recvLengthMode = parseRecvLengthMode(snap.recvLengthMode)
+                    header = snap.infoHeader
+                    delay = snap.delaySeconds.toString()
+                    idle = snap.idleSeconds.toString()
+                    sendSaveLog = snap.saveLog
+                    sendPlugin = snap.usePlugin
+                    sendArqc = snap.enableArqc
+                }
+                .onFailure {
+                    onLog(LogLevel.WARN, "Nac load page state failed: ${it.message}")
+                }
+        }
+    }
 
     // --- Modal state ----------------------------------------------------
     var iso8583ModalOpen by remember { mutableStateOf(false) }
@@ -229,7 +281,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         hex = recvHex,
                         specs = parserSpecs,
                         headerHex = header,
-                        autoStripTpdu = !recvNoLen,
+                        autoStripTpdu = recvLengthMode != RecvLengthMode.NONE,
                         bitNames = names,
                     ).fold(
                         onSuccess = { it },
@@ -298,7 +350,10 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
             // ---------- Top toolbar row (title + small fields + Load Param) --
             TopToolbarRow(
                 header = header,
-                onHeaderChange = { header = it },
+                onHeaderChange = {
+                    header = it
+                    persistSingle(NacPageParam.Key.INFO_HEADER, it)
+                },
                 keyHex = keyHex,
                 onKeyHexChange = { keyHex = it },
                 onLoadParam = { selectParamOpen = true },
@@ -310,10 +365,21 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     RecvHeaderRow(
                         unpack = recvUnpack,
                         onUnpackToggle = { recvUnpack = !recvUnpack },
-                        bcdLen = recvBcdLen,
-                        onBcdLenToggle = { recvBcdLen = !recvBcdLen },
-                        noLen = recvNoLen,
-                        onNoLenToggle = { recvNoLen = !recvNoLen },
+                        mode = recvLengthMode,
+                        onModeSelect = { newMode ->
+                            recvLengthMode = newMode
+                            profileId?.let { pid ->
+                                runCatching {
+                                    services.nacPageParamDao.setSingle(
+                                        paramId = pid,
+                                        name = NacPageParam.Key.RECV_LENGTH_MODE,
+                                        value = newMode.name,
+                                    )
+                                }.onFailure {
+                                    onLog(LogLevel.WARN, "Nac persist RecvLengthMode failed: ${it.message}")
+                                }
+                            }
+                        },
                         displayMode = recvDisplayMode,
                         onDisplayModeChange = { recvDisplayMode = it },
                         onCopy = {},
@@ -330,7 +396,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                                 hex = recvHex,
                                 specs = parserSpecs,
                                 headerHex = header,
-                                autoStripTpdu = !recvNoLen,
+                                autoStripTpdu = recvLengthMode != RecvLengthMode.NONE,
                                 bitNames = names,
                             ).fold(
                                 onSuccess = {
@@ -405,18 +471,35 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         },
                         pack = sendPack, onPackToggle = { sendPack = !sendPack },
                         bitName = sendBitName, onBitNameToggle = { sendBitName = !sendBitName },
-                        saveLog = sendSaveLog, onSaveLogToggle = { sendSaveLog = !sendSaveLog },
-                        plugin = sendPlugin, onPluginToggle = { sendPlugin = !sendPlugin },
+                        saveLog = sendSaveLog,
+                        onSaveLogToggle = {
+                            sendSaveLog = !sendSaveLog
+                            persistSingle(NacPageParam.Key.SAVE_LOG, if (sendSaveLog) "1" else "0")
+                        },
+                        plugin = sendPlugin,
+                        onPluginToggle = {
+                            sendPlugin = !sendPlugin
+                            persistSingle(NacPageParam.Key.USE_PLUGIN, if (sendPlugin) "1" else "0")
+                        },
                         arqc = sendArqc,
                         onArqcToggle = {
                             sendArqc = !sendArqc
                             if (nacController.isRunning) {
                                 nacController.updateResponderConfig(arqcEnabled = sendArqc)
                             }
+                            persistSingle(NacPageParam.Key.ENABLE_ARQC, if (sendArqc) "1" else "0")
                             onLog(LogLevel.INFO, "Nac ARQC = $sendArqc")
                         },
-                        delay = delay, onDelayChange = { delay = it },
-                        idle = idle, onIdleChange = { idle = it },
+                        delay = delay,
+                        onDelayChange = {
+                            delay = it
+                            persistSingle(NacPageParam.Key.DELAY_TIME, it.trim().toIntOrNull()?.toString() ?: "0")
+                        },
+                        idle = idle,
+                        onIdleChange = {
+                            idle = it
+                            persistSingle(NacPageParam.Key.IDLE_TIME, it.trim().toIntOrNull()?.toString() ?: "120")
+                        },
                         onRspData = { rspMenuOpen = true },
                         rspMenuExpanded = rspMenuOpen,
                         onRspMenuDismiss = { rspMenuOpen = false },
@@ -568,12 +651,13 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                                         port = portInt,
                                         idleTimeoutSeconds = idle.trim().toIntOrNull()?.coerceAtLeast(1) ?: 60,
                                         oneTxn = oneTxn,
-                                        frameSpec = if (recvNoLen) {
+                                        frameSpec = when (recvLengthMode) {
+                                            RecvLengthMode.BCD -> FrameSpec(LengthFormat.BCD)
+                                            RecvLengthMode.ASCII -> FrameSpec(LengthFormat.ASCII)
+                                            RecvLengthMode.HEX -> FrameSpec(LengthFormat.BINARY)
                                             // No-length frames cannot be served by NacTcpServer
                                             // (it requires a length-prefixed format); fall back to BCD.
-                                            FrameSpec(LengthFormat.BCD)
-                                        } else {
-                                            FrameSpec(if (recvBcdLen) LengthFormat.BCD else LengthFormat.ASCII)
+                                            RecvLengthMode.NONE -> FrameSpec(LengthFormat.BCD)
                                         },
                                         // SSL: useSsl + clientAuth flow into NacServerController,
                                         // which synthesises a self-signed dev keystore via
@@ -1049,8 +1133,7 @@ private fun TopToolbarRow(
 @Composable
 private fun RecvHeaderRow(
     unpack: Boolean, onUnpackToggle: () -> Unit,
-    bcdLen: Boolean, onBcdLenToggle: () -> Unit,
-    noLen: Boolean, onNoLenToggle: () -> Unit,
+    mode: RecvLengthMode, onModeSelect: (RecvLengthMode) -> Unit,
     displayMode: String, onDisplayModeChange: (String) -> Unit,
     onCopy: () -> Unit,
     onClear: () -> Unit,
@@ -1077,8 +1160,13 @@ private fun RecvHeaderRow(
         )
         VerticalDivider()
         PdaCheckChip("Unpack", unpack, onUnpackToggle)
-        PdaCheckChip("BCD Len", bcdLen, onBcdLenToggle)
-        PdaCheckChip("No Len", noLen, onNoLenToggle)
+        // 4-segment radio chip (BCD / Ascii / Hex / No Len). Each chip's
+        // selected state is derived from `mode == this.entry`; tapping a
+        // chip selects its entry (no toggle, no multi-select).
+        PdaCheckChip("BCD Len", mode == RecvLengthMode.BCD, { onModeSelect(RecvLengthMode.BCD) })
+        PdaCheckChip("Ascii", mode == RecvLengthMode.ASCII, { onModeSelect(RecvLengthMode.ASCII) })
+        PdaCheckChip("Hex", mode == RecvLengthMode.HEX, { onModeSelect(RecvLengthMode.HEX) })
+        PdaCheckChip("No Len", mode == RecvLengthMode.NONE, { onModeSelect(RecvLengthMode.NONE) })
         Box(Modifier.weight(1f))
         PdaSeg(
             selected = displayMode,
