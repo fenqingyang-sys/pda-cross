@@ -156,6 +156,18 @@ object IccPageState {
 
     fun commandsFor(type: CatalogueType): List<IccCommand> = COMMANDS.filter { it.type == type }
 
+    /**
+     * Reverse-lookup a [type]-filtered catalogue entry by its hex command. Returns
+     * the matching [IccCommand] (so the dropdown can show its name) or `null` if
+     * the user typed a custom command that does not match any template — in which
+     * case the dropdown should fall back to the placeholder label.
+     */
+    fun lookupCommand(commandHex: String, type: CatalogueType): IccCommand? {
+        val key = cleanHex(commandHex)
+        if (key.isEmpty()) return null
+        return commandsFor(type).firstOrNull { it.command.equals(key, ignoreCase = true) }
+    }
+
     // ─── SW1 SW2 dictionary (subset of t_iccstatus) ─────────────────────────
 
     private val SW_LOOKUP: Map<String, String> = linkedMapOf(

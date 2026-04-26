@@ -137,6 +137,8 @@ fun IccPage(onLog: (LogLevel, String) -> Unit) {
                 }
                 Box(Modifier.weight(1f).widthIn(max = 360.dp)) {
                     CommandDropdown(
+                        current = command,
+                        type = type,
                         items = filteredCommands,
                         onPick = { picked -> command = picked.command },
                     )
@@ -338,11 +340,17 @@ private fun ParamHint(text: String, dot: Color? = null) {
 
 @Composable
 private fun CommandDropdown(
+    current: String,
+    type: IccPageState.CatalogueType,
     items: List<IccPageState.IccCommand>,
     onPick: (IccPageState.IccCommand) -> Unit,
 ) {
     val c = pdaColors()
     var expanded by remember { mutableStateOf(false) }
+    // Reverse-lookup the current Command edit value against the catalogue. If
+    // the user typed a custom command (or the input is empty), fall back to
+    // the placeholder label.
+    val selected = remember(current, type) { IccPageState.lookupCommand(current, type) }
     Box {
         Row(
             Modifier
@@ -356,10 +364,12 @@ private fun CommandDropdown(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "— select template —",
+                text = selected?.label ?: "— select template —",
                 fontSize = 12.sp,
-                color = c.ink3,
+                color = if (selected != null) c.ink else c.ink3,
+                fontFamily = if (selected != null) pdaFonts().mono else pdaFonts().sans,
                 modifier = Modifier.weight(1f),
+                maxLines = 1,
             )
             Icon(Icons.Filled.ArrowDropDown, null, tint = c.ink3, modifier = Modifier.size(16.dp))
         }

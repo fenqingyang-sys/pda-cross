@@ -41,6 +41,37 @@ class IccPageStateTest : StringSpec({
         pbocVerify.command shouldBe "00200000"
     }
 
+    // ─── Reverse lookup (drives the dropdown's selected label) ──────────────
+
+    "lookupCommand finds the matching template within the active type" {
+        val cmd = IccPageState.lookupCommand("00880000", IccPageState.CatalogueType.Pboc)
+        cmd shouldBe IccPageState.commandsFor(IccPageState.CatalogueType.Pboc)
+            .first { it.command == "00880000" }
+        cmd!!.name shouldBe "Internal Authenticate"
+    }
+
+    "lookupCommand is case-insensitive and tolerates whitespace" {
+        val cmd = IccPageState.lookupCommand("00 88 00 00", IccPageState.CatalogueType.Pboc)
+        cmd shouldBe IccPageState.commandsFor(IccPageState.CatalogueType.Pboc)
+            .first { it.command == "00880000" }
+    }
+
+    "lookupCommand returns null for a custom command not in the catalogue" {
+        IccPageState.lookupCommand("DEADBEEF", IccPageState.CatalogueType.Pboc) shouldBe null
+    }
+
+    "lookupCommand respects the active type — EMV's Verify PIN does not leak into PBOC" {
+        // EMV Verify PIN is "002000" (3 bytes). Looking it up under PBOC must
+        // miss, even though PBOC has its own "00200000" Verify PIN row.
+        IccPageState.lookupCommand("002000", IccPageState.CatalogueType.Pboc) shouldBe null
+        IccPageState.lookupCommand("002000", IccPageState.CatalogueType.Emv)!!.name shouldBe "Verify PIN"
+    }
+
+    "lookupCommand returns null when the input is blank" {
+        IccPageState.lookupCommand("", IccPageState.CatalogueType.Pboc) shouldBe null
+        IccPageState.lookupCommand("   ", IccPageState.CatalogueType.Pboc) shouldBe null
+    }
+
     // ─── SW1 SW2 lookup ──────────────────────────────────────────────────────
 
     "9000 maps to success" {
