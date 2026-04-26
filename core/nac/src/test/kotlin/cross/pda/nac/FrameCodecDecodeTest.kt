@@ -110,4 +110,29 @@ class FrameCodecDecodeTest : StringSpec({
         val spec = FrameSpec(LengthFormat.ASCII)
         shouldThrow<FrameException.TooShort> { FrameCodec.decode(ByteArray(0), spec) }
     }
+
+    "BINARY + 3-byte payload decodes to exact payload" {
+        val frame = byteArrayOf(0x03, 0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte())
+        val spec = FrameSpec(LengthFormat.BINARY)
+        val decoded = FrameCodec.decode(frame, spec)
+        decoded.payload shouldBe byteArrayOf(0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte())
+        decoded.header.size shouldBe 0
+    }
+
+    "BINARY declared length > remaining bytes raises TooShort" {
+        val frame = byteArrayOf(0x05, 0xAA.toByte(), 0xBB.toByte())
+        val spec = FrameSpec(LengthFormat.BINARY)
+        shouldThrow<FrameException.TooShort> { FrameCodec.decode(frame, spec) }
+    }
+
+    "BINARY declared length < remaining bytes raises LengthMismatch" {
+        val frame = byteArrayOf(0x02, 0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte())
+        val spec = FrameSpec(LengthFormat.BINARY)
+        shouldThrow<FrameException.LengthMismatch> { FrameCodec.decode(frame, spec) }
+    }
+
+    "BINARY empty frame raises TooShort (socket read returned 0 bytes)" {
+        val spec = FrameSpec(LengthFormat.BINARY)
+        shouldThrow<FrameException.TooShort> { FrameCodec.decode(ByteArray(0), spec) }
+    }
 })

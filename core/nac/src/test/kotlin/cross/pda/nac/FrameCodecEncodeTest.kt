@@ -95,4 +95,30 @@ class FrameCodecEncodeTest : StringSpec({
         val spec = FrameSpec(LengthFormat.ASCII)
         shouldThrow<IllegalArgumentException> { FrameCodec.encode(payload, spec) }
     }
+
+    "BINARY + 5-byte payload emits 0x05 length prefix" {
+        val payload = byteArrayOf(0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte(), 0xDD.toByte(), 0xEE.toByte())
+        val spec = FrameSpec(LengthFormat.BINARY)
+        FrameCodec.encode(payload, spec) shouldBe
+            byteArrayOf(0x05, 0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte(), 0xDD.toByte(), 0xEE.toByte())
+    }
+
+    "BINARY + 255-byte payload emits 0xFF length prefix (upper bound)" {
+        val payload = ByteArray(255) { 0x00 }
+        val spec = FrameSpec(LengthFormat.BINARY)
+        val out = FrameCodec.encode(payload, spec)
+        out.size shouldBe 1 + 255
+        out[0] shouldBe 0xFF.toByte()
+    }
+
+    "BINARY rejects payloads > 255 bytes" {
+        val payload = ByteArray(256) { 0x00 }
+        val spec = FrameSpec(LengthFormat.BINARY)
+        shouldThrow<IllegalArgumentException> { FrameCodec.encode(payload, spec) }
+    }
+
+    "BINARY + empty payload still emits 0x00 length prefix" {
+        val spec = FrameSpec(LengthFormat.BINARY)
+        FrameCodec.encode(ByteArray(0), spec) shouldBe byteArrayOf(0x00)
+    }
 })
