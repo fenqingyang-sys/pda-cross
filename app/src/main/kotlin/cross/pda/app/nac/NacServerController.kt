@@ -9,6 +9,7 @@ import cross.pda.nac.generation.CryptoMacProvider
 import cross.pda.transport.DevKeystore
 import cross.pda.transport.NacServerConfig
 import cross.pda.transport.NacTcpServer
+import cross.pda.transport.SendOutcome
 import cross.pda.transport.SslConfig
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -79,9 +80,24 @@ class NacServerController(private val services: AppServices) {
         val clientAuth: Boolean = false,
         val ssl: SslConfig? = null,
         val responseDelaySeconds: Int = 0,
+        /**
+         * Whether Auto-response is currently enabled. Mirrors the Send pane's
+         * `Auto` checkbox (Dialog 134 control 1040). Held as a snapshot at
+         * [start] time and as a live `@Volatile` after that — see
+         * [updateResponderConfig].
+         */
+        val autoEnabled: Boolean = true,
     )
 
     private val subscribers = CopyOnWriteArrayList<(NacResponderEvent) -> Unit>()
+
+    /**
+     * Live Auto switch. Read by the [NacAutoResponder] lambda on every
+     * incoming request, so flipping this field via [updateResponderConfig]
+     * takes effect on the very next packet without restarting the server.
+     */
+    @Volatile
+    private var autoEnabled: Boolean = true
 
     @Volatile
     private var server: NacTcpServer? = null
@@ -103,6 +119,7 @@ class NacServerController(private val services: AppServices) {
         check(server == null) {
             "NacServerController already running on port ${boundPort()}; call stop() first."
         }
+        this.autoEnabled = config.autoEnabled
         val responder = NacAutoResponder(
             paramId = config.paramId,
             fieldDao = services.iso8583FieldDao,
@@ -111,6 +128,7 @@ class NacServerController(private val services: AppServices) {
             macProvider = CryptoMacProvider(),
             onEvent = { event -> dispatch(event) },
             delaySeconds = config.responseDelaySeconds,
+            autoEnabled = { this.autoEnabled },
         )
         val resolvedSsl: SslConfig? = resolveSsl(config)
         val srv = NacTcpServer(
@@ -169,6 +187,37 @@ class NacServerController(private val services: AppServices) {
     /** Remove a previously-registered listener. No-op if absent. */
     fun unsubscribe(listener: (NacResponderEvent) -> Unit) {
         subscribers.remove(listener)
+    }
+
+    /**
+     * Push [bytes] to the currently connected client. Returns
+     * [SendOutcome.NoActiveClient] when the controller is stopped or
+     * no peer has connected. Forwards to [NacTcpServer.sendToActiveClient].
+     *
+     * Wire format follows [Config.frameSpec] — same length prefix the
+     * Listen path uses for replies.
+     */
+    fun sendNow(bytes: ByteArray): SendOutcome =
+        server?.sendToActiveClient(bytes) ?: SendOutcome.NoActiveClient
+
+    /**
+     * Drop the currently connected peer; the listen socket stays bound
+     * and the next POS connection is accepted normally. Mirrors PDA
+     * Close button (Dialog 134 control 1020). Returns `true` when a peer
+     * was actually closed, `false` when none was connected.
+     */
+    fun closeCurrentClient(): Boolean = server?.closeActiveClient() ?: false
+
+    /**
+     * Flip the Auto switch without restarting the server. Affects the
+     * next request — the responder lambda reads the field on each
+     * `respond` call.
+     *
+     * The UI calls this when the user toggles the `Auto` chip while a
+     * Listen session is already running.
+     */
+    fun updateResponderConfig(autoEnabled: Boolean) {
+        this.autoEnabled = autoEnabled
     }
 
     private fun dispatch(event: NacResponderEvent) {
