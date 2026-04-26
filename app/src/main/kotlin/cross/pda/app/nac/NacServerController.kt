@@ -8,12 +8,14 @@ import cross.pda.nac.NacResponderEvent
 import cross.pda.nac.arqc.ArqcEngine
 import cross.pda.nac.arqc.ArqcEngineImpl
 import cross.pda.nac.generation.CryptoMacProvider
+import cross.pda.nac.log.NacLogger
 import cross.pda.storage.ArqcFactor
 import cross.pda.transport.DevKeystore
 import cross.pda.transport.NacServerConfig
 import cross.pda.transport.NacTcpServer
 import cross.pda.transport.SendOutcome
 import cross.pda.transport.SslConfig
+import java.nio.file.Paths
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -100,6 +102,14 @@ class NacServerController(private val services: AppServices) {
          * via [updateResponderConfig] without restarting the server.
          */
         val enableArqc: Boolean = false,
+        /**
+         * When `true`, every Request / Response event is appended to a
+         * binary log under `~/.pda-cross/logs/nac_<sysparam-name>.log`.
+         * Mirrors the Send pane's `SaveLog` chip (Dialog 134 control
+         * 1410). Read once at [start] time — toggling at runtime is
+         * out of scope for this slice (see spec §3 / handoff §3.A).
+         */
+        val saveLog: Boolean = false,
     )
 
     private val subscribers = CopyOnWriteArrayList<(NacResponderEvent) -> Unit>()
@@ -129,6 +139,20 @@ class NacServerController(private val services: AppServices) {
 
     @Volatile
     private var server: NacTcpServer? = null
+
+    /**
+     * Active SaveLog sink, or `null` when [Config.saveLog] is false or
+     * we are between [stop] and the next [start]. Held so [stop] can
+     * close the underlying [java.nio.channels.FileChannel].
+     */
+    private var nacLogger: NacLogger? = null
+
+    /**
+     * Unsubscribe handle for the SaveLog listener registered via
+     * [subscribe] in [start]. Invoked from [stop] so successive
+     * start/stop cycles do not stack stale listeners on [subscribers].
+     */
+    private var nacLoggerUnsub: (() -> Unit)? = null
 
     /** True between [start] and [stop]. UI uses this to flip the Listen ↔ Stop button label. */
     val isRunning: Boolean
@@ -175,6 +199,27 @@ class NacServerController(private val services: AppServices) {
             arqcEngine = arqcEngine,
             arqcFactors = factorsLoader,
         )
+        if (config.saveLog) {
+            // Derive a filesystem-safe suffix from the active sysparam
+            // name (PDA's OemFnGetSysParamName8 takes the first 8 bytes;
+            // anything that is not [A-Za-z0-9_-] is mapped to '_'). Fall
+            // back to the raw paramId when the registry has no row or
+            // when sanitisation strips the name to nothing.
+            val rawName = services.sysParamDao.findById(config.paramId)?.name.orEmpty()
+            val safeName = rawName.take(SYSPARAM_NAME_MAX)
+                .replace(SYSPARAM_NAME_FORBIDDEN, "_")
+            val suffix = if (safeName.isBlank()) config.paramId.toString() else safeName
+            val logDir = Paths.get(System.getProperty("user.home"), LOG_DIR_HOME, LOG_DIR_LOGS)
+            val logger = NacLogger(logDir = logDir, fileName = "nac_${suffix}.log")
+            nacLogger = logger
+            // Wire as a regular subscriber — keeps the responder pipeline
+            // unchanged and lets the logger ride the same fan-out the UI
+            // already uses. Capture the unsubscribe handle so [stop] can
+            // detach this listener; otherwise restart cycles would
+            // accumulate orphan lambdas pointing at closed channels.
+            nacLoggerUnsub = subscribe { event -> logger.onEvent(event) }
+        }
+
         val resolvedSsl: SslConfig? = resolveSsl(config)
         val srv = NacTcpServer(
             config = NacServerConfig(
@@ -215,6 +260,10 @@ class NacServerController(private val services: AppServices) {
         val srv = server ?: return
         server = null
         srv.stop()
+        nacLoggerUnsub?.invoke()
+        nacLoggerUnsub = null
+        nacLogger?.close()
+        nacLogger = null
     }
 
     /**
@@ -282,5 +331,15 @@ class NacServerController(private val services: AppServices) {
                 // best-effort; subscriber bugs are not the responder's problem.
             }
         }
+    }
+
+    private companion object {
+        // PDA `OemFnGetSysParamName8` truncates the sysparam name to 8 bytes
+        // before deriving the log file suffix; we mirror that for layout
+        // parity with logs the original tool produces.
+        const val SYSPARAM_NAME_MAX = 8
+        val SYSPARAM_NAME_FORBIDDEN = Regex("[^A-Za-z0-9_-]")
+        const val LOG_DIR_HOME = ".pda-cross"
+        const val LOG_DIR_LOGS = "logs"
     }
 }
