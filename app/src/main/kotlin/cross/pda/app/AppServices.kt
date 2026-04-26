@@ -1,6 +1,8 @@
 package cross.pda.app
 
 import cross.pda.app.nac.NacServerController
+import cross.pda.storage.AcKeyDao
+import cross.pda.storage.ArqcFactorDao
 import cross.pda.storage.BitDataDao
 import cross.pda.storage.Database
 import cross.pda.storage.Iso8583FieldDao
@@ -26,6 +28,8 @@ class AppServices(val database: Database) : AutoCloseable {
     val rspRuleDao: RspRuleDao get() = RspRuleDao(database)
     val ruleDataDao: RuleDataDao get() = RuleDataDao(database)
     val bitDataDao: BitDataDao get() = BitDataDao(database)
+    val acKeyDao: AcKeyDao get() = AcKeyDao(database)
+    val arqcFactorDao: ArqcFactorDao get() = ArqcFactorDao(database)
 
     /**
      * Single shared NAC `Listen` server controller for the UI lifetime.

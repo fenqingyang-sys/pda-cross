@@ -278,6 +278,12 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     lastListenError = event.cause.message
                     onLog(LogLevel.WARN, "Nac responder error: ${event.cause.message}")
                 }
+                is NacResponderEvent.Arqc -> {
+                    onLog(
+                        LogLevel.INFO,
+                        "Nac ARQC ${event.result::class.simpleName}",
+                    )
+                }
             }
         }
         onDispose { unsub() }

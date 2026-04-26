@@ -5,7 +5,10 @@ import cross.pda.nac.FrameSpec
 import cross.pda.nac.LengthFormat
 import cross.pda.nac.NacAutoResponder
 import cross.pda.nac.NacResponderEvent
+import cross.pda.nac.arqc.ArqcEngine
+import cross.pda.nac.arqc.ArqcEngineImpl
 import cross.pda.nac.generation.CryptoMacProvider
+import cross.pda.storage.ArqcFactor
 import cross.pda.transport.DevKeystore
 import cross.pda.transport.NacServerConfig
 import cross.pda.transport.NacTcpServer
@@ -87,6 +90,16 @@ class NacServerController(private val services: AppServices) {
          * [updateResponderConfig].
          */
         val autoEnabled: Boolean = true,
+        /**
+         * When `true` AND a `t_ackey` row matches the request PAN, the
+         * responder verifies the incoming Tag 9F26 and rewrites the
+         * response Bit 55 with Tag 91 (ARPC) + 8A (ARC). Mirrors the
+         * Send pane's `ARQC` checkbox (Dialog 134 control 1510).
+         *
+         * Held as a `@Volatile` after [start] so the UI can hot-toggle
+         * via [updateResponderConfig] without restarting the server.
+         */
+        val enableArqc: Boolean = false,
     )
 
     private val subscribers = CopyOnWriteArrayList<(NacResponderEvent) -> Unit>()
@@ -98,6 +111,21 @@ class NacServerController(private val services: AppServices) {
      */
     @Volatile
     private var autoEnabled: Boolean = true
+
+    /**
+     * Live ARQC switch. Same hot-toggle contract as [autoEnabled]:
+     * the responder reads this on every request via the `arqcFactors`
+     * lambda — empty map disables the engine for that request.
+     */
+    @Volatile
+    private var arqcEnabled: Boolean = false
+
+    /**
+     * Cached paramId from the most recent [start]. Used by the ARQC
+     * factors lambda to look up the correct `t_arqc_factor` rows.
+     */
+    @Volatile
+    private var activeParamId: Int = -1
 
     @Volatile
     private var server: NacTcpServer? = null
@@ -120,6 +148,21 @@ class NacServerController(private val services: AppServices) {
             "NacServerController already running on port ${boundPort()}; call stop() first."
         }
         this.autoEnabled = config.autoEnabled
+        this.arqcEnabled = config.enableArqc
+        this.activeParamId = config.paramId
+        val arqcEngine: ArqcEngine? = if (config.enableArqc) {
+            ArqcEngineImpl(services.acKeyDao)
+        } else {
+            null
+        }
+        val factorsLoader: () -> Map<String, ArqcFactor> = {
+            if (this.arqcEnabled) {
+                services.arqcFactorDao.listForParam(this.activeParamId)
+                    .associateBy { it.item }
+            } else {
+                emptyMap()
+            }
+        }
         val responder = NacAutoResponder(
             paramId = config.paramId,
             fieldDao = services.iso8583FieldDao,
@@ -129,6 +172,8 @@ class NacServerController(private val services: AppServices) {
             onEvent = { event -> dispatch(event) },
             delaySeconds = config.responseDelaySeconds,
             autoEnabled = { this.autoEnabled },
+            arqcEngine = arqcEngine,
+            arqcFactors = factorsLoader,
         )
         val resolvedSsl: SslConfig? = resolveSsl(config)
         val srv = NacTcpServer(
@@ -209,15 +254,21 @@ class NacServerController(private val services: AppServices) {
     fun closeCurrentClient(): Boolean = server?.closeActiveClient() ?: false
 
     /**
-     * Flip the Auto switch without restarting the server. Affects the
-     * next request — the responder lambda reads the field on each
-     * `respond` call.
+     * Flip the Auto / ARQC switches without restarting the server.
+     * Both lambdas inside the active responder read these fields on
+     * every `respond` call, so the change takes effect on the next
+     * incoming packet.
      *
-     * The UI calls this when the user toggles the `Auto` chip while a
-     * Listen session is already running.
+     * The UI calls this when the user toggles the `Auto` or `ARQC`
+     * chip while a Listen session is already running. Defaults preserve
+     * each switch's current value so callers can flip just one.
      */
-    fun updateResponderConfig(autoEnabled: Boolean) {
+    fun updateResponderConfig(
+        autoEnabled: Boolean = this.autoEnabled,
+        arqcEnabled: Boolean = this.arqcEnabled,
+    ) {
         this.autoEnabled = autoEnabled
+        this.arqcEnabled = arqcEnabled
     }
 
     private fun dispatch(event: NacResponderEvent) {
