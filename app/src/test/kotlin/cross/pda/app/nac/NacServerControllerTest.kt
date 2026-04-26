@@ -13,6 +13,7 @@ import cross.pda.nac.FrameSpec
 import cross.pda.nac.LengthFormat
 import cross.pda.nac.NacResponderEvent
 import cross.pda.nac.generation.BitDataType
+import cross.pda.nac.rules.Criteria
 import cross.pda.storage.BitDataDao
 import cross.pda.storage.BitDataRow
 import cross.pda.storage.Database
@@ -22,6 +23,7 @@ import cross.pda.storage.RspRule
 import cross.pda.storage.RspRuleDao
 import cross.pda.storage.RuleData
 import cross.pda.storage.RuleDataDao
+import cross.pda.storage.SysParamDao
 import cross.pda.transport.SendOutcome
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
@@ -33,6 +35,7 @@ import java.io.DataInputStream
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -70,7 +73,7 @@ class NacServerControllerTest : StringSpec({
                 bitNo = 0,
                 offset = 0,
                 length = 0,
-                criteria = 1, // BITMAP with empty value -> matches every 0100
+                criteria = Criteria.BITMAP.code, // BITMAP with empty value -> matches every 0100
                 value = "",
                 dataId = DATA,
             ),
@@ -318,6 +321,75 @@ class NacServerControllerTest : StringSpec({
             } finally {
                 unsubscribe()
                 controller.stop()
+            }
+        }
+    }
+
+    "starts NacLogger when saveLog=true and writes log file under user.home" {
+        Database.inMemory().use { db ->
+            seed(db)
+            // sysparam name drives the log file name. Pick something that
+            // exercises the 8-char take + sanitiser (nothing illegal here,
+            // we just want a deterministic suffix to assert against).
+            SysParamDao(db).upsert(PARAM, "BMI12345")
+
+            // Overlay user.home so the logger lands inside an isolated
+            // tempdir instead of polluting the developer's real ~.
+            val tempHome = Files.createTempDirectory("nac-savelog-test")
+            val originalHome = System.getProperty("user.home")
+            System.setProperty("user.home", tempHome.toString())
+            val controller = NacServerController(AppServices(db))
+            val gotResponse = CountDownLatch(1)
+            val unsubscribe = controller.subscribe { event ->
+                if (event is NacResponderEvent.Response) gotResponse.countDown()
+            }
+            try {
+                controller.start(
+                    NacServerController.Config(
+                        paramId = PARAM,
+                        port = 0,
+                        frameSpec = frameSpec,
+                        saveLog = true,
+                    ),
+                )
+                Socket().use { sock ->
+                    sock.connect(InetSocketAddress("127.0.0.1", controller.boundPort()), 2_000)
+                    sock.soTimeout = 3_000
+                    val req0100 = Iso8583Packer.pack(
+                        Iso8583Message(
+                            mti = "0100",
+                            fields = mapOf(3 to "010000".toByteArray(Charsets.US_ASCII)),
+                        ),
+                        profile.fields,
+                        mtiEncoding = Encoding.BCD,
+                    )
+                    sock.getOutputStream().apply {
+                        write(FrameCodec.encode(req0100, frameSpec)); flush()
+                    }
+                    readOneFrame(sock, frameSpec) // drain reply so the worker finishes
+                }
+                gotResponse.await(3, TimeUnit.SECONDS) shouldBe true
+                // Stop the controller before reading so the FileChannel is
+                // closed and Files.readAllBytes sees the flushed bytes on
+                // every platform.
+                unsubscribe()
+                controller.stop()
+
+                val logFile = tempHome.resolve(".pda-cross").resolve("logs").resolve("nac_BMI12345.log")
+                Files.exists(logFile) shouldBe true
+                val content = Files.readAllBytes(logFile)
+                content.isNotEmpty() shouldBe true
+                // First record's direction byte is 'R' (Request inbound).
+                content[0] shouldBe 'R'.code.toByte()
+            } finally {
+                unsubscribe()
+                controller.stop()
+                if (originalHome != null) {
+                    System.setProperty("user.home", originalHome)
+                } else {
+                    System.clearProperty("user.home")
+                }
+                tempHome.toFile().deleteRecursively()
             }
         }
     }
