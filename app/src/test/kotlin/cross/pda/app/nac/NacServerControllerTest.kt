@@ -22,11 +22,15 @@ import cross.pda.storage.RspRule
 import cross.pda.storage.RspRuleDao
 import cross.pda.storage.RuleData
 import cross.pda.storage.RuleDataDao
+import cross.pda.transport.SendOutcome
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveAtLeastSize
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import java.io.DataInputStream
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.CountDownLatch
@@ -173,6 +177,146 @@ class NacServerControllerTest : StringSpec({
                 snapshot.any { it is NacResponderEvent.Response } shouldBe true
                 snapshot shouldHaveAtLeastSize 3
             } finally {
+                controller.stop()
+            }
+        }
+    }
+
+    "sendNow with no active client returns NoActiveClient" {
+        Database.inMemory().use { db ->
+            seed(db)
+            val controller = NacServerController(AppServices(db))
+            try {
+                controller.start(
+                    NacServerController.Config(paramId = PARAM, port = 0, frameSpec = frameSpec),
+                )
+                controller.sendNow(byteArrayOf(0x30, 0x30)) shouldBe SendOutcome.NoActiveClient
+            } finally {
+                controller.stop()
+            }
+        }
+    }
+
+    "sendNow pushes packed bytes to the connected client" {
+        Database.inMemory().use { db ->
+            seed(db)
+            val controller = NacServerController(AppServices(db))
+            try {
+                controller.start(
+                    NacServerController.Config(paramId = PARAM, port = 0, frameSpec = frameSpec),
+                )
+                Socket().use { sock ->
+                    sock.connect(InetSocketAddress("127.0.0.1", controller.boundPort()), 2_000)
+                    sock.soTimeout = 2_000
+
+                    // First send a 0100 → server replies 0110 → activeClient is now bound.
+                    val req0100 = Iso8583Packer.pack(
+                        Iso8583Message(
+                            mti = "0100",
+                            fields = mapOf(3 to "010000".toByteArray(Charsets.US_ASCII)),
+                        ),
+                        profile.fields,
+                        mtiEncoding = Encoding.BCD,
+                    )
+                    val frame = FrameCodec.encode(req0100, frameSpec)
+                    sock.getOutputStream().apply { write(frame); flush() }
+                    readOneFrame(sock, frameSpec) // discard auto reply
+
+                    // Manual push: server should deliver these bytes (length-prefixed).
+                    val pushed = byteArrayOf(0x30, 0x38, 0x30, 0x30, 0x77, 0x88)
+                    val outcome = controller.sendNow(pushed)
+                    outcome.shouldBeInstanceOf<SendOutcome.Sent>()
+                    readOneFrame(sock, frameSpec) shouldBe pushed
+                }
+            } finally {
+                controller.stop()
+            }
+        }
+    }
+
+    "closeCurrentClient drops the peer but leaves listener bound" {
+        Database.inMemory().use { db ->
+            seed(db)
+            val controller = NacServerController(AppServices(db))
+            try {
+                controller.start(
+                    NacServerController.Config(paramId = PARAM, port = 0, frameSpec = frameSpec),
+                )
+                Socket().use { sock ->
+                    sock.connect(InetSocketAddress("127.0.0.1", controller.boundPort()), 2_000)
+                    sock.soTimeout = 2_000
+
+                    // Provoke registration as activeClient by sending a real 0100 → wait for reply.
+                    val req0100 = Iso8583Packer.pack(
+                        Iso8583Message(
+                            mti = "0100",
+                            fields = mapOf(3 to "010000".toByteArray(Charsets.US_ASCII)),
+                        ),
+                        profile.fields,
+                        mtiEncoding = Encoding.BCD,
+                    )
+                    sock.getOutputStream().apply {
+                        write(FrameCodec.encode(req0100, frameSpec)); flush()
+                    }
+                    readOneFrame(sock, frameSpec) // wait for auto reply → activeClient set
+
+                    controller.closeCurrentClient() shouldBe true
+                }
+
+                // Listener still alive — second connect succeeds.
+                Socket().use { sock ->
+                    sock.connect(InetSocketAddress("127.0.0.1", controller.boundPort()), 2_000)
+                    // If we got here without IOException, the listener is alive.
+                }
+            } finally {
+                controller.stop()
+            }
+        }
+    }
+
+    "updateResponderConfig(autoEnabled=false) silences subsequent replies" {
+        Database.inMemory().use { db ->
+            seed(db)
+            val replies = mutableListOf<NacResponderEvent>()
+            val gotSkipped = CountDownLatch(1)
+            val controller = NacServerController(AppServices(db))
+            val unsubscribe = controller.subscribe { event ->
+                synchronized(replies) {
+                    replies.add(event)
+                    if (event is NacResponderEvent.Skipped) gotSkipped.countDown()
+                }
+            }
+            try {
+                controller.start(
+                    NacServerController.Config(paramId = PARAM, port = 0, frameSpec = frameSpec),
+                )
+                controller.updateResponderConfig(autoEnabled = false)
+
+                Socket().use { sock ->
+                    sock.connect(InetSocketAddress("127.0.0.1", controller.boundPort()), 2_000)
+                    sock.soTimeout = 1_000
+                    val req0100 = Iso8583Packer.pack(
+                        Iso8583Message(
+                            mti = "0100",
+                            fields = mapOf(3 to "010000".toByteArray(Charsets.US_ASCII)),
+                        ),
+                        profile.fields,
+                        mtiEncoding = Encoding.BCD,
+                    )
+                    sock.getOutputStream().apply {
+                        write(FrameCodec.encode(req0100, frameSpec)); flush()
+                    }
+
+                    // No reply expected within soTimeout (server short-circuits).
+                    shouldThrow<IOException> { readOneFrame(sock, frameSpec) }
+                }
+
+                gotSkipped.await(3, TimeUnit.SECONDS) shouldBe true
+                synchronized(replies) {
+                    replies.any { it is NacResponderEvent.Skipped } shouldBe true
+                }
+            } finally {
+                unsubscribe()
                 controller.stop()
             }
         }
