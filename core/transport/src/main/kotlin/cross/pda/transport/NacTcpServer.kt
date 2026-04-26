@@ -9,6 +9,7 @@ import java.io.DataInputStream
 import java.io.EOFException
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.io.OutputStream
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
@@ -17,6 +18,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
@@ -68,6 +70,27 @@ class NacTcpServer(
     // CopyOnWriteArraySet gives snapshot-safe iteration in stop() while
     // worker threads are concurrently removing themselves on disconnect.
     private val activeSockets: MutableSet<Socket> = CopyOnWriteArraySet()
+
+    /**
+     * The most recently accepted client. Updated by [handleClient] on
+     * entry and cleared on exit. `null` while no peer is connected.
+     *
+     * Holds an [ActiveClient] that bundles the socket with its output
+     * stream + a per-client write lock. The lock guarantees that an
+     * unsolicited [sendToActiveClient] write cannot interleave with the
+     * responder writing a normal reply on the worker thread.
+     *
+     * `AtomicReference` (vs `@Volatile var`) so swap-on-accept is a
+     * single CAS rather than a guarded field — keeps the multi-client
+     * race surface small without introducing a mutex on the hot path.
+     */
+    private val activeClient = AtomicReference<ActiveClient?>(null)
+
+    private data class ActiveClient(
+        val socket: Socket,
+        val output: OutputStream,
+        val writeLock: Any = Any(),
+    )
 
     private var serverSocket: ServerSocket? = null
     private var acceptorThread: Thread? = null
@@ -138,7 +161,12 @@ class NacTcpServer(
         }
 
         // 2. Close all live client sockets — unblocks workers stuck on read.
-        val snapshot = activeSockets.toList()
+        // Use ArrayList(coll) (which delegates to COW#toArray — an atomic
+        // snapshot) instead of stdlib toList(): the latter combines
+        // COW#size with a fresh iterator, and a worker that removes itself
+        // between those two reads makes the iterator's hasNext lie about
+        // the remaining element count → NoSuchElementException.
+        val snapshot = ArrayList(activeSockets)
         for (s in snapshot) {
             try {
                 s.close()
@@ -216,10 +244,12 @@ class NacTcpServer(
     }
 
     private fun handleClient(client: Socket) {
+        val handle = ActiveClient(client, client.getOutputStream())
+        activeClient.set(handle)
         try {
             client.soTimeout = idleTimeoutMillis
             val input = DataInputStream(client.getInputStream())
-            val output = client.getOutputStream()
+            val output = handle.output
 
             while (running.get() && !client.isClosed) {
                 val request = try {
@@ -252,8 +282,10 @@ class NacTcpServer(
                 }
                 val responseFrame = FrameCodec.encode(responsePayload, config.frameSpec)
                 try {
-                    output.write(responseFrame)
-                    output.flush()
+                    synchronized(handle.writeLock) {
+                        output.write(responseFrame)
+                        output.flush()
+                    }
                 } catch (_: IOException) {
                     break
                 }
@@ -261,6 +293,7 @@ class NacTcpServer(
                 if (config.oneTxn) break
             }
         } finally {
+            activeClient.compareAndSet(handle, null)
             activeSockets.remove(client)
             try { client.close() } catch (_: IOException) { /* best-effort */ }
         }
@@ -336,6 +369,56 @@ class NacTcpServer(
         lenBytes.copyInto(out, offset); offset += lenBytes.size
         payload.copyInto(out, offset)
         return out
+    }
+
+    /**
+     * Push [bytes] to the currently connected client, wrapping them in
+     * the configured [FrameSpec] (length prefix + optional header).
+     *
+     * Returns:
+     *  - [SendOutcome.NoActiveClient] when no peer is connected
+     *  - [SendOutcome.Sent] with the wire-bytes count after a successful
+     *    `write + flush`
+     *  - [SendOutcome.WriteFailed] when the socket throws (network down,
+     *    SSL handshake mid-flight, peer reset)
+     *
+     * Thread-safe: serialises against the per-client write lock so an
+     * unsolicited push cannot interleave with the responder writing a
+     * normal reply.
+     *
+     * Used by the UI's manual `Send` button (Dialog 134 control 1024).
+     */
+    fun sendToActiveClient(bytes: ByteArray): SendOutcome {
+        val handle = activeClient.get() ?: return SendOutcome.NoActiveClient
+        val framed = FrameCodec.encode(bytes, config.frameSpec)
+        return try {
+            synchronized(handle.writeLock) {
+                handle.output.write(framed)
+                handle.output.flush()
+            }
+            SendOutcome.Sent(framed.size)
+        } catch (t: IOException) {
+            SendOutcome.WriteFailed(t)
+        }
+    }
+
+    /**
+     * Close the currently connected client, if any, leaving the listen
+     * socket and accept loop intact. Mirrors PDA Close button (1020):
+     * `0x42cf40` only kills the per-client socket, not the listener.
+     *
+     * Returns `true` when a peer was closed, `false` when no peer was
+     * connected (UI uses this to decide whether to flash a status hint).
+     */
+    fun closeActiveClient(): Boolean {
+        val handle = activeClient.getAndSet(null) ?: return false
+        try {
+            handle.socket.close()
+        } catch (_: IOException) {
+            // best-effort
+        }
+        activeSockets.remove(handle.socket)
+        return true
     }
 
     private companion object {
