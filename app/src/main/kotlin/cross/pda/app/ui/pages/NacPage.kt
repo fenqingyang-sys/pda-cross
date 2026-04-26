@@ -167,6 +167,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     var rspMenuOpen by remember { mutableStateOf(false) }
     var setRuleOpen by remember { mutableStateOf(false) }
     var setDataOpen by remember { mutableStateOf(false) }
+    var setAcKeyOpen by remember { mutableStateOf(false) }
     var bitDataOpenForDataId by remember { mutableStateOf<Int?>(null) }
     var bitDataOpenForName by remember { mutableStateOf("") }
 
@@ -421,6 +422,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         onRspMenuDismiss = { rspMenuOpen = false },
                         onPickSetRule = { rspMenuOpen = false; setRuleOpen = true },
                         onPickSetData = { rspMenuOpen = false; setDataOpen = true },
+                        onPickSetAcKey = { rspMenuOpen = false; setAcKeyOpen = true },
                         onPickSetPlugin = { rspMenuOpen = false /* placeholder — no modal yet */ },
                         enabledSend = connected,
                         onSend = {
@@ -845,6 +847,30 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 },
             )
         }
+        if (setAcKeyOpen) {
+            // Snapshot the keys at modal-open time. Save replaces the
+            // whole table (delete-then-insert) so editing here is fully
+            // self-contained — no per-row dirty tracking.
+            val snapshot = remember(setAcKeyOpen) { services.acKeyDao.listAll() }
+            cross.pda.app.ui.dialogs.SetAcKeyModal(
+                profileName = profileId?.let { id ->
+                    services.sysParamDao.listAll().firstOrNull { it.id == id }?.name
+                } ?: "",
+                initial = snapshot,
+                onDismiss = { setAcKeyOpen = false },
+                onSave = { rows ->
+                    runCatching {
+                        services.acKeyDao.listAll().forEach { services.acKeyDao.delete(it.pan) }
+                        rows.forEach { services.acKeyDao.upsert(it) }
+                    }.onSuccess {
+                        onLog(LogLevel.INFO, "Nac AcKey saved: ${rows.size} keys")
+                    }.onFailure {
+                        onLog(LogLevel.ERROR, "Nac AcKey save failed: ${it.message}")
+                    }
+                    setAcKeyOpen = false
+                },
+            )
+        }
         bitDataOpenForDataId?.let { dataId ->
             val rows = bitDataRowsByDataId.getOrPut(dataId) { mutableStateListOf() }
             BitDataModal(
@@ -1110,6 +1136,7 @@ private fun SendHeaderRow(
     rspMenuExpanded: Boolean,
     onRspMenuDismiss: () -> Unit,
     onPickSetRule: () -> Unit,
+    onPickSetAcKey: () -> Unit,
     onPickSetData: () -> Unit,
     onPickSetPlugin: () -> Unit,
     enabledSend: Boolean,
@@ -1172,6 +1199,7 @@ private fun SendHeaderRow(
                 onDismissRequest = onRspMenuDismiss,
             ) {
                 DropdownMenuItem(text = { Text("Set Rule") }, onClick = onPickSetRule)
+                DropdownMenuItem(text = { Text("Set AcKey") }, onClick = onPickSetAcKey)
                 DropdownMenuItem(text = { Text("Set Data") }, onClick = onPickSetData)
                 DropdownMenuItem(text = { Text("Set Plugin") }, onClick = onPickSetPlugin)
             }

@@ -44,6 +44,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
+import cross.pda.app.ui.components.PdaSeg
+import cross.pda.app.ui.components.PdaSegOption
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1613,4 +1616,176 @@ private fun TableTd(
             fontFamily = if (mono) pdaFonts().mono else pdaFonts().sans,
         )
     }
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Modal — Set PBOC/EMV Key for AC (right-click menu Set AcKey, ID 32823)
+// ─────────────────────────────────────────────────────────────────────────
+
+/**
+ * Working copy of one `t_ackey` row used inside [SetAcKeyModal] so the
+ * user can hold half-typed hex without violating [cross.pda.storage.AcKey]'s
+ * 32-hex invariant. Saved values are validated and converted back to
+ * [cross.pda.storage.AcKey] in the Save callback.
+ */
+data class AcKeyDraft(
+    val pan: String = "",
+    val type: cross.pda.storage.AcKeyType = cross.pda.storage.AcKeyType.PREFIX,
+    val keyHex: String = "",
+    val comment: String = "",
+)
+
+@Composable
+fun SetAcKeyModal(
+    profileName: String,
+    initial: List<cross.pda.storage.AcKey>,
+    onDismiss: () -> Unit,
+    onSave: (List<cross.pda.storage.AcKey>) -> Unit,
+) {
+    val c = pdaColors()
+    val rows = remember {
+        initial.map {
+            AcKeyDraft(it.pan, it.type, it.keyHex, it.comment)
+        }.toMutableStateList()
+    }
+    PdaModal(
+        onDismiss = onDismiss,
+        title = "Set PBOC/EMV Key for AC - [$profileName]",
+        sub = "${rows.size} keys",
+        width = 920.dp,
+        headerExtra = {
+            PdaBtn(
+                label = "Add Key",
+                onClick = { rows.add(AcKeyDraft()) },
+                size = PdaBtnSize.Small,
+                leadingIcon = { Icon(Icons.Outlined.Add, null, Modifier.size(12.dp)) },
+            )
+        },
+        footer = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Outlined.Info, null, tint = c.ink3, modifier = Modifier.size(11.dp))
+                Text(
+                    "Key must be 32 hex chars (16-byte 2-key 3DES); KCV is auto-computed",
+                    fontSize = 11.5f.sp,
+                    color = c.ink3,
+                )
+            }
+            Box(Modifier.weight(1f))
+            PdaBtn(label = "Cancel", onClick = onDismiss, size = PdaBtnSize.Small)
+            PdaBtn(
+                label = "Save",
+                onClick = {
+                    // Skip rows whose pan or keyHex is invalid; the AcKey
+                    // ctor validates 32-hex strictly so we filter rather
+                    // than throw and lose user edits in other rows.
+                    val saved = rows.mapNotNull { d ->
+                        runCatching {
+                            cross.pda.storage.AcKey(
+                                pan = d.pan.trim(),
+                                type = d.type,
+                                keyHex = d.keyHex.trim().uppercase(),
+                                comment = d.comment,
+                            )
+                        }.getOrNull()
+                    }
+                    onSave(saved)
+                },
+                size = PdaBtnSize.Small,
+                variant = PdaBtnVariant.Primary,
+                leadingIcon = { Icon(Icons.Outlined.Check, null, Modifier.size(12.dp)) },
+            )
+        },
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().background(c.surface2).height(34.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TableTh("PAN", Modifier.width(180.dp), color = c.accentText)
+                TableTh("Type", Modifier.width(140.dp), color = c.tagTemplate)
+                TableTh("Key (32 hex)", Modifier.width(280.dp), color = c.tagTemplate)
+                TableTh("KCV", Modifier.width(70.dp), color = c.tagTemplate)
+                TableTh("Comment", Modifier.weight(1f), color = c.accentText)
+                Box(Modifier.width(28.dp))
+            }
+            androidx.compose.material3.HorizontalDivider(color = c.hairline, thickness = 1.dp)
+            if (rows.isEmpty()) {
+                Box(
+                    Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "No keys yet — click Add Key to create one",
+                        fontSize = 12.sp,
+                        color = c.ink4,
+                    )
+                }
+            } else {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    itemsIndexed(rows) { i, row ->
+                        EditableAcKeyRow(
+                            row = row,
+                            even = i % 2 == 0,
+                            onUpdate = { rows[i] = it },
+                            onDelete = { rows.removeAt(i) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditableAcKeyRow(
+    row: AcKeyDraft,
+    even: Boolean,
+    onUpdate: (AcKeyDraft) -> Unit,
+    onDelete: () -> Unit,
+) {
+    val c = pdaColors()
+    val bg = if (even) c.surface else c.surface2
+    val kcv = remember(row.keyHex) {
+        runCatching { cross.pda.storage.AcKeyDao.computeKcv(row.keyHex.trim()) }.getOrNull() ?: "—"
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(bg)
+            .height(34.dp)
+            .padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        EditableCell(row.pan, Modifier.width(180.dp)) { onUpdate(row.copy(pan = it)) }
+        PdaSeg(
+            selected = row.type.name,
+            options = listOf(
+                PdaSegOption.of("PREFIX", "Prefix"),
+                PdaSegOption.of("EXACT", "Exact"),
+            ),
+            onSelect = { onUpdate(row.copy(type = cross.pda.storage.AcKeyType.valueOf(it))) },
+            modifier = Modifier.width(140.dp),
+            height = 24.dp,
+        )
+        EditableCell(row.keyHex, Modifier.width(280.dp)) { onUpdate(row.copy(keyHex = it)) }
+        Box(
+            Modifier.width(70.dp).fillMaxHeight().padding(horizontal = 10.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(kcv, fontSize = 11.5f.sp, color = c.ink3, fontFamily = pdaFonts().mono)
+        }
+        EditableCell(row.comment, Modifier.weight(1f)) { onUpdate(row.copy(comment = it)) }
+        Box(
+            Modifier.width(28.dp).fillMaxHeight().clickable { onDelete() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.Delete,
+                contentDescription = "Delete key",
+                tint = c.ink4,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+    }
+    androidx.compose.material3.HorizontalDivider(color = c.hairline2, thickness = 1.dp)
 }
