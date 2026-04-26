@@ -75,12 +75,24 @@ class NacAutoResponder(
     private val onEvent: (NacResponderEvent) -> Unit = {},
     private val delaySeconds: Int = 0,
     private val sleeper: (Long) -> Unit = Thread::sleep,
+    /**
+     * Returns whether Auto is currently enabled. Read on **every**
+     * `respond` call — the lambda lets the UI flip Auto without
+     * tearing down and rebuilding the responder. Defaults to always-on
+     * to preserve the pre-feature behaviour and keep test wiring small.
+     */
+    private val autoEnabled: () -> Boolean = { true },
 ) : NacResponder {
 
     private val matcher: RspRuleMatcher = RspRuleMatcher(rspRuleDao)
 
     override fun respond(request: ByteArray): ByteArray {
         emit(NacResponderEvent.Request(request))
+
+        if (!autoEnabled()) {
+            emit(NacResponderEvent.Skipped(request, NacResponderEvent.Skipped.SkipReason.AUTO_DISABLED))
+            throw AutoDisabledException(extractMtiHint(request))
+        }
 
         // Hot-reload: pick up any in-flight `t_iso8583` edits made by the
         // UI between requests. See class KDoc "Profile hot-reload".
@@ -143,6 +155,24 @@ class NacAutoResponder(
         }
     }
 
+    /**
+     * Best-effort MTI extractor for the Skipped event hint. We avoid
+     * running the full Iso8583Unpacker here — Auto-off should be near-zero
+     * cost and we don't want to throw on garbage frames before the user
+     * even sees the request. Returns "?" when the bytes are too short or
+     * the MTI nibbles aren't valid BCD.
+     */
+    private fun extractMtiHint(bytes: ByteArray): String {
+        if (bytes.size < 2) return "?"
+        fun nibblesValid(b: Byte): Boolean {
+            val hi = (b.toInt() ushr 4) and 0x0F
+            val lo = b.toInt() and 0x0F
+            return hi <= 9 && lo <= 9
+        }
+        if (!nibblesValid(bytes[0]) || !nibblesValid(bytes[1])) return "?"
+        return "%02X%02X".format(bytes[0].toInt() and 0xFF, bytes[1].toInt() and 0xFF)
+    }
+
     private companion object {
         // Profiles imported from real PDA `.dmp` files use BCD MTI, matching
         // the rest of the project (see `Iso8583Packer.pack` defaults).
@@ -174,6 +204,16 @@ open class NacResponderException(message: String, cause: Throwable? = null) :
  */
 class NoMatchException(val mti: String) :
     NacResponderException("No matching rule for MTI=$mti")
+
+/**
+ * Thrown by [NacAutoResponder.respond] when `autoEnabled()` returns
+ * false. The transport layer catches it the same way as
+ * [NoMatchException]: no reply is written, the connection is left
+ * open (or closed when `oneTxn = true`). Carries an MTI hint so the
+ * UI can show "Auto off — ignored 0100" without re-parsing.
+ */
+class AutoDisabledException(val mti: String) :
+    NacResponderException("Auto disabled, ignored MTI=$mti")
 
 /**
  * Lifecycle events emitted as a request flows through [NacAutoResponder].
