@@ -60,6 +60,7 @@ import cross.pda.codec.Hex
 import cross.pda.nac.FrameSpec
 import cross.pda.nac.LengthFormat
 import cross.pda.nac.NacResponderEvent
+import cross.pda.transport.SendOutcome
 import cross.pda.app.ui.components.PdaBtn
 import cross.pda.app.ui.components.PdaBtnSize
 import cross.pda.app.ui.components.PdaBtnVariant
@@ -216,12 +217,19 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
         val unsub = nacController.subscribe { event ->
             when (event) {
                 is NacResponderEvent.Request -> {
+                    // First request from a peer means accept() succeeded —
+                    // flip the Connected pill so the user sees it.
+                    connected = true
                     recvHex = Hex.encode(event.bytes, uppercase = true)
+                    val names = if (sendBitName)
+                        parserSpecs.mapValues { it.value.name }.filterValues { it.isNotBlank() }
+                    else emptyMap()
                     parsedText = NacPageState.parseRecv(
                         hex = recvHex,
                         specs = parserSpecs,
                         headerHex = header,
                         autoStripTpdu = !recvNoLen,
+                        bitNames = names,
                     ).fold(
                         onSuccess = { it },
                         onFailure = { "// ERROR: ${it.message ?: it.javaClass.simpleName}" },
@@ -229,11 +237,15 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 }
                 is NacResponderEvent.Response -> {
                     packedHex = Hex.encode(event.bytes, uppercase = true)
+                    val names = if (sendBitName)
+                        parserSpecs.mapValues { it.value.name }.filterValues { it.isNotBlank() }
+                    else emptyMap()
                     sendStructured = NacPageState.parseRecv(
                         hex = packedHex,
                         specs = parserSpecs,
                         headerHex = "",
                         autoStripTpdu = false,
+                        bitNames = names,
                     ).getOrDefault(sendStructured)
                     onLog(LogLevel.INFO, "Nac auto-response: MTI ${event.response.mti}, ${event.bytes.size} bytes")
                 }
@@ -248,6 +260,18 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     onLog(
                         LogLevel.INFO,
                         "Nac: no response rule defined for MTI ${event.request.mti}, skipping",
+                    )
+                }
+                is NacResponderEvent.Skipped -> {
+                    // Auto disabled — request received but the responder
+                    // short-circuited. UI surfaces as INFO because this is
+                    // the user's own choice (they unchecked Auto), not an
+                    // error. Connected pill still flips on so the operator
+                    // sees the peer landed.
+                    connected = true
+                    onLog(
+                        LogLevel.INFO,
+                        "Nac: Auto disabled, ignored ${event.request.size} bytes (${event.reason})",
                     )
                 }
                 is NacResponderEvent.Error -> {
@@ -292,11 +316,15 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         },
                         onIso8583 = { iso8583ModalOpen = true },
                         onUnPack = {
+                            val names = if (sendBitName)
+                                parserSpecs.mapValues { it.value.name }.filterValues { it.isNotBlank() }
+                            else emptyMap()
                             NacPageState.parseRecv(
                                 hex = recvHex,
                                 specs = parserSpecs,
                                 headerHex = header,
                                 autoStripTpdu = !recvNoLen,
+                                bitNames = names,
                             ).fold(
                                 onSuccess = {
                                     parsedText = it
@@ -360,7 +388,14 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
             PdaPanel(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 Column(Modifier.fillMaxSize()) {
                     SendHeaderRow(
-                        auto = sendAuto, onAutoToggle = { sendAuto = !sendAuto },
+                        auto = sendAuto,
+                        onAutoToggle = {
+                            sendAuto = !sendAuto
+                            if (nacController.isRunning) {
+                                nacController.updateResponderConfig(autoEnabled = sendAuto)
+                            }
+                            onLog(LogLevel.INFO, "Nac Auto = $sendAuto")
+                        },
                         pack = sendPack, onPackToggle = { sendPack = !sendPack },
                         bitName = sendBitName, onBitNameToggle = { sendBitName = !sendBitName },
                         saveLog = sendSaveLog, onSaveLogToggle = { sendSaveLog = !sendSaveLog },
@@ -376,21 +411,60 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         onPickSetPlugin = { rspMenuOpen = false /* placeholder — no modal yet */ },
                         enabledSend = connected,
                         onSend = {
-                            // Pack -> hex
-                            NacPageState.packSend(
-                                structured = if (sendStructured.isBlank()) parsedText else sendStructured,
-                                specs = parserSpecs,
-                            ).fold(
-                                onSuccess = {
-                                    packedHex = it
-                                    onLog(LogLevel.INFO, "Nac Pack: ${it.length / 2} bytes")
-                                },
-                                onFailure = {
-                                    val msg = errorMessageOf(it)
-                                    packedHex = "// ERROR: $msg"
-                                    onLog(LogLevel.ERROR, "Nac Pack: $msg")
-                                },
-                            )
+                            // Build the wire-bytes payload, then push through
+                            // the active server-to-client channel. Pack-on
+                            // walks the structured Bit list through the
+                            // ISO8583 packer; Pack-off treats the same text
+                            // area as raw hex (whitespace stripped) so the
+                            // operator can replay a captured frame verbatim.
+                            val payload: ByteArray? = if (sendPack) {
+                                NacPageState.packSend(
+                                    structured = if (sendStructured.isBlank()) parsedText else sendStructured,
+                                    specs = parserSpecs,
+                                ).fold(
+                                    onSuccess = { hex ->
+                                        packedHex = hex
+                                        onLog(LogLevel.INFO, "Nac Pack: ${hex.length / 2} bytes")
+                                        runCatching { Hex.decode(hex) }.getOrNull()
+                                    },
+                                    onFailure = {
+                                        val msg = errorMessageOf(it)
+                                        packedHex = "// ERROR: $msg"
+                                        lastListenError = "Pack failed: $msg"
+                                        onLog(LogLevel.ERROR, "Nac Pack: $msg")
+                                        null
+                                    },
+                                )
+                            } else {
+                                val rawText = if (sendStructured.isBlank()) packedHex else sendStructured
+                                runCatching { Hex.decode(rawText.replace(Regex("\\s+"), "")) }
+                                    .onFailure {
+                                        val msg = errorMessageOf(it)
+                                        lastListenError = "Invalid hex: $msg"
+                                        onLog(LogLevel.ERROR, "Nac Send raw hex parse failed: $msg")
+                                    }
+                                    .getOrNull()
+                            }
+                            if (payload != null) {
+                                when (val outcome = nacController.sendNow(payload)) {
+                                    is SendOutcome.Sent -> {
+                                        lastListenError = null
+                                        onLog(
+                                            LogLevel.INFO,
+                                            "Nac Send → ${payload.size}B (wire ${outcome.bytesWritten}B)",
+                                        )
+                                    }
+                                    SendOutcome.NoActiveClient -> {
+                                        lastListenError = "Work Socket was not connected"
+                                        onLog(LogLevel.WARN, "Nac Send: no active client")
+                                    }
+                                    is SendOutcome.WriteFailed -> {
+                                        val msg = outcome.cause.message ?: outcome.cause.javaClass.simpleName
+                                        lastListenError = "TCP send package failed: $msg"
+                                        onLog(LogLevel.ERROR, "Nac Send write failed: $msg")
+                                    }
+                                }
+                            }
                         },
                     )
                     Row(Modifier.fillMaxWidth().weight(1f)) {
@@ -496,6 +570,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                                         clientAuth = clientAuth,
                                         responseDelaySeconds = delay.trim().toIntOrNull()
                                             ?.coerceAtLeast(0) ?: 0,
+                                        autoEnabled = sendAuto,
                                     ),
                                 )
                             }.onSuccess {
@@ -510,7 +585,24 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         }
                     }
                 },
-                onConnectToggle = { connected = !connected },
+                onConnectToggle = {
+                    if (connected) {
+                        // Mirrors PDA Close button (1020): only the per-client
+                        // socket is dropped; the listener stays bound so the
+                        // next POS connection is accepted normally.
+                        if (nacController.closeCurrentClient()) {
+                            connected = false
+                            onLog(LogLevel.INFO, "Nac client closed (listener still bound)")
+                        } else {
+                            onLog(LogLevel.WARN, "Nac Close: no active client")
+                        }
+                    } else {
+                        // NAC is a passive host simulator — there's no
+                        // outbound "connect" gesture. The pill flips to
+                        // green automatically on the first inbound request.
+                        onLog(LogLevel.WARN, "Nac Connect: passive mode — wait for POS to connect")
+                    }
+                },
             )
         }
         // --- Modal stack ---
