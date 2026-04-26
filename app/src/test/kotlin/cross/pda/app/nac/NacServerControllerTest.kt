@@ -223,7 +223,7 @@ class NacServerControllerTest : StringSpec({
                     readOneFrame(sock, frameSpec) // discard auto reply
 
                     // Manual push: server should deliver these bytes (length-prefixed).
-                    val pushed = byteArrayOf(0x30, 0x38, 0x30, 0x30, 0x77, 0x88)
+                    val pushed = byteArrayOf(0x30, 0x38, 0x30, 0x30, 0x77, 0x88.toByte())
                     val outcome = controller.sendNow(pushed)
                     outcome.shouldBeInstanceOf<SendOutcome.Sent>()
                     readOneFrame(sock, frameSpec) shouldBe pushed
