@@ -448,6 +448,9 @@ private fun readOneFrame(sock: Socket, spec: FrameSpec): ByteArray {
         LengthFormat.ASCII -> {
             val buf = ByteArray(4); din.readFully(buf); String(buf, Charsets.US_ASCII).toInt()
         }
+        LengthFormat.BINARY -> {
+            val buf = ByteArray(1); din.readFully(buf); buf[0].toInt() and 0xFF
+        }
         LengthFormat.NONE -> error("readOneFrame helper does not support NONE")
     }
     val payload = ByteArray(len)

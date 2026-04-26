@@ -356,6 +356,21 @@ class NacTcpServer(
                 }
                 buf to asciiToInt(buf)
             }
+            LengthFormat.BINARY -> {
+                // 1-byte big-endian length prefix; max payload 255.
+                val buf = ByteArray(1)
+                val first = if (header.isEmpty()) {
+                    val read = input.read()
+                    if (read == -1) return null
+                    read
+                } else {
+                    val tmp = ByteArray(1)
+                    input.readFully(tmp)
+                    tmp[0].toInt() and 0xFF
+                }
+                buf[0] = first.toByte()
+                buf to (first and 0xFF)
+            }
             LengthFormat.NONE -> {
                 // Guarded by the init { } require() above. Reaching here
                 // would be a bug in the class.

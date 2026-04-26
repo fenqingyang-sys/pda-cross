@@ -30,6 +30,7 @@ data class DecodedFrame(val header: ByteArray, val payload: ByteArray) {
  * - Length counts only the payload, never the header or the length prefix.
  * - BCD length is fixed at 2 bytes (4 packed decimal digits, 0..9999).
  * - ASCII length is fixed at 4 bytes (4 decimal digits, 0..9999).
+ * - BINARY length is fixed at 1 byte (raw big-endian, 0..255).
  * - [LengthFormat.NONE] emits/reads no length prefix.
  *
  * See reports/12 §4 for the spec this implements.
@@ -39,17 +40,25 @@ object FrameCodec {
     /** Upper bound imposed by the 4-digit length prefix on both BCD and ASCII formats. */
     private const val MAX_PAYLOAD = 9999
 
+    /** Upper bound imposed by the 1-byte BINARY length prefix. */
+    private const val MAX_BINARY_PAYLOAD = 255
+
     /** Wrap [payload] into a NAC frame per [spec]. */
     fun encode(payload: ByteArray, spec: FrameSpec): ByteArray {
-        if (spec.lengthFormat != LengthFormat.NONE) {
-            require(payload.size <= MAX_PAYLOAD) {
+        when (spec.lengthFormat) {
+            LengthFormat.NONE -> Unit
+            LengthFormat.BCD, LengthFormat.ASCII -> require(payload.size <= MAX_PAYLOAD) {
                 "payload length ${payload.size} exceeds max $MAX_PAYLOAD for ${spec.lengthFormat}"
+            }
+            LengthFormat.BINARY -> require(payload.size <= MAX_BINARY_PAYLOAD) {
+                "payload length ${payload.size} exceeds max $MAX_BINARY_PAYLOAD for BINARY"
             }
         }
         val lengthBytes = when (spec.lengthFormat) {
             LengthFormat.NONE -> ByteArray(0)
             LengthFormat.BCD -> encodeBcdLength(payload.size)
             LengthFormat.ASCII -> encodeAsciiLength(payload.size)
+            LengthFormat.BINARY -> byteArrayOf(payload.size.toByte())
         }
         val out = ByteArray(spec.header.size + lengthBytes.size + payload.size)
         var offset = 0
@@ -94,6 +103,14 @@ object FrameCodec {
                 }
                 val len = decodeAsciiLength(frame, cursor)
                 cursor += 4
+                len
+            }
+            LengthFormat.BINARY -> {
+                if (frame.size - cursor < 1) {
+                    throw FrameException.TooShort(expected = cursor + 1, actual = frame.size)
+                }
+                val len = frame[cursor].toInt() and 0xFF
+                cursor += 1
                 len
             }
         }
