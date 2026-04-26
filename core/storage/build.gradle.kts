@@ -8,6 +8,8 @@ kotlin {
 
 dependencies {
     implementation(project(":core:iso8583"))
+    implementation(project(":core:codec"))
+    implementation(project(":core:crypto"))
     implementation(libs.sqlite.jdbc)
 
     testImplementation(libs.kotest.runner.junit5)
