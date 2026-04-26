@@ -406,7 +406,14 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         bitName = sendBitName, onBitNameToggle = { sendBitName = !sendBitName },
                         saveLog = sendSaveLog, onSaveLogToggle = { sendSaveLog = !sendSaveLog },
                         plugin = sendPlugin, onPluginToggle = { sendPlugin = !sendPlugin },
-                        arqc = sendArqc, onArqcToggle = { sendArqc = !sendArqc },
+                        arqc = sendArqc,
+                        onArqcToggle = {
+                            sendArqc = !sendArqc
+                            if (nacController.isRunning) {
+                                nacController.updateResponderConfig(arqcEnabled = sendArqc)
+                            }
+                            onLog(LogLevel.INFO, "Nac ARQC = $sendArqc")
+                        },
                         delay = delay, onDelayChange = { delay = it },
                         idle = idle, onIdleChange = { idle = it },
                         onRspData = { rspMenuOpen = true },
@@ -577,6 +584,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                                         responseDelaySeconds = delay.trim().toIntOrNull()
                                             ?.coerceAtLeast(0) ?: 0,
                                         autoEnabled = sendAuto,
+                                        enableArqc = sendArqc,
                                     ),
                                 )
                             }.onSuccess {
