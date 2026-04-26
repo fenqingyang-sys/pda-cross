@@ -1,5 +1,7 @@
 package cross.pda.app.ui.pages
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.TooltipArea
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,7 +51,6 @@ import cross.pda.app.ui.components.PdaToolbar
 import cross.pda.app.ui.theme.pdaColors
 import cross.pda.app.ui.theme.pdaFonts
 import cross.pda.crypto.MacCipher
-import cross.pda.crypto.MacPadding
 
 /**
  * Mac tab — `mac.jsx :: MacScreen` translated to Compose.
@@ -92,15 +93,15 @@ fun MacPage(onLog: (LogLevel, String) -> Unit) {
     }
 
     val onCompute = {
-        val r = MacPageState.compute(
+        val r = MacPageState.computeLegacyPda(
             macMode = mapMacMode(mode),
             cipher = mapMacCipher(type),
             keyHex = key,
             ivHex = iv,
             dataHex = data,
-            padding = MacPadding.ISO9797_METHOD_2,
             iccMacPadding = iccMac,
             bcd2Asc = bcd2asc,
+            x952 = x952,
         )
         r.fold(
             onSuccess = { hex ->
@@ -242,7 +243,7 @@ fun MacPage(onLog: (LogLevel, String) -> Unit) {
                     SectionLabel("Options")
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         PdaCheckChip(label = "ICC Mac", checked = iccMac, onClick = { iccMac = !iccMac })
-                        PdaCheckChip(label = "X9.52", checked = x952, onClick = { x952 = !x952 })
+                        X952CheckChip(checked = x952, onClick = { x952 = !x952 })
                         PdaCheckChip(label = "Bcd2Asc", checked = bcd2asc, onClick = { bcd2asc = !bcd2asc })
                     }
                 }
@@ -317,6 +318,33 @@ fun MacPage(onLog: (LogLevel, String) -> Unit) {
         }
 
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun X952CheckChip(checked: Boolean, onClick: () -> Unit) {
+    val c = pdaColors()
+    TooltipArea(
+        tooltip = {
+            Box(
+                Modifier
+                    .width(270.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.hairlineStrong, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+            ) {
+                Text(
+                    "X9.52: 3DES 使用 24-byte (3-key) 密钥；不选时使用 16-byte (2-key) 3DES。只影响 3DES。",
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = c.ink2,
+                )
+            }
+        },
+    ) {
+        PdaCheckChip(label = "X9.52", checked = checked, onClick = onClick)
     }
 }
 

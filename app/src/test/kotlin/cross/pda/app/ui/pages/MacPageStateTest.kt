@@ -18,6 +18,58 @@ import io.kotest.matchers.types.beInstanceOf
  */
 class MacPageStateTest : StringSpec({
 
+    // ---- Legacy PDA UI defaults -------------------------------------------
+
+    "legacy PDA UI path zero-pads partial blocks by default" {
+        val result = MacPageState.computeLegacyPda(
+            macMode = MacPageState.Mode.XOR,
+            cipher = MacCipher.DES,
+            keyHex = "",
+            ivHex = "",
+            dataHex = "01020304050607",
+        )
+        result.getOrThrow() shouldBe "0102030405060700"
+    }
+
+    "legacy PDA UI path rejects 24-byte 3DES keys when X9.52 is off" {
+        val result = MacPageState.computeLegacyPda(
+            macMode = MacPageState.Mode.CBC,
+            cipher = MacCipher.TDES,
+            keyHex = "0123456789ABCDEFFEDCBA98765432100011223344556677",
+            ivHex = "",
+            dataHex = "0102030405060708",
+            x952 = false,
+        )
+        result.isFailure shouldBe true
+        result.exceptionOrNull()!!.message!! should contain("X9.52")
+    }
+
+    "legacy PDA UI path requires a 24-byte 3DES key when X9.52 is on" {
+        val result = MacPageState.computeLegacyPda(
+            macMode = MacPageState.Mode.CBC,
+            cipher = MacCipher.TDES,
+            keyHex = "0123456789ABCDEFFEDCBA9876543210",
+            ivHex = "",
+            dataHex = "0102030405060708",
+            x952 = true,
+        )
+        result.isFailure shouldBe true
+        result.exceptionOrNull()!!.message!! should contain("24-byte")
+    }
+
+    "legacy PDA UI path accepts a 24-byte 3DES key when X9.52 is on" {
+        val result = MacPageState.computeLegacyPda(
+            macMode = MacPageState.Mode.CBC,
+            cipher = MacCipher.TDES,
+            keyHex = "0123456789ABCDEFFEDCBA98765432100011223344556677",
+            ivHex = "",
+            dataHex = "0102030405060708",
+            x952 = true,
+        )
+        result.isSuccess shouldBe true
+        result.getOrThrow().length shouldBe 16
+    }
+
     // ---- CBC-MAC ------------------------------------------------------------
 
     "CBC-MAC with AES matches the Phase 3b single-block AES KAT" {
