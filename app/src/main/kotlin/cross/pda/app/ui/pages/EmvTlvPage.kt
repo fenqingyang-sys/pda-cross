@@ -22,12 +22,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Save
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -194,30 +191,6 @@ private fun TlvInputSection(
                     color = c.ink4,
                 )
                 Spacer(Modifier.weight(1f))
-                PdaBtn(
-                    label = "Search",
-                    onClick = {},
-                    size = PdaBtnSize.Small,
-                    leadingIcon = {
-                        Icon(Icons.Outlined.Search, null, Modifier.size(12.dp), tint = c.ink3)
-                    },
-                )
-                PdaBtn(
-                    label = "Expand",
-                    onClick = {},
-                    size = PdaBtnSize.Small,
-                    leadingIcon = {
-                        Icon(Icons.Outlined.Add, null, Modifier.size(12.dp), tint = c.ink3)
-                    },
-                )
-                PdaBtn(
-                    label = "Load",
-                    onClick = {},
-                    size = PdaBtnSize.Small,
-                    leadingIcon = {
-                        Icon(Icons.Outlined.Save, null, Modifier.size(12.dp), tint = c.ink3)
-                    },
-                )
                 PdaBtn(
                     label = "Analyse  ⌘↵",
                     onClick = onAnalyse,

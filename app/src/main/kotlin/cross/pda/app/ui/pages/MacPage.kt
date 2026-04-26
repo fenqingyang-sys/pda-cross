@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -149,19 +149,6 @@ fun MacPage(onLog: (LogLevel, String) -> Unit) {
             Text("Hex bytes, whitespace ignored", fontSize = 11.sp, color = c.ink4)
             Box(Modifier.weight(1f))
             PdaBtn(
-                label = "Paste",
-                onClick = {},
-                size = PdaBtnSize.Small,
-                leadingIcon = {
-                    Icon(
-                        Icons.Outlined.ContentCopy,
-                        null,
-                        tint = c.ink3,
-                        modifier = Modifier.size(12.dp),
-                    )
-                },
-            )
-            PdaBtn(
                 label = "Clear",
                 onClick = { data = "" },
                 size = PdaBtnSize.Small,
@@ -203,7 +190,7 @@ fun MacPage(onLog: (LogLevel, String) -> Unit) {
                 .background(c.surface)
                 .border(1.dp, c.hairline, RoundedCornerShape(10.dp)),
         ) {
-            Row(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                 // Col 1 — Key + Type
                 MacParamCol(modifier = Modifier.weight(1.1f), borderRight = true) {
                     Row(
