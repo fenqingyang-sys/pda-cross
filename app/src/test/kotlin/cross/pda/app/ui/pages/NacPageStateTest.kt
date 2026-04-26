@@ -9,6 +9,8 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.should
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.contain
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 
 /**
  * Pure-logic tests for the Nac tab state object.
@@ -312,5 +314,30 @@ class NacPageStateTest : StringSpec({
     "test fixture: screenshotHex is a valid even-length hex string" {
         // Catches copy-paste errors in the fixture itself.
         Hex.decode(screenshotHex).size shouldBe 28
+    }
+
+    // ---------------------------------------------------------------
+    // BitName toggle: parseRecv with explicit bitNames map
+    // ---------------------------------------------------------------
+
+    "parseRecv with bitNames emits Bit nn FieldName = value" {
+        val parsed = NacPageState.parseRecv(
+            hex = screenshotHex,
+            specs = screenshotSpecs,
+            bitNames = mapOf(3 to "ProcCode", 12 to "LocalTime"),
+        ).getOrThrow()
+
+        parsed shouldContain "Bit 3 ProcCode = "
+        parsed shouldContain "Bit 12 LocalTime = "
+    }
+
+    "parseRecv with empty bitNames falls back to Bit nn = value (back-compat)" {
+        val parsed = NacPageState.parseRecv(
+            hex = screenshotHex,
+            specs = screenshotSpecs,
+        ).getOrThrow()
+
+        parsed shouldContain "Bit 3 = "
+        parsed shouldNotContain "ProcCode"
     }
 })
