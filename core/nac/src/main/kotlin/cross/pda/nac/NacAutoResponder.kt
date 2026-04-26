@@ -224,4 +224,20 @@ sealed class NacResponderEvent {
     data class NoMatch(val request: Iso8583Message) : NacResponderEvent()
 
     data class Error(val cause: NacResponderException) : NacResponderEvent()
+
+    /**
+     * Emitted when the responder is short-circuited because the user has
+     * Auto disabled. The transport layer treats this like [NoMatch]:
+     * no reply is written and the connection stays open. Lets the UI
+     * surface "request received but Auto is off" without showing a red
+     * error.
+     */
+    data class Skipped(val request: ByteArray, val reason: SkipReason) : NacResponderEvent() {
+        enum class SkipReason { AUTO_DISABLED }
+
+        override fun equals(other: Any?): Boolean = this === other ||
+            (other is Skipped && reason == other.reason && request.contentEquals(other.request))
+
+        override fun hashCode(): Int = 31 * reason.hashCode() + request.contentHashCode()
+    }
 }
