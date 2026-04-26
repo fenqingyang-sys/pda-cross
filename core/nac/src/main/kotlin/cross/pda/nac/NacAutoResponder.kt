@@ -4,11 +4,14 @@ import cross.pda.iso8583.Encoding
 import cross.pda.iso8583.Iso8583Message
 import cross.pda.iso8583.Iso8583Packer
 import cross.pda.iso8583.Iso8583Unpacker
+import cross.pda.nac.arqc.ArqcEngine
+import cross.pda.nac.arqc.ArqcResult
 import cross.pda.nac.generation.BitDataGenerator
 import cross.pda.nac.generation.MacProvider
 import cross.pda.nac.rules.MatchInput
 import cross.pda.nac.rules.MatchResult
 import cross.pda.nac.rules.RspRuleMatcher
+import cross.pda.storage.ArqcFactor
 import cross.pda.storage.BitDataDao
 import cross.pda.storage.Iso8583FieldDao
 import cross.pda.storage.Iso8583FieldProfile
@@ -82,6 +85,21 @@ class NacAutoResponder(
      * to preserve the pre-feature behaviour and keep test wiring small.
      */
     private val autoEnabled: () -> Boolean = { true },
+    /**
+     * Optional ARQC verification + ARPC generation hook. When non-null
+     * and [arqcFactors] returns a non-empty map, the responder will
+     * verify the incoming Tag 9F26 and mutate the response Bit 55 to
+     * carry the generated ARPC (Tag 91 + 8A). When null the response
+     * passes through unchanged — preserves pre-ARQC wire behaviour.
+     */
+    private val arqcEngine: ArqcEngine? = null,
+    /**
+     * Loader for the per-paramid ARQC factor map. Read on every
+     * request so the UI can hot-toggle the engine without restarting
+     * the responder. Empty map disables the engine even when
+     * [arqcEngine] is non-null (matches the UI "ARQC = off" case).
+     */
+    private val arqcFactors: () -> Map<String, ArqcFactor> = { emptyMap() },
 ) : NacResponder {
 
     private val matcher: RspRuleMatcher = RspRuleMatcher(rspRuleDao)
@@ -126,21 +144,40 @@ class NacAutoResponder(
             throw ex
         }
 
+        val (responseAfterArqc, arqcResult) = runArqc(parsed, response)
+
         val bytes = try {
-            Iso8583Packer.pack(response, profile.fields, mtiEncoding = MTI_ENCODING)
+            Iso8583Packer.pack(responseAfterArqc, profile.fields, mtiEncoding = MTI_ENCODING)
         } catch (t: Exception) {
             val ex = NacResponderException(
-                "Failed to pack response (mti=${response.mti}): ${t.message}",
+                "Failed to pack response (mti=${responseAfterArqc.mti}): ${t.message}",
                 t,
             )
             emit(NacResponderEvent.Error(ex))
             throw ex
         }
-        emit(NacResponderEvent.Response(parsed, response, bytes))
+        arqcResult?.let { emit(NacResponderEvent.Arqc(it)) }
+        emit(NacResponderEvent.Response(parsed, responseAfterArqc, bytes))
         if (delaySeconds > 0) {
             sleeper(delaySeconds * MILLIS_PER_SECOND)
         }
         return bytes
+    }
+
+    /**
+     * Run the optional ARQC engine. Returns the (possibly mutated)
+     * response paired with the verification status (or null if the
+     * engine was disabled / no factors loaded).
+     */
+    private fun runArqc(
+        request: Iso8583Message,
+        response: Iso8583Message,
+    ): Pair<Iso8583Message, ArqcResult?> {
+        val engine = arqcEngine ?: return response to null
+        val factors = arqcFactors()
+        if (factors.isEmpty()) return response to null
+        val outcome = engine.process(request, response, factors)
+        return outcome.mutatedResponse to outcome.verifyResult
     }
 
     private fun emit(event: NacResponderEvent) {
@@ -264,6 +301,15 @@ sealed class NacResponderEvent {
     data class NoMatch(val request: Iso8583Message) : NacResponderEvent()
 
     data class Error(val cause: NacResponderException) : NacResponderEvent()
+
+    /**
+     * Emitted after ARQC verification + ARPC generation has run for a
+     * request that produced a regular Auto response. Carries the typed
+     * [ArqcResult] so subscribers can render Verified / Failed / NoKey
+     * / NoArqcInBit55 / Skipped distinctly. Not emitted when the ARQC
+     * engine was disabled or no factor map was loaded.
+     */
+    data class Arqc(val result: ArqcResult) : NacResponderEvent()
 
     /**
      * Emitted when the responder is short-circuited because the user has
