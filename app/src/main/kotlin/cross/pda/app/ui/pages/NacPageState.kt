@@ -43,10 +43,18 @@ object NacPageState {
         mtiEncoding: Encoding = Encoding.BCD,
         headerHex: String = "",
         autoStripTpdu: Boolean = true,
+        /**
+         * Optional bit-id → field-name map (sourced from `t_iso8583.name`).
+         * When non-empty, the rendered dump uses
+         * `Bit nn FieldName = value` for any bit present in this map and
+         * falls back to `Bit nn = value` for bits without a name. Empty
+         * map keeps the old `Bit nn = value` output for back-compat.
+         */
+        bitNames: Map<Int, String> = emptyMap(),
     ): Result<String> = runCatching {
         val bytes = stripHeader(parseHex(hex), headerHex, autoStripTpdu)
         val message = Iso8583Unpacker.unpack(bytes, specs, mtiEncoding = mtiEncoding)
-        formatMessage(message, specs)
+        formatMessage(message, specs, bitNames)
     }
 
     fun packSend(
@@ -63,7 +71,11 @@ object NacPageState {
     // Formatting: Iso8583Message -> structured text
     // ------------------------------------------------------------------------
 
-    private fun formatMessage(message: Iso8583Message, specs: Map<Int, BitSpec>): String {
+    private fun formatMessage(
+        message: Iso8583Message,
+        specs: Map<Int, BitSpec>,
+        bitNames: Map<Int, String> = emptyMap(),
+    ): String {
         val out = StringBuilder()
         out.append("Message = ").append(message.mti)
 
@@ -76,7 +88,9 @@ object NacPageState {
             val spec = specs[bit]
                 ?: throw IllegalArgumentException("bit $bit: no BitSpec defined")
             val display = naturalToDisplay(bit, message.fields.getValue(bit), spec)
-            out.append('\n').append("Bit ").append(bit).append(" = ").append(display)
+            out.append('\n').append("Bit ").append(bit)
+            bitNames[bit]?.takeIf { it.isNotBlank() }?.let { out.append(' ').append(it) }
+            out.append(" = ").append(display)
         }
         return out.toString()
     }
