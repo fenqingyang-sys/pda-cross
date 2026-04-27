@@ -44,6 +44,10 @@ object NacPageParam {
     /** `t_paramitem.name` keys used by the DAO. Names match BMI.dmp. */
     object Key {
         // 4 mutually-exclusive Recv length-mode booleans (PDA BMI native).
+        // `HexLLVarBits` is the ASCII-uppercase name PDA uses; despite the
+        // "Bits" suffix the value is a single boolean (`"0"` / `"1"`),
+        // not a sub-field mask. Verified against the shipped BMI.dmp:
+        // only `0` and `1` appear across all 32 paramItem rows on page=4.
         const val BCD_LENGTH = "BcdLength"
         const val ASCII_LENGTH = "AsciiLength"
         const val HEX_LLVAR_BITS = "HexLLVarBits"

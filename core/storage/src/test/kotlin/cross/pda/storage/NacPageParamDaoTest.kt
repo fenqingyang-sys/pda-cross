@@ -198,4 +198,23 @@ class NacPageParamDaoTest : StringSpec({
             loaded.infoHeader shouldBe "TPDU"
         }
     }
+
+    // ─── HexLLVarBits is a 0/1 boolean, not a sub-field mask ─────────
+    // Verified against the shipped BMI.dmp (page=4): only "0" and "1"
+    // appear in 32 rows. The test below pins the boolean treatment so a
+    // future drift toward "treat HexLLVarBits as a bitmask" fails fast
+    // here instead of silently flipping the Recv chip.
+
+    "load HexLLVarBits=2 reads as not-set (boolean treatment, not bitmask)" {
+        Database.inMemory().use { db ->
+            val pageDao = PageParamDao(db)
+            val dao = NacPageParamDao(pageDao, db)
+            // A non-canonical "2" never appears in real BMI but is the
+            // sentinel for "if anyone ever switches to bitmask semantics
+            // without updating the DAO, this test breaks first".
+            pageDao.upsert(PageParam(NacPageParam.PAGE, 9, "HexLLVarBits", "2"))
+            // "2" != "1" → readBool returns false → all-zero fallback → BCD.
+            dao.load(9).recvLengthMode shouldBe "BCD"
+        }
+    }
 })
