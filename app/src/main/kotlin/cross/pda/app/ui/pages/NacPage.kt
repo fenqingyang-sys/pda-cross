@@ -220,6 +220,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     var setRuleOpen by remember { mutableStateOf(false) }
     var setDataOpen by remember { mutableStateOf(false) }
     var setAcKeyOpen by remember { mutableStateOf(false) }
+    var setFactorOpen by remember { mutableStateOf(false) }
     var bitDataOpenForDataId by remember { mutableStateOf<Int?>(null) }
     var bitDataOpenForName by remember { mutableStateOf("") }
 
@@ -506,6 +507,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         onPickSetRule = { rspMenuOpen = false; setRuleOpen = true },
                         onPickSetData = { rspMenuOpen = false; setDataOpen = true },
                         onPickSetAcKey = { rspMenuOpen = false; setAcKeyOpen = true },
+                        onPickSetFactor = { rspMenuOpen = false; setFactorOpen = true },
                         onPickSetPlugin = { rspMenuOpen = false /* placeholder — no modal yet */ },
                         enabledSend = connected,
                         onSend = {
@@ -955,6 +957,35 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 },
             )
         }
+        if (setFactorOpen) {
+            // Same delete-then-insert convention as SetAcKey: the modal
+            // edits a self-contained list and the Save callback rewrites
+            // the whole `t_arqc_factor` slice for this profile.
+            val pid = profileId
+            val snapshot = remember(setFactorOpen, pid) {
+                pid?.let { services.arqcFactorDao.listForParam(it) } ?: emptyList()
+            }
+            cross.pda.app.ui.dialogs.SetFactorModal(
+                profileName = pid?.let { id ->
+                    services.sysParamDao.listAll().firstOrNull { it.id == id }?.name
+                } ?: "",
+                initial = snapshot,
+                onDismiss = { setFactorOpen = false },
+                onSave = { rows ->
+                    pid?.let { id ->
+                        runCatching {
+                            services.arqcFactorDao.deleteAllForParam(id)
+                            rows.forEach { services.arqcFactorDao.upsert(it.copy(paramId = id)) }
+                        }.onSuccess {
+                            onLog(LogLevel.INFO, "Nac ArqcFactor saved: ${rows.size} factors")
+                        }.onFailure {
+                            onLog(LogLevel.ERROR, "Nac ArqcFactor save failed: ${it.message}")
+                        }
+                    }
+                    setFactorOpen = false
+                },
+            )
+        }
         bitDataOpenForDataId?.let { dataId ->
             val rows = bitDataRowsByDataId.getOrPut(dataId) { mutableStateListOf() }
             BitDataModal(
@@ -1225,6 +1256,7 @@ private fun SendHeaderRow(
     onRspMenuDismiss: () -> Unit,
     onPickSetRule: () -> Unit,
     onPickSetAcKey: () -> Unit,
+    onPickSetFactor: () -> Unit,
     onPickSetData: () -> Unit,
     onPickSetPlugin: () -> Unit,
     enabledSend: Boolean,
@@ -1288,6 +1320,7 @@ private fun SendHeaderRow(
             ) {
                 DropdownMenuItem(text = { Text("Set Rule") }, onClick = onPickSetRule)
                 DropdownMenuItem(text = { Text("Set AcKey") }, onClick = onPickSetAcKey)
+                DropdownMenuItem(text = { Text("Set Factor") }, onClick = onPickSetFactor)
                 DropdownMenuItem(text = { Text("Set Data") }, onClick = onPickSetData)
                 DropdownMenuItem(text = { Text("Set Plugin") }, onClick = onPickSetPlugin)
             }
