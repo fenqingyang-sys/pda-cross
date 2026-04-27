@@ -2,6 +2,7 @@ package cross.pda.nac.rules
 
 import cross.pda.iso8583.Iso8583Message
 import cross.pda.storage.Database
+import cross.pda.storage.DmpImporter
 import cross.pda.storage.RspRule
 import cross.pda.storage.RspRuleDao
 import io.kotest.assertions.throwables.shouldThrow
@@ -59,10 +60,10 @@ class RspRuleMatcherTest : StringSpec({
             dao.upsert(
                 rule(
                     bitNo = 3, length = 3, offset = 0,
-                    data = "310000", dataId = 42,
+                    data = "100", dataId = 42,
                 )
             )
-            val req = message(mapOf(3 to byteArrayOf(0x31, 0x00, 0x00)))
+            val req = message(mapOf(3 to "100".toByteArray(Charsets.US_ASCII)))
             val res = RspRuleMatcher(dao).match(MatchInput(req, PARAM))
             res.shouldNotBeNull()
             res.rule.dataId shouldBe 42
@@ -73,8 +74,8 @@ class RspRuleMatcherTest : StringSpec({
     "normal rule does not match when bit bytes differ" {
         Database.inMemory().use { db ->
             val dao = RspRuleDao(db)
-            dao.upsert(rule(bitNo = 3, length = 3, offset = 0, data = "310000"))
-            val req = message(mapOf(3 to byteArrayOf(0x99.toByte(), 0x00, 0x00)))
+            dao.upsert(rule(bitNo = 3, length = 3, offset = 0, data = "100"))
+            val req = message(mapOf(3 to "999".toByteArray(Charsets.US_ASCII)))
             RspRuleMatcher(dao).match(MatchInput(req, PARAM)).shouldBeNull()
         }
     }
@@ -82,7 +83,7 @@ class RspRuleMatcherTest : StringSpec({
     "normal rule does not match when the bit is absent" {
         Database.inMemory().use { db ->
             val dao = RspRuleDao(db)
-            dao.upsert(rule(bitNo = 3, length = 3, offset = 0, data = "310000"))
+            dao.upsert(rule(bitNo = 3, length = 3, offset = 0, data = "100"))
             RspRuleMatcher(dao).match(MatchInput(message(), PARAM)).shouldBeNull()
         }
     }
@@ -90,8 +91,8 @@ class RspRuleMatcherTest : StringSpec({
     "normal rule does not match when the slice would run past end of bit" {
         Database.inMemory().use { db ->
             val dao = RspRuleDao(db)
-            dao.upsert(rule(bitNo = 3, length = 3, offset = 0, data = "310000"))
-            val req = message(mapOf(3 to byteArrayOf(0x31, 0x00))) // only 2 bytes
+            dao.upsert(rule(bitNo = 3, length = 3, offset = 0, data = "100"))
+            val req = message(mapOf(3 to "10".toByteArray(Charsets.US_ASCII))) // only 2 bytes
             RspRuleMatcher(dao).match(MatchInput(req, PARAM)).shouldBeNull()
         }
     }
@@ -186,14 +187,16 @@ class RspRuleMatcherTest : StringSpec({
     "extrabit with non-blank data matches when leading bytes agree" {
         Database.inMemory().use { db ->
             val dao = RspRuleDao(db)
+            // BMI uses ExtraBit on bit 63 to route DCC traffic by leading
+            // ASCII tag, e.g. data='TTDCCSD'. We pin the same shape here.
             dao.upsert(
                 rule(
                     criteria = Criteria.EXTRABIT.code,
-                    bitNo = 55, length = 2, offset = 0,
-                    data = "9F10", dataId = 77,
+                    bitNo = 63, length = 5, offset = 0,
+                    data = "TTDCC", dataId = 77,
                 )
             )
-            val req = message(mapOf(55 to byteArrayOf(0x9F.toByte(), 0x10, 0x00, 0x01)))
+            val req = message(mapOf(63 to "TTDCC123".toByteArray(Charsets.US_ASCII)))
             val res = RspRuleMatcher(dao).match(MatchInput(req, PARAM))
             res.shouldNotBeNull()
             res.rule.dataId shouldBe 77
@@ -222,7 +225,7 @@ class RspRuleMatcherTest : StringSpec({
                 rule(
                     procCode = "",
                     bitNo = 3, length = 3, offset = 0,
-                    data = "313233", dataId = 55,
+                    data = "123", dataId = 55,
                 )
             )
             val req = message(mapOf(3 to byteArrayOf(0x31, 0x32, 0x33)))
@@ -240,7 +243,7 @@ class RspRuleMatcherTest : StringSpec({
                 rule(
                     procCode = "",
                     bitNo = 4, length = 3, offset = 0,
-                    data = "313233", dataId = 1,
+                    data = "123", dataId = 1,
                 )
             )
             // more specific: msg + proc + bit
@@ -248,7 +251,7 @@ class RspRuleMatcherTest : StringSpec({
                 rule(
                     procCode = "200000",
                     bitNo = 4, length = 3, offset = 0,
-                    data = "313233", dataId = 2,
+                    data = "123", dataId = 2,
                 )
             )
             val req = message(
@@ -281,7 +284,7 @@ class RspRuleMatcherTest : StringSpec({
                 rule(
                     procCode = "",
                     bitNo = 4, length = 3, offset = 0,
-                    data = "313233", dataId = 20,
+                    data = "123", dataId = 20,
                 )
             )
             val req = message(
@@ -338,7 +341,7 @@ class RspRuleMatcherTest : StringSpec({
             dao.upsert(
                 rule(
                     bitNo = 3, length = 3, offset = 0,
-                    data = "313233", dataId = 100,
+                    data = "123", dataId = 100,
                     criteria = Criteria.NORMAL.code,
                 )
             )
@@ -360,11 +363,11 @@ class RspRuleMatcherTest : StringSpec({
     "unknown criteria code is ignored, not thrown" {
         Database.inMemory().use { db ->
             val dao = RspRuleDao(db)
-            dao.upsert(rule(criteria = 99, bitNo = 3, length = 3, data = "313233", dataId = 1))
+            dao.upsert(rule(criteria = 99, bitNo = 3, length = 3, data = "123", dataId = 1))
             dao.upsert(
                 rule(
                     bitNo = 3, length = 3, offset = 0,
-                    data = "313233", dataId = 2,
+                    data = "123", dataId = 2,
                     criteria = Criteria.NORMAL.code,
                 )
             )
@@ -375,14 +378,195 @@ class RspRuleMatcherTest : StringSpec({
         }
     }
 
-    "malformed hex in normal rule data raises MatchException" {
+    "negative offset on a normal rule raises MatchException" {
+        // Legacy semantics treat `value` as raw ASCII bytes (not hex), so
+        // a non-hex `data` like "ZZ" is no longer malformed. We still
+        // surface a hard error for genuinely corrupt rules — a negative
+        // offset is one we can't recover from at runtime.
         Database.inMemory().use { db ->
             val dao = RspRuleDao(db)
-            dao.upsert(rule(bitNo = 3, length = 2, offset = 0, data = "ZZ", dataId = 1))
-            val req = message(mapOf(3 to byteArrayOf(0x31, 0x32, 0x33)))
+            dao.upsert(rule(bitNo = 3, length = 2, offset = -1, data = "ab", dataId = 1))
+            val req = message(mapOf(3 to "abc".toByteArray(Charsets.US_ASCII)))
             shouldThrow<MatchException> {
                 RspRuleMatcher(dao).match(MatchInput(req, PARAM))
             }
+        }
+    }
+
+    // ── Legacy-PDA-shape rules (BMI.dmp / SBI.dmp) ──────────────────────────
+    //
+    // Real .dmp files use the sentinel `bitno = -1` to mean "no specific bit
+    // to compare" and `length = 0` with non-empty data to mean "auto-derive
+    // length from data". `data` itself is stored as raw ASCII bytes (e.g.
+    // amount '000000030000' or bit 63 leading 'TTDCC') because
+    // Iso8583Unpacker decodes BCD-N fields back to ASCII digits before the
+    // matcher sees them. The next block of tests pins those semantics.
+
+    "Normal rule with bitNo = -1 matches purely on msg + proc when value is empty (legacy SALE OK shape)" {
+        Database.inMemory().use { db ->
+            val dao = RspRuleDao(db)
+            dao.upsert(
+                rule(
+                    msgCode = "0200", procCode = "000000",
+                    bitNo = -1, criteria = Criteria.NORMAL.code,
+                    length = 0, offset = 0, data = "", dataId = 2,
+                )
+            )
+            val req = message(mapOf(3 to procCode("000000")))
+            val res = RspRuleMatcher(dao).match(MatchInput(req, PARAM))
+            res.shouldNotBeNull()
+            res.rule.dataId shouldBe 2
+        }
+    }
+
+    "Normal rule with bitNo = -1 still respects procCode mismatch" {
+        Database.inMemory().use { db ->
+            val dao = RspRuleDao(db)
+            dao.upsert(
+                rule(
+                    msgCode = "0200", procCode = "001000",
+                    bitNo = -1, criteria = Criteria.NORMAL.code,
+                    length = 0, offset = 0, data = "", dataId = 99,
+                )
+            )
+            val req = message(mapOf(3 to procCode("000000")))
+            RspRuleMatcher(dao).match(MatchInput(req, PARAM)).shouldBeNull()
+        }
+    }
+
+    "Normal rule compares value as ASCII bytes against ASCII-decoded bit content" {
+        Database.inMemory().use { db ->
+            val dao = RspRuleDao(db)
+            dao.upsert(
+                rule(
+                    bitNo = 4, criteria = Criteria.NORMAL.code,
+                    length = 12, offset = 0,
+                    data = "000000030000", dataId = 42,
+                )
+            )
+            val req = message(mapOf(4 to "000000030000".toByteArray(Charsets.US_ASCII)))
+            val res = RspRuleMatcher(dao).match(MatchInput(req, PARAM))
+            res.shouldNotBeNull()
+            res.rule.dataId shouldBe 42
+        }
+    }
+
+    "Normal rule with length = 0 derives length from value (auto-size)" {
+        Database.inMemory().use { db ->
+            val dao = RspRuleDao(db)
+            // SBI dmp: bit 63 leading 'TTDCC', length=0 (UI shows blank).
+            dao.upsert(
+                rule(
+                    bitNo = 63, criteria = Criteria.NORMAL.code,
+                    length = 0, offset = 0,
+                    data = "TTDCC", dataId = 33,
+                )
+            )
+            val req = message(mapOf(63 to "TTDCC trailer".toByteArray(Charsets.US_ASCII)))
+            val res = RspRuleMatcher(dao).match(MatchInput(req, PARAM))
+            res.shouldNotBeNull()
+            res.rule.dataId shouldBe 33
+        }
+    }
+
+    "Normal rule with length = 0 does not match when leading bytes differ" {
+        Database.inMemory().use { db ->
+            val dao = RspRuleDao(db)
+            dao.upsert(
+                rule(
+                    bitNo = 4, criteria = Criteria.NORMAL.code,
+                    length = 0, offset = 0,
+                    data = "000000030000", dataId = 42,
+                )
+            )
+            // Same length, different amount — must fail cleanly, not throw.
+            val req = message(mapOf(4 to "000000004444".toByteArray(Charsets.US_ASCII)))
+            RspRuleMatcher(dao).match(MatchInput(req, PARAM)).shouldBeNull()
+        }
+    }
+
+    "end-to-end: SBI.dmp shape — import then match a 0200 sale routes to SALE OK (dataId=2)" {
+        // Pin the cross-module wiring: real SBI.dmp uses the legacy
+        // positional column order, the bitNo=-1 sentinel for the SALE OK
+        // fallback, and explicit bit 4 amount rules for routed flows.
+        // The amount in this test ($44.44) doesn't match any specific
+        // rule, so the matcher must fall back to dataId=2.
+        Database.inMemory().use { db ->
+            val script = """
+                01,1,SBI
+                INSERT INTO t_rsprule VALUES(%d, '0200', '000000', -1, -1, 0, 0, '', 2);
+                INSERT INTO t_rsprule VALUES(%d, '0200', '000000', 4, -1, 0, 0, '000000001065', 38);
+                INSERT INTO t_rsprule VALUES(%d, '0200', '000000', 4, -1, 0, 0, '000000012800', 13);
+                INSERT INTO t_rsprule VALUES(%d, '0200', '001000', 4, -1, 0, 0, '000000030000', 42);
+            """.trimIndent()
+            DmpImporter(db).import(script).success shouldBe true
+
+            val req = Iso8583Message(
+                mti = "0200",
+                fields = mapOf(
+                    3 to "000000".toByteArray(Charsets.US_ASCII),
+                    4 to "000000004444".toByteArray(Charsets.US_ASCII),
+                ),
+            )
+            val res = RspRuleMatcher(RspRuleDao(db)).match(MatchInput(req, paramId = 1))
+            res.shouldNotBeNull()
+            res.rule.dataId shouldBe 2
+            res.criteria shouldBe Criteria.NORMAL
+        }
+    }
+
+    "end-to-end: SBI.dmp shape — bit 4 amount routes to dataset 38 when amount matches" {
+        Database.inMemory().use { db ->
+            val script = """
+                01,1,SBI
+                INSERT INTO t_rsprule VALUES(%d, '0200', '000000', -1, -1, 0, 0, '', 2);
+                INSERT INTO t_rsprule VALUES(%d, '0200', '000000', 4, -1, 0, 0, '000000001065', 38);
+            """.trimIndent()
+            DmpImporter(db).import(script).success shouldBe true
+
+            val req = Iso8583Message(
+                mti = "0200",
+                fields = mapOf(
+                    3 to "000000".toByteArray(Charsets.US_ASCII),
+                    4 to "000000001065".toByteArray(Charsets.US_ASCII),
+                ),
+            )
+            val res = RspRuleMatcher(RspRuleDao(db)).match(MatchInput(req, paramId = 1))
+            res.shouldNotBeNull()
+            res.rule.dataId shouldBe 38 // amount-specific wins over fallback
+        }
+    }
+
+    "specificity: bitNo = -1 contributes no bit-bonus (msg-only level)" {
+        Database.inMemory().use { db ->
+            val dao = RspRuleDao(db)
+            // Less specific: msg + proc, bitNo=-1
+            dao.upsert(
+                rule(
+                    msgCode = "0200", procCode = "000000",
+                    bitNo = -1, criteria = Criteria.NORMAL.code,
+                    length = 0, offset = 0, data = "", dataId = 2,
+                )
+            )
+            // More specific: msg + proc + bit (bitNo>0)
+            dao.upsert(
+                rule(
+                    msgCode = "0200", procCode = "000000",
+                    bitNo = 4, criteria = Criteria.NORMAL.code,
+                    length = 12, offset = 0,
+                    data = "000000030000", dataId = 42,
+                )
+            )
+            val req = message(
+                mapOf(
+                    3 to procCode("000000"),
+                    4 to "000000030000".toByteArray(Charsets.US_ASCII),
+                )
+            )
+            val res = RspRuleMatcher(dao).match(MatchInput(req, PARAM))
+            res.shouldNotBeNull()
+            res.rule.dataId shouldBe 42 // bit rule wins
+            res.specificity shouldBe 3
         }
     }
 })

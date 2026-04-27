@@ -73,25 +73,34 @@ class RspRuleMatcher(private val dao: RspRuleDao) {
         Criteria.EXTRABIT -> extraBitMatches(rule, request)
     }
 
+    /**
+     * Compare the bit content against [rule.value] as raw ASCII bytes.
+     *
+     * Legacy PDA semantics (BMI.dmp / SBI.dmp):
+     *  - `bitNo < 0` is the sentinel for "no bit comparison" — the rule
+     *    is a msg(+proc) fallback. Only meaningful when [rule.value] is
+     *    empty; non-empty value with no bit makes the rule a no-match.
+     *  - `length == 0` with non-empty value means "auto-derive length
+     *    from the value" — the legacy UI shows blank Offset/Len cells
+     *    in this case (see image #20 of the SBI dump).
+     *  - `value` is treated as raw ASCII bytes, not hex. Iso8583Unpacker
+     *    decodes BCD-N fields back to ASCII digits before the matcher
+     *    runs, and the .dmp files store text-style values like 'TTDCC'
+     *    or '000000030000' that are not valid hex.
+     */
     private fun normalMatches(rule: RspRule, request: Iso8583Message): Boolean {
+        if (rule.bitNo < 0) {
+            // Pure msg(+proc) rule — bit lookup is intentionally skipped.
+            // A non-empty value here is a config bug; treat as no-match.
+            return rule.value.isEmpty()
+        }
         val bit = request[rule.bitNo] ?: return false
-        if (rule.length < 0 || rule.offset < 0) {
+        if (rule.offset < 0) {
             throw MatchException(
-                "rule has negative offset/length (${ruleId(rule)}): offset=${rule.offset}, length=${rule.length}"
+                "rule has negative offset (${ruleId(rule)}): offset=${rule.offset}"
             )
         }
-        val end = rule.offset + rule.length
-        if (end > bit.size) return false
-        val expected = parseHexToBytes(rule.value)
-        if (expected.size != rule.length) {
-            throw MatchException(
-                "rule.value ('${rule.value}') decodes to ${expected.size} bytes but length=${rule.length} (${ruleId(rule)})"
-            )
-        }
-        for (i in 0 until rule.length) {
-            if (bit[rule.offset + i] != expected[i]) return false
-        }
-        return true
+        return matchAsciiBytes(rule, bit)
     }
 
     private fun bitmapMatches(rule: RspRule, request: Iso8583Message): Boolean {
@@ -100,6 +109,12 @@ class RspRuleMatcher(private val dao: RspRuleDao) {
     }
 
     private fun extraBitMatches(rule: RspRule, request: Iso8583Message): Boolean {
+        if (rule.bitNo < 0) {
+            // ExtraBit always checks a specific extra bit (reports/12 §6.3
+            // step 6 "always check the extra bit"); a missing bit number
+            // makes the rule meaningless rather than a wildcard.
+            return false
+        }
         val hasBit = rule.bitNo in request
         if (rule.value.isEmpty()) {
             // "If no data set, match the empty/nonexistent bit" — reports/12 §6.2
@@ -107,20 +122,29 @@ class RspRuleMatcher(private val dao: RspRuleDao) {
         }
         if (!hasBit) return false
         val bit = request.getValue(rule.bitNo)
-        if (rule.length < 0 || rule.offset < 0) {
+        if (rule.offset < 0) {
             throw MatchException(
-                "rule has negative offset/length (${ruleId(rule)}): offset=${rule.offset}, length=${rule.length}"
+                "rule has negative offset (${ruleId(rule)}): offset=${rule.offset}"
             )
         }
-        val end = rule.offset + rule.length
-        if (end > bit.size) return false
-        val expected = parseHexToBytes(rule.value)
-        if (expected.size != rule.length) {
-            throw MatchException(
-                "rule.value ('${rule.value}') decodes to ${expected.size} bytes but length=${rule.length} (${ruleId(rule)})"
-            )
-        }
-        for (i in 0 until rule.length) {
+        return matchAsciiBytes(rule, bit)
+    }
+
+    /**
+     * Byte-compare [rule.value] (as ASCII) against the slice
+     * `bit[offset .. offset + len)`. `len` is `rule.length` when positive
+     * and otherwise auto-derived from the value's byte length. Returns
+     * `false` (rather than throwing) when the slice would overrun the bit
+     * — a length/value mismatch is a routing miss, not a config bug worth
+     * tearing down the connection over.
+     */
+    private fun matchAsciiBytes(rule: RspRule, bit: ByteArray): Boolean {
+        val expected = rule.value.toByteArray(Charsets.US_ASCII)
+        val effectiveLen = if (rule.length > 0) rule.length else expected.size
+        if (effectiveLen == 0) return true
+        if (effectiveLen > expected.size) return false
+        if (rule.offset + effectiveLen > bit.size) return false
+        for (i in 0 until effectiveLen) {
             if (bit[rule.offset + i] != expected[i]) return false
         }
         return true
@@ -143,7 +167,11 @@ class RspRuleMatcher(private val dao: RspRuleDao) {
      */
     private fun specificityOf(rule: RspRule): Int {
         val procBonus = if (rule.procCode.isNotBlank()) 1 else 0
-        val bitBonus = if (rule.bitNo != 0 && rule.length > 0) 1 else 0
+        // Legacy PDA: bitNo>0 plus either explicit length or a non-empty
+        // value means the rule has bit-data specificity. bitNo==0 / -1
+        // are "no bit" sentinels and contribute no bonus.
+        val bitBonus =
+            if (rule.bitNo > 0 && (rule.length > 0 || rule.value.isNotEmpty())) 1 else 0
         return (bitBonus shl 1) or procBonus
     }
 
