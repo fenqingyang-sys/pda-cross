@@ -180,29 +180,6 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
         }
     }
 
-    // --- Persisted state hydration --------------------------------------
-    // On profile change, pull the persisted snapshot for that paramId from
-    // t_paramitem (page=4) and inject it into the UI state. New profiles
-    // (no rows yet) get the Snapshot defaults so the initial chip layout
-    // matches the previous hard-coded baseline.
-    LaunchedEffect(profileId) {
-        profileId?.let { pid ->
-            runCatching { services.nacPageParamDao.load(pid) }
-                .onSuccess { snap ->
-                    recvLengthMode = parseRecvLengthMode(snap.recvLengthMode)
-                    header = snap.infoHeader
-                    delay = snap.delaySeconds.toString()
-                    idle = snap.idleSeconds.toString()
-                    sendSaveLog = snap.saveLog
-                    sendPlugin = snap.usePlugin
-                    sendArqc = snap.enableArqc
-                }
-                .onFailure {
-                    onLog(LogLevel.WARN, "Nac load page state failed: ${it.message}")
-                }
-        }
-    }
-
     // --- Modal state ----------------------------------------------------
     var iso8583ModalOpen by remember { mutableStateOf(false) }
     var selectParamOpen by remember { mutableStateOf(false) }
@@ -257,6 +234,41 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     var oneTxn by remember { mutableStateOf(false) }
     var useSsl by remember { mutableStateOf(false) }
     var clientAuth by remember { mutableStateOf(false) }
+
+    // --- Persisted state hydration --------------------------------------
+    // On profile change, pull the persisted snapshot for that paramId from
+    // t_paramitem (page=4) and inject it into the UI state. New profiles
+    // (no rows yet) get the Snapshot defaults so the initial chip layout
+    // matches the previous hard-coded baseline.
+    //
+    // Placed after every UI state declaration so the LaunchedEffect lambda
+    // can write into all of them without forward-reference errors.
+    LaunchedEffect(profileId) {
+        profileId?.let { pid ->
+            runCatching { services.nacPageParamDao.load(pid) }
+                .onSuccess { snap ->
+                    recvLengthMode = parseRecvLengthMode(snap.recvLengthMode)
+                    header = snap.infoHeader
+                    delay = snap.delaySeconds.toString()
+                    idle = snap.idleSeconds.toString()
+                    sendSaveLog = snap.saveLog
+                    sendPlugin = snap.usePlugin
+                    sendArqc = snap.enableArqc
+                    // 9 BMI keys hydrated by handoff §2 θ.2.
+                    sendBitName = snap.bitName
+                    clientAuth = snap.clientAuth
+                    oneTxn = snap.closeAfterSend
+                    transport = snap.commType.lowercase() // "TCP" -> "tcp"
+                    useSsl = snap.enableSsl
+                    // pluginId / rs232Attr / rs232Port have no UI control yet
+                    // (handoff κ/λ) but the DAO still preserves them on save.
+                    port = if (snap.tcpPort > 0) snap.tcpPort.toString() else ""
+                }
+                .onFailure {
+                    onLog(LogLevel.WARN, "Nac load page state failed: ${it.message}")
+                }
+        }
+    }
 
     // --- NAC Listen state ----------------------------------------------
     val nacController: NacServerController = remember(services) { services.nacServerController }
@@ -461,7 +473,11 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             onLog(LogLevel.INFO, "Nac Auto = $sendAuto")
                         },
                         pack = sendPack, onPackToggle = { sendPack = !sendPack },
-                        bitName = sendBitName, onBitNameToggle = { sendBitName = !sendBitName },
+                        bitName = sendBitName,
+                        onBitNameToggle = {
+                            sendBitName = !sendBitName
+                            persistSingle(NacPageParam.Key.BIT_NAME, if (sendBitName) "1" else "0")
+                        },
                         saveLog = sendSaveLog,
                         onSaveLogToggle = {
                             sendSaveLog = !sendSaveLog
@@ -598,19 +614,39 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
             // ---------- Connection footer ------------------------------------
             ConnectionFooter(
                 transport = transport,
-                onTransportChange = { transport = it },
+                onTransportChange = {
+                    transport = it
+                    // UI uses lowercase "tcp" / "rs232"; BMI stores "TCP" / "RS232".
+                    persistSingle(NacPageParam.Key.COMM_TYPE, when (it) {
+                        "rs232" -> "0"
+                        else -> "1"
+                    })
+                },
                 host = host,
                 onHostChange = { host = it },
                 port = port,
-                onPortChange = { port = it },
+                onPortChange = {
+                    port = it
+                    // 0 / blank persist as 0 (PDA "no port configured" state).
+                    persistSingle(NacPageParam.Key.TCP_PORT, it.trim().toIntOrNull()?.toString() ?: "0")
+                },
                 client = client,
                 onClientChange = { client = it },
                 oneTxn = oneTxn,
-                onOneTxnToggle = { oneTxn = !oneTxn },
+                onOneTxnToggle = {
+                    oneTxn = !oneTxn
+                    persistSingle(NacPageParam.Key.CLOSE_AFTER_SEND, if (oneTxn) "1" else "0")
+                },
                 useSsl = useSsl,
-                onSslToggle = { useSsl = !useSsl },
+                onSslToggle = {
+                    useSsl = !useSsl
+                    persistSingle(NacPageParam.Key.ENABLE_SSL, if (useSsl) "1" else "0")
+                },
                 clientAuth = clientAuth,
-                onClientAuthToggle = { clientAuth = !clientAuth },
+                onClientAuthToggle = {
+                    clientAuth = !clientAuth
+                    persistSingle(NacPageParam.Key.CLIENT_AUTH, if (clientAuth) "1" else "0")
+                },
                 connected = connected,
                 listening = listening,
                 onListen = {
