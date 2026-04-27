@@ -19,6 +19,103 @@ internal object Schema {
         conn.createStatement().use { stmt ->
             DDL.forEach { stmt.execute(it) }
         }
+        migrateRspRuleColumnOrder(conn)
+    }
+
+    /**
+     * Pre-fix builds shipped t_rsprule with
+     *   (paramid, msgcode, procode, bitno, **offset**, length, **criteria**, value, dataid)
+     * which doesn't match the legacy PDA column order
+     * (reports/16 §3.1, EXE column-read at 0x40db10):
+     *   (paramid, msgcode, procode, bitno, **criteria**, length, **offset**, value, dataid).
+     *
+     * The mismatch caused .dmp imports to land each `criteria` value into
+     * the local `offset` slot and vice versa — Sale auto-replies failed.
+     * Fixing the schema in [DDL] is necessary but not sufficient: any
+     * existing `pda.db` already has the old table, and `CREATE TABLE IF
+     * NOT EXISTS` is a no-op against it.
+     *
+     * This method detects the old column order via `pragma table_info`
+     * and rewrites the table in place by:
+     *   1. renaming the legacy table to `t_rsprule_legacy`,
+     *   2. recreating `t_rsprule` with the correct column order,
+     *   3. copying rows over while remapping the swapped columns:
+     *      - new.criteria ← legacy.offset (old slot held criteria values)
+     *      - new.offset   ← legacy.criteria (old slot held offset values)
+     *   4. dropping the staging table.
+     *
+     * Wrapped in a single transaction so a crash mid-migration leaves
+     * the original table untouched.
+     */
+    private fun migrateRspRuleColumnOrder(conn: Connection) {
+        val columns = inspectColumns(conn, "t_rsprule")
+        // Detect old layout: 5th column (cid=4) was `offset` in pre-fix
+        // builds, must be `criteria` in the legacy-correct order.
+        val needsMigration = columns.size > 4 &&
+            columns[4].equals("offset", ignoreCase = true)
+        if (!needsMigration) return
+
+        val previousAutoCommit = conn.autoCommit
+        conn.autoCommit = false
+        try {
+            conn.createStatement().use { stmt ->
+                stmt.execute("ALTER TABLE t_rsprule RENAME TO t_rsprule_legacy")
+                stmt.execute(RSPRULE_DDL)
+                // The SELECT pulls columns by their OLD names, the INSERT
+                // writes them under the NEW names; the criteria/offset
+                // pair therefore swaps into the right slots.
+                stmt.execute(
+                    """
+                    INSERT INTO t_rsprule (paramid, msgcode, procode, bitno, criteria, length, offset, value, dataid)
+                    SELECT paramid, msgcode, procode, bitno, offset, length, criteria, value, dataid
+                    FROM t_rsprule_legacy
+                    """.trimIndent()
+                )
+                stmt.execute("DROP TABLE t_rsprule_legacy")
+            }
+            conn.commit()
+        } catch (t: Throwable) {
+            try { conn.rollback() } catch (_: Throwable) { /* best-effort */ }
+            throw t
+        } finally {
+            conn.autoCommit = previousAutoCommit
+        }
+    }
+
+    /**
+     * Legacy-PDA-correct t_rsprule schema (reports/16 §3.1, EXE
+     * column-read at 0x40db10):
+     *   (paramid, msgcode, procode, bitno, criteria, length, offset, value, dataid)
+     *
+     * Real BMI.dmp / SBI.dmp scripts emit positional INSERTs in that
+     * order; reordering locally lands values in the wrong fields.
+     */
+    private val RSPRULE_DDL: String = """
+        CREATE TABLE t_rsprule (
+            paramid  INTEGER,
+            msgcode  TEXT,
+            procode  TEXT,
+            bitno    INTEGER,
+            criteria INTEGER,
+            length   INTEGER,
+            offset   INTEGER,
+            value    TEXT,
+            dataid   INTEGER
+        )
+    """.trimIndent()
+
+    /** [RSPRULE_DDL] with `IF NOT EXISTS` for use in the boot DDL list. */
+    private val RSPRULE_DDL_IF_NOT_EXISTS: String =
+        RSPRULE_DDL.replaceFirst("CREATE TABLE", "CREATE TABLE IF NOT EXISTS")
+
+    private fun inspectColumns(conn: Connection, table: String): List<String> {
+        val cols = mutableListOf<String>()
+        conn.createStatement().use { stmt ->
+            stmt.executeQuery("PRAGMA table_info('$table')").use { rs ->
+                while (rs.next()) cols += rs.getString("name")
+            }
+        }
+        return cols
     }
 
     private val DDL: List<String> = listOf(
@@ -83,21 +180,9 @@ internal object Schema {
         )
         """.trimIndent(),
 
-        // Response rule entries. Real schema column order is
-        // (paramid, msgcode, procode, bitno, offset, length, criteria, value, dataid).
-        """
-        CREATE TABLE IF NOT EXISTS t_rsprule (
-            paramid  INTEGER,
-            msgcode  TEXT,
-            procode  TEXT,
-            bitno    INTEGER,
-            offset   INTEGER,
-            length   INTEGER,
-            criteria INTEGER,
-            value    TEXT,
-            dataid   INTEGER
-        )
-        """.trimIndent(),
+        // Response rule entries — see [RSPRULE_DDL] for the legacy-PDA
+        // column order rationale.
+        RSPRULE_DDL_IF_NOT_EXISTS,
 
         // ARQC computation factors. Real schema column is `type`, not `flag`.
         """

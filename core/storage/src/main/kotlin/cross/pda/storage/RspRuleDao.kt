@@ -59,7 +59,7 @@ class RspRuleDao(private val database: Database) {
             database.connection
                 .prepareStatement(
                     "INSERT INTO t_rsprule " +
-                        "(paramid, msgcode, procode, bitno, offset, length, criteria, value, dataid) " +
+                        "(paramid, msgcode, procode, bitno, criteria, length, offset, value, dataid) " +
                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 )
                 .use { ps ->
@@ -67,9 +67,9 @@ class RspRuleDao(private val database: Database) {
                     ps.setString(2, rule.msgCode)
                     ps.setString(3, rule.procCode)
                     ps.setInt(4, rule.bitNo)
-                    ps.setInt(5, rule.offset)
+                    ps.setInt(5, rule.criteria)
                     ps.setInt(6, rule.length)
-                    ps.setInt(7, rule.criteria)
+                    ps.setInt(7, rule.offset)
                     ps.setString(8, rule.value)
                     ps.setInt(9, rule.dataId)
                     ps.executeUpdate()
@@ -160,16 +160,19 @@ class RspRuleDao(private val database: Database) {
         msgCode = rs.getString(2) ?: "",
         procCode = rs.getString(3) ?: "",
         bitNo = rs.getInt(4),
-        offset = rs.getInt(5),
+        criteria = rs.getInt(5),
         length = rs.getInt(6),
-        criteria = rs.getInt(7),
+        offset = rs.getInt(7),
         value = rs.getString(8) ?: "",
         dataId = rs.getInt(9),
     )
 
     private companion object {
+        // Column order mirrors the legacy PDA t_rsprule schema
+        // (reports/16 §3.1) so positional INSERTs imported from real
+        // BMI.dmp / SBI.dmp scripts land each value in the right column.
         const val BASE_SELECT =
-            "SELECT paramid, msgcode, procode, bitno, offset, length, criteria, value, dataid " +
+            "SELECT paramid, msgcode, procode, bitno, criteria, length, offset, value, dataid " +
                 "FROM t_rsprule"
     }
 }

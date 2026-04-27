@@ -17,6 +17,46 @@ class DmpImporterTest : StringSpec({
         }
     }
 
+    "positional t_rsprule INSERT lands criteria/length/offset in legacy PDA column order" {
+        // Legacy PDA stores t_rsprule columns as
+        //   (paramid, msgcode, procode, bitno, criteria, length, offset, data, dataid)
+        // (reports/16 §3.1, EXE column-read at 0x40db10). Real .dmp scripts
+        // (BMI.dmp, SBI.dmp) emit positional `INSERT INTO t_rsprule VALUES(...)`
+        // statements in that order. Importing must land each value in the
+        // matching RspRule field — not silently swap criteria with offset.
+        Database.inMemory().use { db ->
+            val script = """
+                01,1,SBI
+                INSERT INTO t_rsprule VALUES(%d, '0200', '000000', -1, -1, 0, 0, '', 2);
+                INSERT INTO t_rsprule VALUES(%d, '0100', '000000', 63, 0, 7, 0, 'TTDCCSD', 33);
+            """.trimIndent()
+
+            val report = DmpImporter(db).import(script)
+            report.success shouldBe true
+            report.profileId shouldNotBe null
+
+            val rules = RspRuleDao(db).listForParam(report.profileId!!)
+            rules.size shouldBe 2
+
+            val sale = rules.first { it.msgCode == "0200" }
+            sale.procCode shouldBe "000000"
+            sale.bitNo shouldBe -1
+            sale.criteria shouldBe -1   // Normal — currently lands as offset
+            sale.length shouldBe 0
+            sale.offset shouldBe 0
+            sale.value shouldBe ""
+            sale.dataId shouldBe 2
+
+            val dcc = rules.first { it.msgCode == "0100" }
+            dcc.bitNo shouldBe 63
+            dcc.criteria shouldBe 0     // ExtraBit
+            dcc.length shouldBe 7       // matches len('TTDCCSD')
+            dcc.offset shouldBe 0
+            dcc.value shouldBe "TTDCCSD"
+            dcc.dataId shouldBe 33
+        }
+    }
+
     "BMI.dmp fixture imports cleanly and populates every expected table" {
         Database.inMemory().use { db ->
             val content = readResource("BMI.dmp")

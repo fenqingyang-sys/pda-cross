@@ -130,7 +130,8 @@ class DmpExporter(private val database: Database) {
         )
         val T_RSPRULE = TableSpec(
             name = "t_rsprule",
-            columns = listOf("paramid", "msgcode", "procode", "bitno", "offset", "length", "criteria", "value", "dataid"),
+            // Legacy PDA column order — see Schema.kt KDoc.
+            columns = listOf("paramid", "msgcode", "procode", "bitno", "criteria", "length", "offset", "value", "dataid"),
             orderBy = "msgcode, procode, bitno, criteria",
         )
         val T_ARQC_FACTOR = TableSpec(
