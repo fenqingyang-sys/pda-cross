@@ -275,9 +275,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     // flip the Connected pill so the user sees it.
                     connected = true
                     recvHex = Hex.encode(event.bytes, uppercase = true)
-                    val names = if (sendBitName)
-                        parserSpecs.mapValues { it.value.name }.filterValues { it.isNotBlank() }
-                    else emptyMap()
+                    val names = if (sendBitName) profile.bitNames else emptyMap()
                     parsedText = NacPageState.parseRecv(
                         hex = recvHex,
                         specs = parserSpecs,
@@ -291,9 +289,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 }
                 is NacResponderEvent.Response -> {
                     packedHex = Hex.encode(event.bytes, uppercase = true)
-                    val names = if (sendBitName)
-                        parserSpecs.mapValues { it.value.name }.filterValues { it.isNotBlank() }
-                    else emptyMap()
+                    val names = if (sendBitName) profile.bitNames else emptyMap()
                     sendStructured = NacPageState.parseRecv(
                         hex = packedHex,
                         specs = parserSpecs,
@@ -386,9 +382,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         },
                         onIso8583 = { iso8583ModalOpen = true },
                         onUnPack = {
-                            val names = if (sendBitName)
-                                parserSpecs.mapValues { it.value.name }.filterValues { it.isNotBlank() }
-                            else emptyMap()
+                            val names = if (sendBitName) profile.bitNames else emptyMap()
                             NacPageState.parseRecv(
                                 hex = recvHex,
                                 specs = parserSpecs,

@@ -23,6 +23,26 @@ data class Iso8583FieldProfile(
         }
     }
 
+    /**
+     * Bit-id → display name map sourced from each field's [BitSpec.name].
+     *
+     * Bits whose name is blank or whitespace-only are dropped — UI callers
+     * (e.g. the Nac Recv pane's `Bit nn FieldName = value` rendering) only
+     * want named bits and would otherwise leak `Bit nn  = value` with a
+     * stray space.
+     *
+     * Computed lazily so repeated calls in the same composition cycle do
+     * not rebuild the map. A [data class] property declared in the body
+     * does not participate in `equals` / `hashCode` / `copy`, so two
+     * profiles with the same [fields] still compare equal.
+     */
+    val bitNames: Map<Int, String> by lazy {
+        fields.entries
+            .asSequence()
+            .filter { it.value.name.isNotBlank() }
+            .associate { it.key to it.value.name }
+    }
+
     companion object {
         val EMPTY: Iso8583FieldProfile = Iso8583FieldProfile(mtiSpec = null, fields = emptyMap())
     }
