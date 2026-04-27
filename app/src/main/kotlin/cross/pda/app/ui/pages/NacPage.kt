@@ -52,6 +52,8 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -317,6 +319,15 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     var oneTxn by remember { mutableStateOf(false) }
     var useSsl by remember { mutableStateOf(false) }
     var clientAuth by remember { mutableStateOf(false) }
+    // Remote peer address shown in the connection bar in TCP mode. We're
+    // a passive host simulator (the listen socket binds, the POS dials
+    // in), so without this the operator can't tell which device just
+    // connected. Cleared on ClientClosed so the field doesn't show stale
+    // info after the peer disconnects. RS232 reuses the manual Client
+    // input — only displayed in TCP mode.
+    var peerAddress by remember { mutableStateOf<String?>(null) }
+
+    val clipboardManager = LocalClipboardManager.current
 
     // --- Persisted state hydration --------------------------------------
     // On profile change, pull the persisted snapshot for that paramId from
@@ -443,6 +454,20 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     // through here so the click handler never has to
                     // mutate `connected` itself (handoff §2 ε).
                     connected = false
+                    // Drop the resolved peer address so the connection
+                    // bar doesn't display stale info after the POS goes
+                    // away. The next accept will repopulate via
+                    // PeerConnected.
+                    peerAddress = null
+                }
+                is NacResponderEvent.PeerConnected -> {
+                    // First Request also flips `connected` to true; this
+                    // event arrives strictly earlier (right after accept,
+                    // before any frame is read), so the bar can show the
+                    // remote address immediately even if the POS goes
+                    // silent before sending its first request.
+                    connected = true
+                    peerAddress = "${event.host}:${event.port}"
                 }
             }
         }
@@ -493,7 +518,18 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         },
                         displayMode = recvDisplayMode,
                         onDisplayModeChange = { recvDisplayMode = it },
-                        onCopy = {},
+                        onCopy = {
+                            // Cope the *currently viewed* Recv entry's raw
+                            // bytes as a clean uppercase hex string. Falls
+                            // back to a no-op when no entry is selected so
+                            // a stray click doesn't blow away whatever the
+                            // user already had on their clipboard.
+                            val hex = selectedRecv?.hex
+                            if (!hex.isNullOrBlank()) {
+                                clipboardManager.setText(AnnotatedString(hex))
+                                onLog(LogLevel.INFO, "Nac Recv copied #${selectedRecv?.seq}: ${hex.length / 2} bytes")
+                            }
+                        },
                         onClear = {
                             recvEntries.clear()
                             recvDraftHex = ""
@@ -722,6 +758,19 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             sendDraftStructured = ""
                             sendSelectedSeq = null
                         },
+                        onCopy = {
+                            // Symmetric with the Recv-pane Copy: pull the
+                            // currently viewed Send entry's wire bytes
+                            // (post-pack hex) onto the clipboard so the
+                            // operator can paste it into capture tools or
+                            // diff against an expected response. No-op
+                            // when nothing is selected.
+                            val hex = selectedSend?.hex
+                            if (!hex.isNullOrBlank()) {
+                                clipboardManager.setText(AnnotatedString(hex))
+                                onLog(LogLevel.INFO, "Nac Send copied #${selectedSend?.seq}: ${hex.length / 2} bytes")
+                            }
+                        },
                     )
                     Row(Modifier.fillMaxWidth().weight(1f)) {
                         // Structured-edit history column — left half. Top
@@ -800,6 +849,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 },
                 client = client,
                 onClientChange = { client = it },
+                peerAddress = peerAddress,
                 oneTxn = oneTxn,
                 onOneTxnToggle = {
                     oneTxn = !oneTxn
@@ -1498,6 +1548,7 @@ private fun SendHeaderRow(
     enabledSend: Boolean,
     onSend: () -> Unit,
     onClear: () -> Unit,
+    onCopy: () -> Unit,
 ) {
     val c = pdaColors()
     Row(
@@ -1543,6 +1594,16 @@ private fun SendHeaderRow(
         PdaCheckChip("Plugin", plugin, onPluginToggle)
         PdaCheckChip("ARQC", arqc, onArqcToggle)
         Box(Modifier.weight(1f))
+        // Copy mirrors the Recv-pane button: pull the currently viewed
+        // Send entry's wire bytes (auto-pack hex) onto the system
+        // clipboard so the operator can paste a response into capture
+        // tools or diff against an expected payload.
+        PdaBtn(
+            label = "Copy",
+            onClick = onCopy,
+            size = PdaBtnSize.Small,
+            leadingIcon = { Icon(Icons.Outlined.ContentCopy, null, Modifier.size(12.dp)) },
+        )
         // Clear mirrors the Recv-pane button: drop every accumulated
         // outgoing entry plus the in-progress draft, leaving the pane
         // back at its empty state.
@@ -1922,6 +1983,13 @@ private fun ConnectionFooter(
     host: String, onHostChange: (String) -> Unit,
     port: String, onPortChange: (String) -> Unit,
     client: String, onClientChange: (String) -> Unit,
+    /**
+     * Resolved remote peer address ("ip:port") when a POS is connected
+     * over TCP. `null` when no peer is connected or transport is RS232.
+     * Drives the read-only "Peer" display next to the Client input so the
+     * operator can tell which device dialed in.
+     */
+    peerAddress: String?,
     oneTxn: Boolean, onOneTxnToggle: () -> Unit,
     useSsl: Boolean, onSslToggle: () -> Unit,
     clientAuth: Boolean, onClientAuthToggle: () -> Unit,
@@ -1978,6 +2046,22 @@ private fun ConnectionFooter(
                 mono = true,
                 height = 26.dp,
             )
+            // Read-only peer (POS remote IP:port) shown only in TCP mode.
+            // We're a passive host simulator — without this the operator
+            // can't tell which device dialed in. RS232 reuses the writable
+            // Client input above for the device's serial-port nickname,
+            // so we hide the Peer field when transport != "tcp".
+            if (transport == "tcp" && peerAddress != null) {
+                Text("Peer", fontSize = 11.sp, color = c.ink3, fontWeight = FontWeight.Medium)
+                PdaTextField(
+                    value = peerAddress,
+                    onValueChange = {},
+                    modifier = Modifier.width(160.dp),
+                    mono = true,
+                    height = 26.dp,
+                    enabled = false,
+                )
+            }
             PdaBtn(
                 label = if (listening) "Stop" else "Listen",
                 onClick = onListen,

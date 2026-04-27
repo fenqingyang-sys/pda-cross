@@ -471,6 +471,34 @@ class NacTcpServerTest : StringSpec({
             server.stop()
         }
     }
+
+    "onPeerConnected callback fires with the peer host/port after accept()" {
+        // Surface the remote socket address so the UI can show "who connected"
+        // in the Client field. The callback runs synchronously on the worker
+        // thread before the read loop starts.
+        val seen = java.util.concurrent.atomic.AtomicReference<Pair<String, Int>?>(null)
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val server = NacTcpServer(
+            NacServerConfig(port = 0),
+            echoResponder(),
+            onPeerConnected = { host, port ->
+                seen.set(host to port)
+                latch.countDown()
+            },
+        )
+        try {
+            server.start()
+            Socket().use { sock ->
+                sock.connect(InetSocketAddress("127.0.0.1", server.boundPort), 2_000)
+                latch.await(2, java.util.concurrent.TimeUnit.SECONDS).shouldBeTrue()
+                val (host, port) = seen.get()!!
+                host.isNotBlank().shouldBeTrue()
+                (port > 0).shouldBeTrue()
+            }
+        } finally {
+            server.stop()
+        }
+    }
 }) {
     private class TrustAllManager : X509TrustManager {
         override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit

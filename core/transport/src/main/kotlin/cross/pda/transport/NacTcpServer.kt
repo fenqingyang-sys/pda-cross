@@ -45,6 +45,13 @@ import javax.net.ssl.SSLServerSocket
  * @param config    listen-side configuration; see [NacServerConfig].
  * @param responder strategy that turns a request payload into a reply
  *                  payload. Called on the worker thread.
+ * @param onPeerConnected optional callback fired once per accepted peer
+ *                  with the resolved remote host (IP literal or hostname)
+ *                  and remote port. Invoked synchronously on the worker
+ *                  thread before the read loop starts. The UI uses this
+ *                  to display the remote address of the connected POS.
+ *                  Listener errors are swallowed — callbacks must not
+ *                  break the accept loop.
  * @param idleTimeoutMillisOverride **internal**. Tests pass a sub-second
  *                  override here so they don't have to wait the
  *                  config-default 60s. Production code leaves this null
@@ -53,6 +60,7 @@ import javax.net.ssl.SSLServerSocket
 class NacTcpServer(
     private val config: NacServerConfig,
     private val responder: NacResponder,
+    private val onPeerConnected: ((host: String, port: Int) -> Unit)? = null,
     internal val idleTimeoutMillisOverride: Long? = null,
 ) {
     init {
@@ -253,6 +261,7 @@ class NacTcpServer(
     private fun handleClient(client: Socket) {
         val handle = ActiveClient(client, client.getOutputStream())
         activeClient.set(handle)
+        notifyPeerConnected(client)
         try {
             client.soTimeout = idleTimeoutMillis
             val input = DataInputStream(client.getInputStream())
@@ -308,6 +317,23 @@ class NacTcpServer(
             activeClient.compareAndSet(handle, null)
             activeSockets.remove(client)
             try { client.close() } catch (_: IOException) { /* best-effort */ }
+        }
+    }
+
+    /**
+     * Resolve the peer's remote host (IP literal — `hostAddress` skips
+     * reverse-DNS so we don't block the worker on a broken resolver) and
+     * port, then hand them to [onPeerConnected]. Listener errors are
+     * swallowed: a buggy subscriber must not break the accept loop.
+     */
+    private fun notifyPeerConnected(client: Socket) {
+        val cb = onPeerConnected ?: return
+        val host = client.inetAddress?.hostAddress ?: return
+        val port = client.port
+        try {
+            cb(host, port)
+        } catch (_: Throwable) {
+            // best-effort: subscriber bugs are not the server's problem.
         }
     }
 

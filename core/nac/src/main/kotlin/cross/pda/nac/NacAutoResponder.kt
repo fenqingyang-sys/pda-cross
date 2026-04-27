@@ -369,4 +369,14 @@ sealed class NacResponderEvent {
      * `connected = false` in the click handler.
      */
     data object ClientClosed : NacResponderEvent()
+
+    /**
+     * Emitted once per accepted peer right after the TCP socket is
+     * registered as the active client. Carries the resolved remote
+     * address ([host] is the IP literal — no reverse-DNS) and remote
+     * [port]. The UI uses this to show "who connected" in the Client
+     * field of the connection bar; without it operators cannot tell
+     * which device dialed in.
+     */
+    data class PeerConnected(val host: String, val port: Int) : NacResponderEvent()
 }

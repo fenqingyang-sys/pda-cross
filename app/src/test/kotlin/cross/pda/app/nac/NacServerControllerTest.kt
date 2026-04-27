@@ -504,6 +504,36 @@ class NacServerControllerTest : StringSpec({
         }
     }
 
+    "dispatches PeerConnected with the remote host/port on accept" {
+        Database.inMemory().use { db ->
+            seed(db)
+            val controller = NacServerController(AppServices(db))
+            val gotPeer = CountDownLatch(1)
+            val peer = java.util.concurrent.atomic.AtomicReference<NacResponderEvent.PeerConnected?>(null)
+            val unsubscribe = controller.subscribe { event ->
+                if (event is NacResponderEvent.PeerConnected) {
+                    peer.set(event)
+                    gotPeer.countDown()
+                }
+            }
+            try {
+                controller.start(
+                    NacServerController.Config(paramId = PARAM, port = 0, frameSpec = frameSpec),
+                )
+                Socket().use { sock ->
+                    sock.connect(InetSocketAddress("127.0.0.1", controller.boundPort()), 2_000)
+                    gotPeer.await(2, TimeUnit.SECONDS) shouldBe true
+                    val event = peer.get()!!
+                    event.host.isNotBlank() shouldBe true
+                    (event.port > 0) shouldBe true
+                }
+            } finally {
+                unsubscribe()
+                controller.stop()
+            }
+        }
+    }
+
     "starts NacLogger when saveLog=true and writes log file under user.home" {
         Database.inMemory().use { db ->
             seed(db)

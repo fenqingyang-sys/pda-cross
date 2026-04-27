@@ -230,6 +230,13 @@ class NacServerController(private val services: AppServices) {
                 ssl = resolvedSsl,
             ),
             responder = responder,
+            // Surface the remote peer address as a NacResponderEvent so the
+            // UI can show "who connected" in the connection bar. Fan-out
+            // rides the same dispatch path the responder events already
+            // use — keeps the UI subscriber API single-shaped.
+            onPeerConnected = { host, port ->
+                dispatch(NacResponderEvent.PeerConnected(host, port))
+            },
         )
         srv.start()
         server = srv
