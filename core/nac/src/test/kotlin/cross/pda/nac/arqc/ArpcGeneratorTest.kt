@@ -1,6 +1,7 @@
 package cross.pda.nac.arqc
 
 import cross.pda.codec.Hex
+import cross.pda.nac.arqc.oracle.ArqcReferenceImpl
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 
@@ -12,12 +13,16 @@ class ArpcGeneratorTest : StringSpec({
         psn = "01",
     )
 
-    "generate is stable (self-pinned)" {
+    "generate is stable (cross-checked against ArqcReferenceImpl)" {
         val arqc = Hex.decode("0123456789ABCDEF")
         val arc = "00".toByteArray(Charsets.US_ASCII)
         val arpc = ArpcGenerator.generate(udk, arqc, arc)
-        // Self-pinned vector. TODO: replace with EMV Book 2 Annex A2
-        // published vector once available.
+
+        // Cross-check: independent reference implementation produces the same bytes.
+        val oracle = ArqcReferenceImpl.generateArpcMethod1(udk, arqc, arc)
+        arpc.contentEquals(oracle) shouldBe true
+
+        // Tripwire hex pin: catches drift if both implementations change in lockstep.
         Hex.encode(arpc, uppercase = true) shouldBe "6E465CFBE1819A72"
     }
 
