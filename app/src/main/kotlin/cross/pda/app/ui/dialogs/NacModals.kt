@@ -1939,3 +1939,165 @@ private fun EditableArqcFactorRow(
     }
     androidx.compose.material3.HorizontalDivider(color = c.hairline2, thickness = 1.dp)
 }
+
+// ─────────────────────────────────────────────────────────────────────────
+// Set Plugin modal — handoff §2 ζ
+//
+// A read-only browser over `t_plugin` plus a "select one (or none)" radio
+// column. The selection writes through the caller's onSave to
+// `t_paramitem.PluginID`, which the Nac page hydrates back on profile
+// load. CRUD on plugins is intentionally absent: the JVM-side plugin SPI
+// (`κ`) is not yet wired, so adding a row that nothing can dispatch to
+// is meaningless. When the SPI lands, this modal grows Add / Delete and
+// gains a Plugin Param panel — for now it closes the placeholder menu
+// item and persists the operator's intent.
+// ─────────────────────────────────────────────────────────────────────────
+
+@Composable
+fun SetPluginModal(
+    profileName: String,
+    plugins: List<cross.pda.storage.PluginInfo>,
+    initialSelectedName: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    val c = pdaColors()
+    var selectedName by remember { mutableStateOf(initialSelectedName) }
+    PdaModal(
+        onDismiss = onDismiss,
+        title = "Set Plugin - [$profileName]",
+        sub = "${plugins.size} registered",
+        width = 720.dp,
+        footer = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Outlined.Info, null, tint = c.ink3, modifier = Modifier.size(11.dp))
+                Text(
+                    "Plugin DLL dispatch is not wired in this build; selection persists for when the SPI lands",
+                    fontSize = 11.5f.sp,
+                    color = c.ink3,
+                )
+            }
+            Box(Modifier.weight(1f))
+            PdaBtn(label = "Cancel", onClick = onDismiss, size = PdaBtnSize.Small)
+            PdaBtn(
+                label = "Save",
+                onClick = { onSave(selectedName) },
+                size = PdaBtnSize.Small,
+                variant = PdaBtnVariant.Primary,
+                leadingIcon = { Icon(Icons.Outlined.Check, null, Modifier.size(12.dp)) },
+            )
+        },
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().background(c.surface2).height(34.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TableTh("", Modifier.width(48.dp), color = c.tagTemplate)
+                TableTh("Name", Modifier.weight(1.4f), color = c.accentText)
+                TableTh("Version", Modifier.width(110.dp), color = c.tagTemplate)
+                TableTh("Author", Modifier.weight(1f), color = c.tagTemplate)
+                TableTh("Email", Modifier.weight(1.2f), color = c.tagTemplate)
+            }
+            androidx.compose.material3.HorizontalDivider(color = c.hairline, thickness = 1.dp)
+
+            // "(none)" row — always present so the operator can clear the
+            // current selection without deleting any t_plugin row.
+            PluginPickRow(
+                label = "(none)",
+                version = "",
+                author = "",
+                email = "",
+                even = true,
+                selected = selectedName.isBlank(),
+                onSelect = { selectedName = "" },
+            )
+
+            if (plugins.isEmpty()) {
+                Box(
+                    Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "No plugins in t_plugin yet — import a BMI dump that contains plugin rows",
+                        fontSize = 12.sp,
+                        color = c.ink4,
+                    )
+                }
+            } else {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    itemsIndexed(plugins) { i, p ->
+                        PluginPickRow(
+                            label = p.name,
+                            version = p.version,
+                            author = p.author,
+                            email = p.email,
+                            // Offset parity by 1 so this row alternates against
+                            // the always-present "(none)" row above.
+                            even = i % 2 == 1,
+                            selected = selectedName == p.name,
+                            onSelect = { selectedName = p.name },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PluginPickRow(
+    label: String,
+    version: String,
+    author: String,
+    email: String,
+    even: Boolean,
+    selected: Boolean,
+    onSelect: () -> Unit,
+) {
+    val c = pdaColors()
+    val bg = if (even) c.surface else c.surface2
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(bg)
+            .height(34.dp)
+            .clickable { onSelect() }
+            .padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+            // Single-character radio indicator. Avoids pulling
+            // androidx.compose.material3 RadioButton in just for one cell.
+            Text(
+                if (selected) "●" else "○",
+                fontSize = 14.sp,
+                color = if (selected) c.accentText else c.ink4,
+            )
+        }
+        ReadOnlyCell(label, Modifier.weight(1.4f), bold = true)
+        ReadOnlyCell(version, Modifier.width(110.dp))
+        ReadOnlyCell(author, Modifier.weight(1f))
+        ReadOnlyCell(email, Modifier.weight(1.2f))
+    }
+    androidx.compose.material3.HorizontalDivider(color = c.hairline2, thickness = 1.dp)
+}
+
+@Composable
+private fun ReadOnlyCell(text: String, modifier: Modifier = Modifier, bold: Boolean = false) {
+    val c = pdaColors()
+    Box(
+        modifier
+            .fillMaxHeight()
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text,
+            fontSize = 12.sp,
+            color = if (bold) c.ink2 else c.ink3,
+            fontWeight = if (bold) FontWeight.Medium else FontWeight.Normal,
+            fontFamily = pdaFonts().mono,
+        )
+    }
+}

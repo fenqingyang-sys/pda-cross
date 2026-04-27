@@ -8,6 +8,7 @@ import cross.pda.storage.Database
 import cross.pda.storage.Iso8583FieldDao
 import cross.pda.storage.NacPageParamDao
 import cross.pda.storage.PageParamDao
+import cross.pda.storage.PluginDao
 import cross.pda.storage.RspRuleDao
 import cross.pda.storage.RuleDataDao
 import cross.pda.storage.SysParamDao
@@ -33,6 +34,7 @@ class AppServices(val database: Database) : AutoCloseable {
     val acKeyDao: AcKeyDao get() = AcKeyDao(database)
     val arqcFactorDao: ArqcFactorDao get() = ArqcFactorDao(database)
     val pageParamDao: PageParamDao get() = PageParamDao(database)
+    val pluginDao: PluginDao get() = PluginDao(database)
     /**
      * Persists Nac page UI state (Recv length mode, header, delay/idle,
      * SaveLog/Plugin/Arqc) per profile in `t_paramitem` (page=4).

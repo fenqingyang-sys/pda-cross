@@ -161,6 +161,10 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     var sendSaveLog by remember { mutableStateOf(false) }
     var sendPlugin by remember { mutableStateOf(false) }
     var sendArqc by remember { mutableStateOf(false) }
+    // Selected plugin name (matches `t_plugin.name`). Empty = none.
+    // Surfaced through the Set Plugin modal (handoff §2 ζ); persisted as
+    // `t_paramitem.PluginID` for round-trip with PDA's BMI.dmp.
+    var pluginId by remember { mutableStateOf("") }
     var delay by remember { mutableStateOf("0") }
     var idle by remember { mutableStateOf("120") }
     var packedDisplayMode by remember { mutableStateOf("hex") }
@@ -198,6 +202,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     var setDataOpen by remember { mutableStateOf(false) }
     var setAcKeyOpen by remember { mutableStateOf(false) }
     var setFactorOpen by remember { mutableStateOf(false) }
+    var setPluginOpen by remember { mutableStateOf(false) }
     var bitDataOpenForDataId by remember { mutableStateOf<Int?>(null) }
     var bitDataOpenForName by remember { mutableStateOf("") }
 
@@ -260,7 +265,8 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     oneTxn = snap.closeAfterSend
                     transport = snap.commType.lowercase() // "TCP" -> "tcp"
                     useSsl = snap.enableSsl
-                    // pluginId / rs232Attr / rs232Port have no UI control yet
+                    pluginId = snap.pluginId
+                    // rs232Attr / rs232Port have no UI control yet
                     // (handoff κ/λ) but the DAO still preserves them on save.
                     port = if (snap.tcpPort > 0) snap.tcpPort.toString() else ""
                 }
@@ -514,7 +520,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         onPickSetData = { rspMenuOpen = false; setDataOpen = true },
                         onPickSetAcKey = { rspMenuOpen = false; setAcKeyOpen = true },
                         onPickSetFactor = { rspMenuOpen = false; setFactorOpen = true },
-                        onPickSetPlugin = { rspMenuOpen = false /* placeholder — no modal yet */ },
+                        onPickSetPlugin = { rspMenuOpen = false; setPluginOpen = true },
                         enabledSend = connected,
                         onSend = {
                             // Build the wire-bytes payload, then push through
@@ -1009,6 +1015,36 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         }
                     }
                     setFactorOpen = false
+                },
+            )
+        }
+        if (setPluginOpen) {
+            // Read-only browse + select. The modal does not insert/delete
+            // t_plugin rows — adding a row that the deferred plugin SPI
+            // (handoff §2 κ) cannot dispatch to is meaningless. Selection
+            // persists immediately so when the SPI lands, the active
+            // plugin name is already on the profile.
+            val pid = profileId
+            val snapshot = remember(setPluginOpen) {
+                runCatching { services.pluginDao.listAll() }
+                    .onFailure { onLog(LogLevel.ERROR, "Plugin list failed: ${it.message}") }
+                    .getOrDefault(emptyList())
+            }
+            cross.pda.app.ui.dialogs.SetPluginModal(
+                profileName = pid?.let { id ->
+                    services.sysParamDao.listAll().firstOrNull { it.id == id }?.name
+                } ?: "",
+                plugins = snapshot,
+                initialSelectedName = pluginId,
+                onDismiss = { setPluginOpen = false },
+                onSave = { name ->
+                    pluginId = name
+                    persistSingle(NacPageParam.Key.PLUGIN_ID, name)
+                    onLog(
+                        LogLevel.INFO,
+                        if (name.isBlank()) "Nac Plugin cleared" else "Nac Plugin set: $name",
+                    )
+                    setPluginOpen = false
                 },
             )
         }
