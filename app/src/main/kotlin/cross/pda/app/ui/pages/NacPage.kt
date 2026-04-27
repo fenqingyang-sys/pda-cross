@@ -102,19 +102,17 @@ import java.awt.Frame
 import java.io.File
 
 /**
- * Recv pane length-prefix mode (4-segment radio chip). Mirrors the PDA's
- * BcdLength / AsciiLength / HexLength / NoLength chips (controls 1313 /
- * 1312 / 1492 / 1314). Stored in `t_paramitem` under
- * [NacPageParam.Key.RECV_LENGTH_MODE] as the enum's `name`.
+ * Recv pane outer-frame length mode. Mirrors the PDA's BcdLength /
+ * AsciiLength / NoLength controls plus the implicit all-unchecked
+ * `"BINARY"` default.
  *
- * `HEX` maps to [LengthFormat.BINARY] (1-byte big-endian length).
- * `NONE` falls back to BCD on the Listen path because NacTcpServer
- * needs a length-prefixed format; the chip only affects parsing.
+ * `HexLLVarBits` is tracked separately: it changes ISO8583 LL/LLL field
+ * parsing, not the outer NAC frame length.
  */
-private enum class RecvLengthMode { BCD, ASCII, HEX, NONE }
+private enum class RecvLengthMode { BINARY, BCD, ASCII, NONE }
 
 private fun parseRecvLengthMode(stored: String): RecvLengthMode =
-    runCatching { RecvLengthMode.valueOf(stored) }.getOrDefault(RecvLengthMode.BCD)
+    runCatching { RecvLengthMode.valueOf(stored) }.getOrDefault(RecvLengthMode.BINARY)
 
 /**
  * Nac · 8583 Message Console (Compose translation of `pda/project/nac.jsx`).
@@ -146,10 +144,10 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     var recvHex by remember { mutableStateOf("") }
     var parsedText by remember { mutableStateOf("") }
     var recvUnpack by remember { mutableStateOf(true) }
-    // 4-segment radio chip (BCD / Ascii / Hex / No Len). Defaults to BCD,
-    // matching the original `recvBcdLen=false, recvNoLen=false` baseline
-    // (which also resolved to BCD on the Listen path).
-    var recvLengthMode by remember { mutableStateOf(RecvLengthMode.BCD) }
+    // Outer-frame length toggle. Old PDA default is all-unchecked binary.
+    var recvLengthMode by remember { mutableStateOf(RecvLengthMode.BINARY) }
+    // Separate `HexLLVarBits` checkbox for ISO8583 LL/LLL field lengths.
+    var recvHexLlVarBits by remember { mutableStateOf(false) }
     var recvDisplayMode by remember { mutableStateOf("hex") } // "hex" | "ascii"
 
     // --- Send pane state -------------------------------------------------
@@ -262,6 +260,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
             runCatching { services.nacPageParamDao.load(pid) }
                 .onSuccess { snap ->
                     recvLengthMode = parseRecvLengthMode(snap.recvLengthMode)
+                    recvHexLlVarBits = snap.hexLlVarBits
                     header = snap.infoHeader
                     delay = snap.delaySeconds.toString()
                     idle = snap.idleSeconds.toString()
@@ -306,8 +305,10 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     parsedText = NacPageState.parseRecv(
                         hex = recvHex,
                         specs = parserSpecs,
-                        headerHex = header,
-                        autoStripTpdu = recvLengthMode != RecvLengthMode.NONE,
+                        outerLengthFormat = LengthFormat.NONE,
+                        headerHex = "",
+                        autoStripTpdu = false,
+                        hexLlVarBits = recvHexLlVarBits,
                         bitNames = names,
                     ).fold(
                         onSuccess = { it },
@@ -320,8 +321,10 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     sendStructured = NacPageState.parseRecv(
                         hex = packedHex,
                         specs = parserSpecs,
+                        outerLengthFormat = LengthFormat.NONE,
                         headerHex = "",
                         autoStripTpdu = false,
+                        hexLlVarBits = recvHexLlVarBits,
                         bitNames = names,
                     ).getOrDefault(sendStructured)
                     onLog(LogLevel.INFO, "Nac auto-response: MTI ${event.response.mti}, ${event.bytes.size} bytes")
@@ -398,14 +401,22 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         onUnpackToggle = { recvUnpack = !recvUnpack },
                         mode = recvLengthMode,
                         onModeSelect = { newMode ->
-                            recvLengthMode = newMode
+                            recvLengthMode = if (recvLengthMode == newMode) RecvLengthMode.BINARY else newMode
                             profileId?.let { pid ->
                                 runCatching {
-                                    services.nacPageParamDao.setRecvLengthMode(pid, newMode.name)
+                                    services.nacPageParamDao.setRecvLengthMode(pid, recvLengthMode.name)
                                 }.onFailure {
                                     onLog(LogLevel.WARN, "Nac persist RecvLengthMode failed: ${it.message}")
                                 }
                             }
+                        },
+                        hexLlVarBits = recvHexLlVarBits,
+                        onHexToggle = {
+                            recvHexLlVarBits = !recvHexLlVarBits
+                            persistSingle(
+                                NacPageParam.Key.HEX_LLVAR_BITS,
+                                if (recvHexLlVarBits) "1" else "0",
+                            )
                         },
                         displayMode = recvDisplayMode,
                         onDisplayModeChange = { recvDisplayMode = it },
@@ -420,8 +431,15 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             NacPageState.parseRecv(
                                 hex = recvHex,
                                 specs = parserSpecs,
+                                outerLengthFormat = when (recvLengthMode) {
+                                    RecvLengthMode.BINARY -> LengthFormat.BINARY
+                                    RecvLengthMode.BCD -> LengthFormat.BCD
+                                    RecvLengthMode.ASCII -> LengthFormat.ASCII
+                                    RecvLengthMode.NONE -> LengthFormat.NONE
+                                },
                                 headerHex = header,
-                                autoStripTpdu = recvLengthMode != RecvLengthMode.NONE,
+                                autoStripTpdu = true,
+                                hexLlVarBits = recvHexLlVarBits,
                                 bitNames = names,
                             ).fold(
                                 onSuccess = {
@@ -549,6 +567,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                                 NacPageState.packSend(
                                     structured = if (sendStructured.isBlank()) parsedText else sendStructured,
                                     specs = parserSpecs,
+                                    hexLlVarBits = recvHexLlVarBits,
                                 ).fold(
                                     onSuccess = { hex ->
                                         packedHex = hex
@@ -702,9 +721,9 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                                         idleTimeoutSeconds = idle.trim().toIntOrNull()?.coerceAtLeast(1) ?: 60,
                                         oneTxn = oneTxn,
                                         frameSpec = when (recvLengthMode) {
+                                            RecvLengthMode.BINARY -> FrameSpec(LengthFormat.BINARY)
                                             RecvLengthMode.BCD -> FrameSpec(LengthFormat.BCD)
                                             RecvLengthMode.ASCII -> FrameSpec(LengthFormat.ASCII)
-                                            RecvLengthMode.HEX -> FrameSpec(LengthFormat.BINARY)
                                             // No-length frames cannot be served by NacTcpServer
                                             // (it requires a length-prefixed format); fall back to BCD.
                                             RecvLengthMode.NONE -> FrameSpec(LengthFormat.BCD)
@@ -1240,6 +1259,7 @@ private fun TopToolbarRow(
 private fun RecvHeaderRow(
     unpack: Boolean, onUnpackToggle: () -> Unit,
     mode: RecvLengthMode, onModeSelect: (RecvLengthMode) -> Unit,
+    hexLlVarBits: Boolean, onHexToggle: () -> Unit,
     displayMode: String, onDisplayModeChange: (String) -> Unit,
     onCopy: () -> Unit,
     onClear: () -> Unit,
@@ -1266,12 +1286,11 @@ private fun RecvHeaderRow(
         )
         VerticalDivider()
         PdaCheckChip("Unpack", unpack, onUnpackToggle)
-        // 4-segment radio chip (BCD / Ascii / Hex / No Len). Each chip's
-        // selected state is derived from `mode == this.entry`; tapping a
-        // chip selects its entry (no toggle, no multi-select).
+        // Outer length chips collapse to a 4-state model where "no chip
+        // selected" means implicit binary length. Hex is independent.
         PdaCheckChip("BCD Len", mode == RecvLengthMode.BCD, { onModeSelect(RecvLengthMode.BCD) })
         PdaCheckChip("Ascii", mode == RecvLengthMode.ASCII, { onModeSelect(RecvLengthMode.ASCII) })
-        PdaCheckChip("Hex", mode == RecvLengthMode.HEX, { onModeSelect(RecvLengthMode.HEX) })
+        PdaCheckChip("Hex", hexLlVarBits, onHexToggle)
         PdaCheckChip("No Len", mode == RecvLengthMode.NONE, { onModeSelect(RecvLengthMode.NONE) })
         Box(Modifier.weight(1f))
         PdaSeg(

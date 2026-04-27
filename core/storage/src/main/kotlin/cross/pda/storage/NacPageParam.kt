@@ -11,12 +11,14 @@ package cross.pda.storage
  * Field naming conventions:
  *   - Booleans serialise as `"0"` / `"1"` (matches the EXE's `bool->str`).
  *   - Ints serialise via [Int.toString].
- *   - The 4-mode Recv length chip (BCD / Ascii / Hex / No Len) is stored
- *     as four separate boolean keys ([Key.BCD_LENGTH], [Key.ASCII_LENGTH],
- *     [Key.HEX_LLVAR_BITS], [Key.NO_LENGTH]) — the same shape PDA writes
- *     in `BMI.dmp`. The DAO reconstructs the single-mode UI string on
- *     read (priority `Ascii < Bcd < HexLLVarBits < NoLength`; all-zero
- *     defaults to `"BCD"`).
+ *   - The three outer-frame length toggles (BCD / Ascii / No Len) store
+ *     as three separate boolean keys ([Key.BCD_LENGTH], [Key.ASCII_LENGTH],
+ *     [Key.NO_LENGTH]) — the same shape PDA writes in `BMI.dmp`. The DAO
+ *     reconstructs the single-mode UI string on read (priority
+ *     `NoLength > BcdLength > AsciiLength > default-binary`; all-zero
+ *     defaults to `"BINARY"`).
+ *   - `HexLLVarBits` is a separate boolean: it changes ISO8583 LL/LLL
+ *     field length parsing, not the outer NAC frame length.
  */
 object NacPageParam {
 
@@ -25,8 +27,13 @@ object NacPageParam {
 
     /** Snapshot of every persisted Nac UI value for one profile. */
     data class Snapshot(
-        /** "BCD" | "ASCII" | "HEX" | "NONE" — the 4 Recv length-mode chips. */
-        val recvLengthMode: String = "BCD",
+        /**
+         * "BINARY" | "BCD" | "ASCII" | "NONE" — the outer NAC frame
+         * length mode. `BINARY` is the old PDA's all-unchecked default.
+         */
+        val recvLengthMode: String = "BINARY",
+        /** Mirrors PDA `HexLLVarBits` — ISO8583 LL/LLL length is raw hex/binary. */
+        val hexLlVarBits: Boolean = false,
         /** Header bytes (hex string) that the Recv pane strips before parsing. */
         val infoHeader: String = "",
         /** Listen response delay in seconds (0..N). */
@@ -65,15 +72,14 @@ object NacPageParam {
 
     /** `t_paramitem.name` keys used by the DAO. Names match BMI.dmp. */
     object Key {
-        // 4 mutually-exclusive Recv length-mode booleans (PDA BMI native).
-        // `HexLLVarBits` is the ASCII-uppercase name PDA uses; despite the
-        // "Bits" suffix the value is a single boolean (`"0"` / `"1"`),
-        // not a sub-field mask. Verified against the shipped BMI.dmp:
-        // only `0` and `1` appear across all 32 paramItem rows on page=4.
+        // 3 outer-frame length booleans (PDA BMI native). When all are 0,
+        // the old PDA falls back to a 2-byte big-endian binary length.
         const val BCD_LENGTH = "BcdLength"
         const val ASCII_LENGTH = "AsciiLength"
-        const val HEX_LLVAR_BITS = "HexLLVarBits"
         const val NO_LENGTH = "NoLength"
+        // Separate ISO8583 variable-field length toggle. Despite the
+        // "Bits" suffix this is still a plain boolean ("0"/"1"), not a mask.
+        const val HEX_LLVAR_BITS = "HexLLVarBits"
 
         const val INFO_HEADER = "InfoHeader"
         const val DELAY_TIME = "DelayTime"

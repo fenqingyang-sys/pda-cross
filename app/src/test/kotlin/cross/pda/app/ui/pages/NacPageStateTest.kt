@@ -5,6 +5,7 @@ import cross.pda.iso8583.BitSpec
 import cross.pda.iso8583.DataType
 import cross.pda.iso8583.Encoding
 import cross.pda.iso8583.LengthType
+import cross.pda.nac.LengthFormat
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.should
 import io.kotest.matchers.shouldBe
@@ -43,6 +44,13 @@ class NacPageStateTest : StringSpec({
             "3930002033303031343632443030303030303031393936360012910AB8FFA17E5858D007303000863030303246464630303030303030303030303031" +
             "3031303230343030303030303030303030303030303030303032303130313038373030313430393030303030303030303337413742386C7541554F59" +
             "42446768383D5C1228481BB7E065"
+
+    val sbiFrameHex =
+        "010960005403040200703C058020000B0432C69996362AF4C3B9E04A381C02DE769F00000000000000100000000910183204272810007100540080" +
+            "56D5DFF796F5FC28F613A334BFCA518E36E905594F7EC43989A125DAF444F9296074D7F4C3BA10840020000000000000000000000000321409" +
+            "A4E0A0000E013357134341021234567895D28101211282736000000F5F2A0203565F340101820200208407A0000000031010950500000000009A03" +
+            "2604279B0200009C01009F02060000000010009F03060000000000009F100706011203A000009F1A0203569F260867FE7E34FF86924B9F270180" +
+            "9F36020DF09F370496D3B2105F3401019F6E04407005000000010006303030303035"
 
     val screenshotStructured = listOf(
         "Message = 0810",
@@ -121,6 +129,36 @@ class NacPageStateTest : StringSpec({
         out should contain("Bit 55 = (12)91 0A B8 FF A1 7E 58 58 D0 07 30 30")
         out should contain("Bit 57 = (86)0002FFF000000000000101020400000000000000000002010108700140900000000037A7B8luAUOYBDgh8=")
         out should contain("Bit 64 = 5C 12 28 48 1B B7 E0 65")
+    }
+
+    "parseRecv decodes the SBI frame when outer length is default binary and TPDU is auto-stripped" {
+        val sbiSpecs: Map<Int, BitSpec> = linkedMapOf(
+            2 to BitSpec(DataType.N, LengthType.LLVAR, 48, Encoding.BCD, Encoding.BCD),
+            3 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.BCD),
+            4 to BitSpec(DataType.N, LengthType.FIXED, 12, Encoding.BCD),
+            11 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.BCD),
+            12 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.BCD),
+            13 to BitSpec(DataType.N, LengthType.FIXED, 4, Encoding.BCD),
+            14 to BitSpec(DataType.N, LengthType.FIXED, 4, Encoding.BCD),
+            22 to BitSpec(DataType.N, LengthType.FIXED, 3, Encoding.BCD),
+            24 to BitSpec(DataType.N, LengthType.FIXED, 3, Encoding.BCD),
+            25 to BitSpec(DataType.N, LengthType.FIXED, 2, Encoding.BCD),
+            35 to BitSpec(DataType.Z, LengthType.LLVAR, 80, Encoding.BCD, Encoding.BCD),
+            53 to BitSpec(DataType.B, LengthType.FIXED, 22, Encoding.BINARY),
+            55 to BitSpec(DataType.B, LengthType.LLLVAR, 255, Encoding.BINARY, Encoding.BCD),
+            56 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.BCD),
+            62 to BitSpec(DataType.B, LengthType.LLLVAR, 999, Encoding.BINARY, Encoding.BCD),
+        )
+        val out = NacPageState.parseRecv(
+            hex = sbiFrameHex,
+            specs = sbiSpecs,
+            outerLengthFormat = LengthFormat.BINARY,
+            autoStripTpdu = true,
+        ).getOrThrow()
+        out should contain("Message = 0200")
+        out should contain("Bitmap = 70 3C 05 80 20 00 0B 04")
+        out should contain("Bit 3 = 000000")
+        out should contain("Bit 11 = 000009")
     }
 
     "parseRecv renders a 16-byte secondary bitmap when bits 65..128 are present" {

@@ -110,6 +110,21 @@ class Iso8583UnpackerTest : StringSpec({
         msg[2]!!.contentEquals("411111111111111".toByteArray(US_ASCII)) shouldBe true
     }
 
+    "unpacks an LLVAR N-field with non-decimal BCD nibbles by falling back to raw hex text" {
+        val wireHex = buildString {
+            append("0200")
+            append("4000000000000000")        // bit 2 only
+            append("32")                      // length 32 nibbles / chars
+            append("C69996362AF4C3B9E04A381C02DE769F")
+        }
+        val bytes = Hex.decode(wireHex)
+        val specs = mapOf(
+            2 to BitSpec(DataType.N, LengthType.LLVAR, 48, Encoding.BCD, Encoding.BCD),
+        )
+        val msg = Iso8583Unpacker.unpack(bytes, specs)
+        msg[2]!!.contentEquals("C69996362AF4C3B9E04A381C02DE769F".toByteArray(US_ASCII)) shouldBe true
+    }
+
     "unpacks an LLLVAR-ASCII field (bit 48, additional data, 3-byte ASCII length)" {
         // "hello" -> length prefix ASCII "005" = 30 30 35; payload ASCII = 68 65 6c 6c 6f
         val wireHex = buildString {

@@ -1,6 +1,7 @@
 package cross.pda.iso8583
 
 import cross.pda.codec.Bcd
+import cross.pda.codec.Hex
 
 /**
  * Byte-level ISO 8583 deserializer. Paired with the packer — the
@@ -245,7 +246,7 @@ object Iso8583Unpacker {
                         "bit $bit: payload truncated (need $wireBytes BCD bytes, have ${bytes.size - offset})"
                     }
                     val slice = bytes.copyOfRange(offset, offset + wireBytes)
-                    val digits = decodeBcdPayload(bit, slice, naturalLength)
+                    val digits = decodeNzBcdPayload(bit, slice, naturalLength)
                     digits.toByteArray(Charsets.US_ASCII) to wireBytes
                 }
                 Encoding.ASCII -> {
@@ -302,6 +303,23 @@ object Iso8583Unpacker {
                     .format(firstNibble, lastNibble)
             )
         }
+    }
+
+    private fun decodeNzBcdPayload(bit: Int, slice: ByteArray, naturalLength: Int): String {
+        return try {
+            decodeBcdPayload(bit, slice, naturalLength)
+        } catch (e: IllegalArgumentException) {
+            if (naturalLength % 2 == 0 && slice.any(::hasNonDecimalNibble)) {
+                Hex.encode(slice, uppercase = true).take(naturalLength)
+            } else {
+                throw e
+            }
+        }
+    }
+
+    private fun hasNonDecimalNibble(value: Byte): Boolean {
+        val int = value.toInt() and 0xFF
+        return ((int ushr 4) and 0x0F) > 9 || (int and 0x0F) > 9
     }
 
     private fun validateAsciiDigits(bytes: ByteArray, bit: Int) {

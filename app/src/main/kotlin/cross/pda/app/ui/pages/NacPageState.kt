@@ -9,6 +9,7 @@ import cross.pda.iso8583.Iso8583Message
 import cross.pda.iso8583.Iso8583Packer
 import cross.pda.iso8583.Iso8583Unpacker
 import cross.pda.iso8583.LengthType
+import cross.pda.nac.LengthFormat
 
 /**
  * Pure-logic state for the offline Nac tab.
@@ -41,8 +42,10 @@ object NacPageState {
         hex: String,
         specs: Map<Int, BitSpec>,
         mtiEncoding: Encoding = Encoding.BCD,
+        outerLengthFormat: LengthFormat = LengthFormat.NONE,
         headerHex: String = "",
         autoStripTpdu: Boolean = true,
+        hexLlVarBits: Boolean = false,
         /**
          * Optional bit-id → field-name map (sourced from `t_iso8583.name`).
          * When non-empty, the rendered dump uses
@@ -52,18 +55,22 @@ object NacPageState {
          */
         bitNames: Map<Int, String> = emptyMap(),
     ): Result<String> = runCatching {
-        val bytes = stripHeader(parseHex(hex), headerHex, autoStripTpdu)
-        val message = Iso8583Unpacker.unpack(bytes, specs, mtiEncoding = mtiEncoding)
-        formatMessage(message, specs, bitNames)
+        val framed = stripOuterFrame(parseHex(hex), outerLengthFormat)
+        val bytes = stripHeader(framed, headerHex, autoStripTpdu)
+        val effectiveSpecs = applyHexLlVarOverride(specs, hexLlVarBits)
+        val message = Iso8583Unpacker.unpack(bytes, effectiveSpecs, mtiEncoding = mtiEncoding)
+        formatMessage(message, effectiveSpecs, bitNames)
     }
 
     fun packSend(
         structured: String,
         specs: Map<Int, BitSpec>,
         mtiEncoding: Encoding = Encoding.BCD,
+        hexLlVarBits: Boolean = false,
     ): Result<String> = runCatching {
-        val message = parseStructured(structured, specs)
-        val bytes = Iso8583Packer.pack(message, specs, mtiEncoding = mtiEncoding)
+        val effectiveSpecs = applyHexLlVarOverride(specs, hexLlVarBits)
+        val message = parseStructured(structured, effectiveSpecs)
+        val bytes = Iso8583Packer.pack(message, effectiveSpecs, mtiEncoding = mtiEncoding)
         Hex.encode(bytes, uppercase = true)
     }
 
@@ -131,6 +138,41 @@ object NacPageState {
         throw IllegalArgumentException("hex: ${e.message}", e)
     }
 
+    private fun stripOuterFrame(bytes: ByteArray, format: LengthFormat): ByteArray {
+        if (format == LengthFormat.NONE) return bytes
+        val prefixBytes = when (format) {
+            LengthFormat.BCD -> 2
+            LengthFormat.ASCII -> 4
+            LengthFormat.BINARY -> 2
+            LengthFormat.NONE -> 0
+        }
+        require(bytes.size >= prefixBytes) {
+            "frame: need $prefixBytes bytes for $format length prefix, have ${bytes.size}"
+        }
+        val declared = when (format) {
+            LengthFormat.BCD -> cross.pda.codec.Bcd.decode(
+                bytes.copyOfRange(0, 2),
+                digits = 4,
+                padOnRight = true,
+            ).toInt()
+            LengthFormat.ASCII -> {
+                val text = String(bytes, 0, 4, Charsets.US_ASCII)
+                require(text.all { it in '0'..'9' }) {
+                    "frame: ASCII length prefix is not decimal digits: '$text'"
+                }
+                text.toInt()
+            }
+            LengthFormat.BINARY -> ((bytes[0].toInt() and 0xFF) shl 8) or
+                (bytes[1].toInt() and 0xFF)
+            LengthFormat.NONE -> error("unreachable")
+        }
+        val remaining = bytes.size - prefixBytes
+        require(remaining >= declared) {
+            "frame: declared $declared bytes, but only $remaining bytes remain after length prefix"
+        }
+        return bytes.copyOfRange(prefixBytes, prefixBytes + declared)
+    }
+
     private fun stripHeader(bytes: ByteArray, headerHex: String, autoStripTpdu: Boolean): ByteArray {
         val header = headerHex.trim()
         if (header.isNotEmpty()) {
@@ -160,6 +202,17 @@ object NacPageState {
 
     private fun isBcdByte(value: Int): Boolean =
         ((value ushr 4) and 0x0F) <= 9 && (value and 0x0F) <= 9
+
+    private fun applyHexLlVarOverride(
+        specs: Map<Int, BitSpec>,
+        hexLlVarBits: Boolean,
+    ): Map<Int, BitSpec> {
+        if (!hexLlVarBits) return specs
+        return specs.mapValues { (_, spec) ->
+            if (spec.lengthType == LengthType.FIXED) spec
+            else spec.copy(lengthEncoding = Encoding.BINARY)
+        }
+    }
 
     // ------------------------------------------------------------------------
     // Parsing: structured text -> Iso8583Message
