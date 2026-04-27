@@ -371,11 +371,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             recvLengthMode = newMode
                             profileId?.let { pid ->
                                 runCatching {
-                                    services.nacPageParamDao.setSingle(
-                                        paramId = pid,
-                                        name = NacPageParam.Key.RECV_LENGTH_MODE,
-                                        value = newMode.name,
-                                    )
+                                    services.nacPageParamDao.setRecvLengthMode(pid, newMode.name)
                                 }.onFailure {
                                     onLog(LogLevel.WARN, "Nac persist RecvLengthMode failed: ${it.message}")
                                 }
