@@ -33,6 +33,15 @@ class NacPageParamDaoTest : StringSpec({
                 saveLog = true,
                 usePlugin = true,
                 enableArqc = true,
+                bitName = true,
+                clientAuth = true,
+                closeAfterSend = true,
+                commType = "RS232",
+                enableSsl = true,
+                pluginId = "AllInPayPlugin",
+                tcpPort = 7788,
+                rs232Attr = 6,
+                rs232Port = 21,
             )
             dao.save(paramId = 7, snap = snap)
             dao.load(paramId = 7) shouldBe snap
@@ -196,6 +205,94 @@ class NacPageParamDaoTest : StringSpec({
             loaded.saveLog shouldBe true
             loaded.idleSeconds shouldBe 90
             loaded.infoHeader shouldBe "TPDU"
+        }
+    }
+
+    // ─── 9 BMI-native keys added by handoff §2 θ.2 ────────────────────
+    // The DAO must persist all 19 distinct names that ship in BMI.dmp on
+    // page=4 so an exported profile imports back into PDA byte-for-byte.
+
+    "Snapshot defaults match the BMI.dmp baseline (TCP, port 0, RS232 unset)" {
+        val s = NacPageParam.Snapshot()
+        s.bitName shouldBe false
+        s.clientAuth shouldBe false
+        s.closeAfterSend shouldBe false
+        s.commType shouldBe "TCP"
+        s.enableSsl shouldBe false
+        s.pluginId shouldBe ""
+        s.tcpPort shouldBe 0
+        s.rs232Attr shouldBe 0
+        s.rs232Port shouldBe -1
+    }
+
+    "save writes CommType=1 for TCP and 0 for RS232" {
+        Database.inMemory().use { db ->
+            val pageDao = PageParamDao(db)
+            val dao = NacPageParamDao(pageDao, db)
+            dao.save(7, NacPageParam.Snapshot(commType = "TCP"))
+            pageDao.findValue(NacPageParam.PAGE, 7, "CommType") shouldBe "1"
+            dao.save(8, NacPageParam.Snapshot(commType = "RS232"))
+            pageDao.findValue(NacPageParam.PAGE, 8, "CommType") shouldBe "0"
+        }
+    }
+
+    "load CommType=0 returns RS232; CommType=1 returns TCP" {
+        Database.inMemory().use { db ->
+            val pageDao = PageParamDao(db)
+            val dao = NacPageParamDao(pageDao, db)
+            pageDao.upsert(PageParam(NacPageParam.PAGE, 7, "CommType", "0"))
+            dao.load(7).commType shouldBe "RS232"
+            pageDao.upsert(PageParam(NacPageParam.PAGE, 8, "CommType", "1"))
+            dao.load(8).commType shouldBe "TCP"
+        }
+    }
+
+    "load missing CommType returns the Snapshot default (TCP)" {
+        Database.inMemory().use { db ->
+            val dao = NacPageParamDao(PageParamDao(db), db)
+            dao.load(7).commType shouldBe "TCP"
+        }
+    }
+
+    "load unknown CommType integer falls back to the Snapshot default (TCP)" {
+        Database.inMemory().use { db ->
+            val pageDao = PageParamDao(db)
+            val dao = NacPageParamDao(pageDao, db)
+            pageDao.upsert(PageParam(NacPageParam.PAGE, 7, "CommType", "9"))
+            dao.load(7).commType shouldBe "TCP"
+        }
+    }
+
+    "setSingle TcpPort updates only that key" {
+        Database.inMemory().use { db ->
+            val pageDao = PageParamDao(db)
+            val dao = NacPageParamDao(pageDao, db)
+            dao.save(7, NacPageParam.Snapshot(idleSeconds = 60, infoHeader = "X"))
+            dao.setSingle(7, NacPageParam.Key.TCP_PORT, "30000")
+            val loaded = dao.load(7)
+            loaded.tcpPort shouldBe 30000
+            loaded.idleSeconds shouldBe 60
+            loaded.infoHeader shouldBe "X"
+        }
+    }
+
+    "save preserves rs232Port=-1 sentinel (PDA convention for 'unset')" {
+        Database.inMemory().use { db ->
+            val pageDao = PageParamDao(db)
+            val dao = NacPageParamDao(pageDao, db)
+            dao.save(7, NacPageParam.Snapshot(rs232Port = -1))
+            pageDao.findValue(NacPageParam.PAGE, 7, "RS232Port") shouldBe "-1"
+            dao.load(7).rs232Port shouldBe -1
+        }
+    }
+
+    "save persists empty pluginId as empty string (PDA's 'no plugin' state)" {
+        Database.inMemory().use { db ->
+            val pageDao = PageParamDao(db)
+            val dao = NacPageParamDao(pageDao, db)
+            dao.save(7, NacPageParam.Snapshot(pluginId = ""))
+            pageDao.findValue(NacPageParam.PAGE, 7, "PluginID") shouldBe ""
+            dao.load(7).pluginId shouldBe ""
         }
     }
 

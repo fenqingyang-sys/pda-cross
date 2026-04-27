@@ -42,6 +42,23 @@ class NacPageParamDao(
                 ?: defaults.usePlugin,
             enableArqc = readBool(paramId, NacPageParam.Key.ENABLE_ARQC)
                 ?: defaults.enableArqc,
+            bitName = readBool(paramId, NacPageParam.Key.BIT_NAME)
+                ?: defaults.bitName,
+            clientAuth = readBool(paramId, NacPageParam.Key.CLIENT_AUTH)
+                ?: defaults.clientAuth,
+            closeAfterSend = readBool(paramId, NacPageParam.Key.CLOSE_AFTER_SEND)
+                ?: defaults.closeAfterSend,
+            commType = decodeCommType(paramId, defaults.commType),
+            enableSsl = readBool(paramId, NacPageParam.Key.ENABLE_SSL)
+                ?: defaults.enableSsl,
+            pluginId = readString(paramId, NacPageParam.Key.PLUGIN_ID)
+                ?: defaults.pluginId,
+            tcpPort = readInt(paramId, NacPageParam.Key.TCP_PORT)
+                ?: defaults.tcpPort,
+            rs232Attr = readInt(paramId, NacPageParam.Key.RS232_ATTR)
+                ?: defaults.rs232Attr,
+            rs232Port = readInt(paramId, NacPageParam.Key.RS232_PORT)
+                ?: defaults.rs232Port,
         )
     }
 
@@ -59,6 +76,15 @@ class NacPageParamDao(
             putBool(paramId, NacPageParam.Key.SAVE_LOG, snap.saveLog)
             putBool(paramId, NacPageParam.Key.USE_PLUGIN, snap.usePlugin)
             putBool(paramId, NacPageParam.Key.ENABLE_ARQC, snap.enableArqc)
+            putBool(paramId, NacPageParam.Key.BIT_NAME, snap.bitName)
+            putBool(paramId, NacPageParam.Key.CLIENT_AUTH, snap.clientAuth)
+            putBool(paramId, NacPageParam.Key.CLOSE_AFTER_SEND, snap.closeAfterSend)
+            putInt(paramId, NacPageParam.Key.COMM_TYPE, encodeCommType(snap.commType))
+            putBool(paramId, NacPageParam.Key.ENABLE_SSL, snap.enableSsl)
+            putString(paramId, NacPageParam.Key.PLUGIN_ID, snap.pluginId)
+            putInt(paramId, NacPageParam.Key.TCP_PORT, snap.tcpPort)
+            putInt(paramId, NacPageParam.Key.RS232_ATTR, snap.rs232Attr)
+            putInt(paramId, NacPageParam.Key.RS232_PORT, snap.rs232Port)
         }
     }
 
@@ -141,5 +167,24 @@ class NacPageParamDao(
         putBool(paramId, NacPageParam.Key.ASCII_LENGTH, mode == "ASCII")
         putBool(paramId, NacPageParam.Key.HEX_LLVAR_BITS, mode == "HEX")
         putBool(paramId, NacPageParam.Key.NO_LENGTH, mode == "NONE")
+    }
+
+    // ---- CommType int <-> String coding -------------------------------
+    // PDA stores CommType as an int (0 = RS232, 1 = TCP — observed in
+    // BMI.dmp). The Snapshot exposes it as a String so the UI segment
+    // selector ("TCP" / "RS232") doesn't have to know the wire format.
+
+    private fun decodeCommType(paramId: Int, default: String): String =
+        when (readInt(paramId, NacPageParam.Key.COMM_TYPE)) {
+            0 -> "RS232"
+            1 -> "TCP"
+            null -> default
+            else -> default // unknown int -> fall back, mirrors readBool's all-zero behaviour
+        }
+
+    private fun encodeCommType(value: String): Int = when (value) {
+        "RS232" -> 0
+        "TCP" -> 1
+        else -> 1 // default to TCP (32/32 BMI rows use TCP)
     }
 }
