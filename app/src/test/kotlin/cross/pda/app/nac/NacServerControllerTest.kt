@@ -277,6 +277,104 @@ class NacServerControllerTest : StringSpec({
         }
     }
 
+    "closeCurrentClient dispatches ClientClosed when a peer was actually closed" {
+        Database.inMemory().use { db ->
+            seed(db)
+            val controller = NacServerController(AppServices(db))
+            val seen = mutableListOf<NacResponderEvent>()
+            val unsubscribe = controller.subscribe { event ->
+                synchronized(seen) { seen.add(event) }
+            }
+            try {
+                controller.start(
+                    NacServerController.Config(paramId = PARAM, port = 0, frameSpec = frameSpec),
+                )
+                // Drive a real txn so activeClient gets registered before
+                // the close call — closeActiveClient returns false (and
+                // therefore ClientClosed is not dispatched) when nothing
+                // is registered. Mirrors the existing closeCurrentClient
+                // happy-path test setup.
+                val gotResponse = CountDownLatch(1)
+                val unsubResp = controller.subscribe { event ->
+                    if (event is NacResponderEvent.Response) gotResponse.countDown()
+                }
+                Socket().use { sock ->
+                    sock.connect(InetSocketAddress("127.0.0.1", controller.boundPort()), 2_000)
+                    sock.soTimeout = 2_000
+                    val req = Iso8583Packer.pack(
+                        Iso8583Message(
+                            mti = "0100",
+                            fields = mapOf(3 to "010000".toByteArray(Charsets.US_ASCII)),
+                        ),
+                        profile.fields,
+                        mtiEncoding = Encoding.BCD,
+                    )
+                    sock.getOutputStream().apply {
+                        write(FrameCodec.encode(req, frameSpec)); flush()
+                    }
+                    readOneFrame(sock, frameSpec)
+                    gotResponse.await(3, TimeUnit.SECONDS) shouldBe true
+                    unsubResp()
+
+                    controller.closeCurrentClient() shouldBe true
+                }
+                synchronized(seen) {
+                    seen.any { it is NacResponderEvent.ClientClosed } shouldBe true
+                }
+            } finally {
+                unsubscribe()
+                controller.stop()
+            }
+        }
+    }
+
+    "closeCurrentClient does NOT dispatch ClientClosed when no peer was connected" {
+        Database.inMemory().use { db ->
+            seed(db)
+            val controller = NacServerController(AppServices(db))
+            val seen = mutableListOf<NacResponderEvent>()
+            val unsubscribe = controller.subscribe { event ->
+                synchronized(seen) { seen.add(event) }
+            }
+            try {
+                controller.start(
+                    NacServerController.Config(paramId = PARAM, port = 0, frameSpec = frameSpec),
+                )
+                controller.closeCurrentClient() shouldBe false
+                synchronized(seen) {
+                    seen.any { it is NacResponderEvent.ClientClosed } shouldBe false
+                }
+            } finally {
+                unsubscribe()
+                controller.stop()
+            }
+        }
+    }
+
+    "stop dispatches ClientClosed before tearing the server down" {
+        Database.inMemory().use { db ->
+            seed(db)
+            val controller = NacServerController(AppServices(db))
+            val seen = mutableListOf<NacResponderEvent>()
+            val unsubscribe = controller.subscribe { event ->
+                synchronized(seen) { seen.add(event) }
+            }
+            try {
+                controller.start(
+                    NacServerController.Config(paramId = PARAM, port = 0, frameSpec = frameSpec),
+                )
+                controller.stop()
+                synchronized(seen) {
+                    seen.any { it is NacResponderEvent.ClientClosed } shouldBe true
+                }
+            } finally {
+                unsubscribe()
+                // stop is idempotent — extra call from finally is safe.
+                controller.stop()
+            }
+        }
+    }
+
     "updateResponderConfig(autoEnabled=false) silences subsequent replies" {
         Database.inMemory().use { db ->
             seed(db)

@@ -255,9 +255,18 @@ class NacServerController(private val services: AppServices) {
     /**
      * Close the listener. Safe to call from any thread; idempotent (a
      * second call is a no-op, including before any [start]).
+     *
+     * Emits a single [NacResponderEvent.ClientClosed] before tearing the
+     * server down so UI subscribers can drop the `Connected` pill in the
+     * same code path that handles operator-driven Close clicks.
      */
     fun stop() {
         val srv = server ?: return
+        // Fire ClientClosed before unsubscribing the logger so the SaveLog
+        // file records the lifecycle event too. Subscribers that fail
+        // here are swallowed by [dispatch] — same contract as every other
+        // event hand-off.
+        dispatch(NacResponderEvent.ClientClosed)
         server = null
         srv.stop()
         nacLoggerUnsub?.invoke()
@@ -299,8 +308,17 @@ class NacServerController(private val services: AppServices) {
      * and the next POS connection is accepted normally. Mirrors PDA
      * Close button (Dialog 134 control 1020). Returns `true` when a peer
      * was actually closed, `false` when none was connected.
+     *
+     * On a successful close, emits [NacResponderEvent.ClientClosed] so
+     * the UI's `Connected` pill flips off via the same subscriber path
+     * that flips it on (Request / Skipped). The UI click handler does
+     * not have to mutate `connected` itself — handoff §2 ε.
      */
-    fun closeCurrentClient(): Boolean = server?.closeActiveClient() ?: false
+    fun closeCurrentClient(): Boolean {
+        val closed = server?.closeActiveClient() ?: false
+        if (closed) dispatch(NacResponderEvent.ClientClosed)
+        return closed
+    }
 
     /**
      * Flip the Auto / ARQC switches without restarting the server.

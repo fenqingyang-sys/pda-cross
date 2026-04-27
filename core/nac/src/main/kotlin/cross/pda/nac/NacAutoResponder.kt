@@ -326,4 +326,13 @@ sealed class NacResponderEvent {
 
         override fun hashCode(): Int = 31 * reason.hashCode() + request.contentHashCode()
     }
+
+    /**
+     * Emitted when the active client connection has been closed — either
+     * by an operator pressing Close on the UI or by the listener being
+     * stopped while a peer was connected. Lets the UI's `Connected` pill
+     * derive entirely from controller events instead of manually writing
+     * `connected = false` in the click handler.
+     */
+    data object ClientClosed : NacResponderEvent()
 }

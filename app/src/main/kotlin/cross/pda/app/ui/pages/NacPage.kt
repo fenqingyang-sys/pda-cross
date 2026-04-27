@@ -352,6 +352,13 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         "Nac ARQC ${event.result::class.simpleName}",
                     )
                 }
+                NacResponderEvent.ClientClosed -> {
+                    // Single source of truth for the Connected pill.
+                    // Both operator-driven Close and listener Stop flow
+                    // through here so the click handler never has to
+                    // mutate `connected` itself (handoff §2 ε).
+                    connected = false
+                }
             }
         }
         onDispose { unsub() }
@@ -724,8 +731,9 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         // Mirrors PDA Close button (1020): only the per-client
                         // socket is dropped; the listener stays bound so the
                         // next POS connection is accepted normally.
+                        // The pill flip is handled by the ClientClosed event
+                        // dispatched from the controller — handoff §2 ε.
                         if (nacController.closeCurrentClient()) {
-                            connected = false
                             onLog(LogLevel.INFO, "Nac client closed (listener still bound)")
                         } else {
                             onLog(LogLevel.WARN, "Nac Close: no active client")
