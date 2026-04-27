@@ -203,9 +203,13 @@ object Iso8583Packer {
      * a leading '0' before BCD-packing. This matches the "length 123 ->
      * 0x01 0x23" convention in the spec.
      *
-     * BINARY prefixes are raw big-endian bytes: 1 byte for LLVAR (0..255),
-     * 2 bytes for LLLVAR (0..65535). LLLLVAR / LLLLLVAR with BINARY are
-     * rejected at construction by [BitSpec.init].
+     * BINARY prefixes are raw big-endian bytes:
+     *   - LLVAR    -> 1 byte  (0..255)
+     *   - LLLVAR   -> 2 bytes (0..65535)
+     *   - LLLLVAR  -> 2 bytes (0..65535)
+     *   - LLLLLVAR -> 3 bytes (0..16777215)
+     * The 2-byte case covers both LLLVAR (max 999) and LLLLVAR (max 9999)
+     * with margin; the 3-byte LLLLLVAR case covers max 99999.
      */
     private fun encodeLengthPrefix(length: Int, width: Int, encoding: Encoding): ByteArray {
         val digitString = length.toString().padStart(width, '0')
@@ -225,12 +229,22 @@ object Iso8583Packer {
                     // already keeps us within the byte's range.
                     byteArrayOf(length.toByte())
                 }
-                3 -> {
-                    // LLLVAR: 2 bytes big-endian, 0..65535. LLLVAR_MAX_LENGTH=999 fits.
+                3, 4 -> {
+                    // LLLVAR / LLLLVAR: 2 bytes big-endian, 0..65535. The
+                    // packer's natural-length check (max 999 / 9999) fits.
                     byteArrayOf(((length ushr 8) and 0xFF).toByte(), (length and 0xFF).toByte())
                 }
+                5 -> {
+                    // LLLLLVAR: 3 bytes big-endian, 0..16777215. The
+                    // natural-length check (max 99999) fits.
+                    byteArrayOf(
+                        ((length ushr 16) and 0xFF).toByte(),
+                        ((length ushr 8) and 0xFF).toByte(),
+                        (length and 0xFF).toByte(),
+                    )
+                }
                 else -> throw IllegalArgumentException(
-                    "lengthEncoding=BINARY only supported for LLVAR/LLLVAR, got width=$width"
+                    "lengthEncoding=BINARY: unsupported decimal width=$width"
                 )
             }
         }

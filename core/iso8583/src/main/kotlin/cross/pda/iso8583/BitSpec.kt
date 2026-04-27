@@ -95,14 +95,13 @@ data class BitSpec(
                 "BINARY encoding only valid for DataType.B, got $dataType"
             }
         }
-        // BINARY length encoding is supported for LLVAR (1 byte, 0..255) and
-        // LLLVAR (2 byte big-endian, 0..65535) — see Iso8583Unpacker. LLLLVAR
-        // and LLLLLVAR keep the throw path because the PDA never uses BINARY
-        // for those wider prefixes.
-        if (lengthType == LengthType.LLLLVAR || lengthType == LengthType.LLLLLVAR) {
-            require(lengthEncoding != Encoding.BINARY) {
-                "lengthEncoding=BINARY is not supported for $lengthType; use BCD or ASCII"
-            }
-        }
+        // BINARY length encoding widths (big-endian raw bytes):
+        //   LLVAR    -> 1 byte  (0..255)
+        //   LLLVAR   -> 2 bytes (0..65535)
+        //   LLLLVAR  -> 2 bytes (0..65535) — wider than the 9999 max, no overflow risk
+        //   LLLLLVAR -> 3 bytes (0..16777215) — covers the 99999 max with margin
+        // PDA itself never emits BINARY length for the wider prefixes, but the
+        // codec accepts them so a third-party host that does (or a future
+        // PDA build that adopts it) round-trips correctly.
     }
 }

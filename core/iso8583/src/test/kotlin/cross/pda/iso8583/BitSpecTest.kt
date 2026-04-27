@@ -171,28 +171,28 @@ class BitSpecTest : StringSpec({
         spec.lengthEncoding shouldBe Encoding.BINARY
     }
 
-    "rejects BINARY lengthEncoding on LLLLVAR" {
-        shouldThrow<IllegalArgumentException> {
-            BitSpec(
-                dataType = DataType.ANS,
-                lengthType = LengthType.LLLLVAR,
-                maxLength = 9999,
-                dataEncoding = Encoding.ASCII,
-                lengthEncoding = Encoding.BINARY,
-            )
-        }
+    "accepts BINARY lengthEncoding on LLLLVAR (2-byte BE prefix, 0..65535)" {
+        // Updated from "rejects" once the codec gained support for the wider
+        // BINARY prefixes — see Iso8583LongLengthTest's LLLLVAR BINARY cases.
+        val spec = BitSpec(
+            dataType = DataType.B,
+            lengthType = LengthType.LLLLVAR,
+            maxLength = 9999,
+            dataEncoding = Encoding.BINARY,
+            lengthEncoding = Encoding.BINARY,
+        )
+        spec.lengthEncoding shouldBe Encoding.BINARY
     }
 
-    "rejects BINARY lengthEncoding on LLLLLVAR" {
-        shouldThrow<IllegalArgumentException> {
-            BitSpec(
-                dataType = DataType.B,
-                lengthType = LengthType.LLLLLVAR,
-                maxLength = 99999,
-                dataEncoding = Encoding.BINARY,
-                lengthEncoding = Encoding.BINARY,
-            )
-        }
+    "accepts BINARY lengthEncoding on LLLLLVAR (3-byte BE prefix, 0..16777215)" {
+        val spec = BitSpec(
+            dataType = DataType.B,
+            lengthType = LengthType.LLLLLVAR,
+            maxLength = 99999,
+            dataEncoding = Encoding.BINARY,
+            lengthEncoding = Encoding.BINARY,
+        )
+        spec.lengthEncoding shouldBe Encoding.BINARY
     }
 
     "ignores lengthEncoding=BINARY nonsense check when the field is FIXED" {

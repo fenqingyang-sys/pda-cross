@@ -155,17 +155,13 @@ object Iso8583Unpacker {
     private fun llllvarWireBytes(enc: Encoding): Int = when (enc) {
         Encoding.BCD -> 2      // 4 BCD digits in 2 bytes (digit string is already even-width; no nibble padding)
         Encoding.ASCII -> 4    // 4 ASCII digits in 4 bytes
-        Encoding.BINARY -> throw IllegalArgumentException(
-            "LLLLVAR lengthEncoding=BINARY is not supported"
-        )
+        Encoding.BINARY -> 2   // 2 raw bytes big-endian, 0..65535 (covers 9999 max with margin)
     }
 
     private fun lllllvarWireBytes(enc: Encoding): Int = when (enc) {
         Encoding.BCD -> 3      // 6 BCD digits in 3 bytes (leading zero nibble)
         Encoding.ASCII -> 5    // 5 ASCII digits in 5 bytes
-        Encoding.BINARY -> throw IllegalArgumentException(
-            "LLLLLVAR lengthEncoding=BINARY is not supported"
-        )
+        Encoding.BINARY -> 3   // 3 raw bytes big-endian, 0..16777215 (covers 99999 max with margin)
     }
 
     /**
@@ -207,7 +203,8 @@ object Iso8583Unpacker {
             }
             Encoding.BINARY -> {
                 // Big-endian raw bytes: each byte contributes 8 bits to the
-                // length value. wireBytes is 1 (LLVAR) or 2 (LLLVAR).
+                // length value. wireBytes is 1 (LLVAR), 2 (LLLVAR / LLLLVAR),
+                // or 3 (LLLLLVAR).
                 var v = 0
                 for (i in 0 until wireBytes) {
                     v = (v shl 8) or (slice[i].toInt() and 0xFF)

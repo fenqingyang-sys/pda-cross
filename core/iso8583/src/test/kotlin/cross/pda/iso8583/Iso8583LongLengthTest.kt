@@ -205,6 +205,94 @@ class Iso8583LongLengthTest : StringSpec({
         bytes.copyOfRange(prefixOffset, prefixOffset + 3) shouldBe Hex.decode("099999")
     }
 
+    // ---- LLLLVAR BINARY length encoding (2 bytes big-endian, 0..65535) -------
+
+    "LLLLVAR BINARY prefix uses 2 bytes big-endian (length 0x1234)" {
+        val specs = mapOf(
+            99 to BitSpec(DataType.B, LengthType.LLLLVAR, 9999, Encoding.BINARY, Encoding.BINARY),
+        )
+        val payload = ByteArray(0x1234) { (it and 0xFF).toByte() }
+        val msg = Iso8583Message(
+            mti = "0200",
+            fields = mapOf(99 to payload),
+        )
+        val bytes = Iso8583Packer.pack(msg, specs)
+        val prefixOffset = 2 + 16 // bit 99 -> secondary bitmap -> 16 bytes
+        bytes.copyOfRange(prefixOffset, prefixOffset + 2) shouldBe Hex.decode("1234")
+    }
+
+    "LLLLVAR + B + BINARY length roundtrips at 4660 bytes" {
+        val specs = mapOf(
+            99 to BitSpec(DataType.B, LengthType.LLLLVAR, 9999, Encoding.BINARY, Encoding.BINARY),
+        )
+        val payload = ByteArray(4660) { (it and 0xFF).toByte() } // 0x1234
+        val msg = Iso8583Message(
+            mti = "0200",
+            fields = mapOf(99 to payload),
+        )
+        val bytes = Iso8583Packer.pack(msg, specs)
+        Iso8583Unpacker.unpack(bytes, specs) shouldBe msg
+    }
+
+    "LLLLVAR BINARY at full-width max length pins 0x27 0x0F (9999)" {
+        val specs = mapOf(
+            99 to BitSpec(DataType.B, LengthType.LLLLVAR, 9999, Encoding.BINARY, Encoding.BINARY),
+        )
+        val payload = ByteArray(9999) { 0x00 }
+        val msg = Iso8583Message(
+            mti = "0200",
+            fields = mapOf(99 to payload),
+        )
+        val bytes = Iso8583Packer.pack(msg, specs)
+        val prefixOffset = 2 + 16
+        bytes.copyOfRange(prefixOffset, prefixOffset + 2) shouldBe Hex.decode("270F")
+    }
+
+    // ---- LLLLLVAR BINARY length encoding (3 bytes big-endian, 0..16777215) ---
+
+    "LLLLLVAR BINARY prefix uses 3 bytes big-endian (length 0x012345)" {
+        // 0x012345 = 74565 — over 0xFFFF so the high byte is non-zero,
+        // proving the encoder uses all three prefix bytes (not just two).
+        val specs = mapOf(
+            99 to BitSpec(DataType.B, LengthType.LLLLLVAR, 99999, Encoding.BINARY, Encoding.BINARY),
+        )
+        val payload = ByteArray(74565) { (it and 0xFF).toByte() }
+        val msg = Iso8583Message(
+            mti = "0200",
+            fields = mapOf(99 to payload),
+        )
+        val bytes = Iso8583Packer.pack(msg, specs)
+        val prefixOffset = 2 + 16
+        bytes.copyOfRange(prefixOffset, prefixOffset + 3) shouldBe Hex.decode("012345")
+    }
+
+    "LLLLLVAR + B + BINARY length roundtrips at 50000 bytes" {
+        val specs = mapOf(
+            99 to BitSpec(DataType.B, LengthType.LLLLLVAR, 99999, Encoding.BINARY, Encoding.BINARY),
+        )
+        val payload = ByteArray(50_000) { (it and 0xFF).toByte() }
+        val msg = Iso8583Message(
+            mti = "0200",
+            fields = mapOf(99 to payload),
+        )
+        val bytes = Iso8583Packer.pack(msg, specs)
+        Iso8583Unpacker.unpack(bytes, specs) shouldBe msg
+    }
+
+    "LLLLLVAR BINARY at full-width max length pins 0x01 0x86 0x9F (99999)" {
+        val specs = mapOf(
+            99 to BitSpec(DataType.B, LengthType.LLLLLVAR, 99999, Encoding.BINARY, Encoding.BINARY),
+        )
+        val payload = ByteArray(99_999) { 0x00 }
+        val msg = Iso8583Message(
+            mti = "0200",
+            fields = mapOf(99 to payload),
+        )
+        val bytes = Iso8583Packer.pack(msg, specs)
+        val prefixOffset = 2 + 16
+        bytes.copyOfRange(prefixOffset, prefixOffset + 3) shouldBe Hex.decode("01869F")
+    }
+
     // ---- Mixed LL / LLL / LLLL / LLLLL in a single message -------------------
 
     "message mixing LL / LLL / LLLL / LLLLL length prefixes roundtrips" {
