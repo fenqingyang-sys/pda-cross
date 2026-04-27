@@ -285,6 +285,9 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     var setPluginOpen by remember { mutableStateOf(false) }
     var bitDataOpenForDataId by remember { mutableStateOf<Int?>(null) }
     var bitDataOpenForName by remember { mutableStateOf("") }
+    // Non-null while SetDataModal is open in picker mode for the rule at
+    // this index. Drives both pickerMode and the re-open-SetRuleModal flow.
+    var dataPickerForRuleIdx by remember { mutableStateOf<Int?>(null) }
 
     // --- Modal data state (rsp rule / data / bitdata DAOs land in Phase 2) -
     var rspRulesVersion by remember { mutableStateOf(0) }
@@ -309,6 +312,12 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     }
     val bitDataRowsByDataId = remember { mutableStateMapOf<Int, MutableList<BitDataRow>>() }
     val availableBits: List<Int> = remember(profile) { profile.fields.keys.sorted() }
+    // Lookup table for the Response Rule modal — resolves numeric rsp ids
+    // back to their RuleData display name. Recomputed when the underlying
+    // list changes; toList() forces a snapshot so remember() can observe it.
+    val ruleDataNameById: Map<Int, String> = remember(ruleDatas.toList()) {
+        ruleDatas.associate { it.id to it.name }
+    }
 
     // --- Connection footer state ----------------------------------------
     var transport by remember { mutableStateOf("tcp") } // "tcp" | "rs232"
@@ -1087,6 +1096,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 onDismiss = { setRuleOpen = false },
                 rules = rspRules,
                 availableBits = availableBits,
+                ruleDataNameById = ruleDataNameById,
                 onAdd = {
                     profileId?.let { pid ->
                         val blank = ResponseRule(msg = "", proc = "")
@@ -1141,13 +1151,47 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         }
                     }
                 },
-                onPick = { /* TODO: apply rule to send pane */ },
+                onPick = { idx ->
+                    // Hide SetRuleModal but keep its surrounding state alive,
+                    // open SetDataModal in picker mode for the chosen row.
+                    dataPickerForRuleIdx = idx
+                    setRuleOpen = false
+                    setDataOpen = true
+                },
             )
         }
         if (setDataOpen) {
             SetDataModal(
-                onDismiss = { setDataOpen = false },
+                onDismiss = {
+                    // If we got here from the rule modal (picker mode),
+                    // bounce back instead of just closing — the operator
+                    // expects the rule list to still be on screen.
+                    if (dataPickerForRuleIdx != null) {
+                        dataPickerForRuleIdx = null
+                        setDataOpen = false
+                        setRuleOpen = true
+                    } else {
+                        setDataOpen = false
+                    }
+                },
                 rules = ruleDatas,
+                pickerMode = dataPickerForRuleIdx != null,
+                onPickEntry = { id ->
+                    val ruleIdx = dataPickerForRuleIdx ?: return@SetDataModal
+                    if (ruleIdx in rspRules.indices) {
+                        val updated = rspRules[ruleIdx].copy(rsp = id.toString())
+                        profileId?.let { pid ->
+                            // Only `rsp` changed — key columns (msg/proc/bit/crit/off)
+                            // are untouched, so a single upsert is enough.
+                            runCatching { services.rspRuleDao.upsert(updated.toStorage(pid)) }
+                                .onSuccess { rspRules[ruleIdx] = updated }
+                                .onFailure { onLog(LogLevel.ERROR, "RspRule pick failed: ${it.message}") }
+                        }
+                    }
+                    dataPickerForRuleIdx = null
+                    setDataOpen = false
+                    setRuleOpen = true
+                },
                 onNew = {
                     profileId?.let { pid ->
                         runCatching {

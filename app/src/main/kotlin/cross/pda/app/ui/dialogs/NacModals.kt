@@ -622,10 +622,11 @@ fun SetRuleModal(
     onDismiss: () -> Unit,
     rules: List<ResponseRule>,
     availableBits: List<Int>,
+    ruleDataNameById: Map<Int, String>,
     onAdd: () -> Unit,
     onUpdate: (index: Int, rule: ResponseRule) -> Unit,
     onDelete: (index: Int) -> Unit,
-    onPick: (rule: ResponseRule) -> Unit,
+    onPick: (ruleIndex: Int) -> Unit,
 ) {
     val c = pdaColors()
     PdaModal(
@@ -697,9 +698,10 @@ fun SetRuleModal(
                             rule = rule,
                             even = i % 2 == 0,
                             availableBits = availableBits,
+                            ruleDataNameById = ruleDataNameById,
                             onUpdate = { updated -> onUpdate(i, updated) },
                             onDelete = { onDelete(i) },
-                            onPick = { onPick(rule) },
+                            onPick = { onPick(i) },
                         )
                     }
                 }
@@ -713,6 +715,7 @@ private fun EditableRuleRow(
     rule: ResponseRule,
     even: Boolean,
     availableBits: List<Int>,
+    ruleDataNameById: Map<Int, String>,
     onUpdate: (ResponseRule) -> Unit,
     onDelete: () -> Unit,
     onPick: () -> Unit,
@@ -743,7 +746,7 @@ private fun EditableRuleRow(
         EditableCell(rule.len, Modifier.width(46.dp)) { onUpdate(rule.copy(len = it)) }
         EditableCell(rule.crit, Modifier.width(78.dp)) { onUpdate(rule.copy(crit = it)) }
         EditableCell(rule.value, Modifier.width(150.dp)) { onUpdate(rule.copy(value = it)) }
-        EditableCell(rule.rsp, Modifier.weight(1f)) { onUpdate(rule.copy(rsp = it)) }
+        ResponseDataCell(rsp = rule.rsp, ruleDataNameById = ruleDataNameById, modifier = Modifier.weight(1f))
         Box(
             Modifier.width(36.dp).fillMaxHeight().clickable { onPick() },
             contentAlignment = Alignment.Center,
@@ -765,6 +768,42 @@ private fun EditableRuleRow(
     androidx.compose.material3.HorizontalDivider(color = c.hairline2, thickness = 1.dp)
 }
 
+// Read-only display for ResponseRule.rsp. The raw column stores either a
+// numeric RuleData id ("33") or, on legacy data, free-form text. We resolve
+// numeric ids to their RuleData.name; missing ids surface in red so the
+// operator can spot dangling references instead of silently showing a number.
+@Composable
+private fun ResponseDataCell(
+    rsp: String,
+    ruleDataNameById: Map<Int, String>,
+    modifier: Modifier = Modifier,
+) {
+    val c = pdaColors()
+    val trimmed = rsp.trim()
+    val asId = trimmed.toIntOrNull()
+    val (text, color) = when {
+        trimmed.isEmpty() -> "(none)" to c.ink4
+        asId != null -> ruleDataNameById[asId]?.let { it to c.ink }
+            ?: ("#$asId (missing)" to c.red)
+        else -> trimmed to c.ink
+    }
+    Box(
+        modifier
+            .fillMaxHeight()
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = text,
+            color = color,
+            fontSize = 11.5f.sp,
+            fontFamily = pdaFonts().mono,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 // ─────────────────────────────────────────────────────────────────────────
 // Modal #3 — Rule Data list (data-driven editable name list)
 // ─────────────────────────────────────────────────────────────────────────
@@ -778,6 +817,8 @@ fun SetDataModal(
     onOpen: (id: Int) -> Unit,
     onDelete: (id: Int) -> Unit,
     onRename: (id: Int, newName: String) -> Unit,
+    pickerMode: Boolean = false,
+    onPickEntry: ((id: Int) -> Unit)? = null,
 ) {
     val c = pdaColors()
     var selected by remember { mutableStateOf<Int?>(null) }
@@ -795,14 +836,29 @@ fun SetDataModal(
             )
         },
         footer = {
-            Text("Click a row to highlight, ··· to configure fields", fontSize = 11.5f.sp, color = c.ink3)
+            Text(
+                text = if (pickerMode) {
+                    "Click a row to select, then Accept to apply to the rule"
+                } else {
+                    "Click a row to highlight, ··· to configure fields"
+                },
+                fontSize = 11.5f.sp,
+                color = c.ink3,
+            )
             Box(Modifier.weight(1f))
             PdaBtn(label = "Cancel", onClick = onDismiss, size = PdaBtnSize.Small)
             PdaBtn(
                 label = "Accept",
-                onClick = onDismiss,
+                onClick = {
+                    if (pickerMode) {
+                        selected?.let { onPickEntry?.invoke(it) }
+                    } else {
+                        onDismiss()
+                    }
+                },
                 size = PdaBtnSize.Small,
                 variant = PdaBtnVariant.Primary,
+                enabled = !pickerMode || selected != null,
                 leadingIcon = { Icon(Icons.Outlined.Check, null, Modifier.size(12.dp)) },
             )
         },
@@ -814,8 +870,10 @@ fun SetDataModal(
             ) {
                 TableTh("ID", Modifier.width(70.dp), alignment = Alignment.CenterEnd)
                 TableTh("Name", Modifier.weight(1f))
-                Box(Modifier.width(24.dp))
-                Box(Modifier.width(36.dp))
+                if (!pickerMode) {
+                    Box(Modifier.width(24.dp))
+                    Box(Modifier.width(36.dp))
+                }
             }
             androidx.compose.material3.HorizontalDivider(color = c.hairline, thickness = 1.dp)
             if (rules.isEmpty()) {
@@ -869,28 +927,30 @@ fun SetDataModal(
                                 modifier = Modifier.weight(1f),
                                 mono = false,
                             ) { newName -> onRename(item.id, newName) }
-                            Box(
-                                Modifier
-                                    .width(24.dp)
-                                    .fillMaxHeight()
-                                    .clickable { onDelete(item.id) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    Icons.Outlined.Delete,
-                                    contentDescription = "Delete entry",
-                                    tint = c.ink4,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            }
-                            Box(
-                                Modifier
-                                    .width(36.dp)
-                                    .fillMaxHeight()
-                                    .clickable { onOpen(item.id) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text("···", color = c.ink4, fontSize = 12.sp)
+                            if (!pickerMode) {
+                                Box(
+                                    Modifier
+                                        .width(24.dp)
+                                        .fillMaxHeight()
+                                        .clickable { onDelete(item.id) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Delete,
+                                        contentDescription = "Delete entry",
+                                        tint = c.ink4,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                                Box(
+                                    Modifier
+                                        .width(36.dp)
+                                        .fillMaxHeight()
+                                        .clickable { onOpen(item.id) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("···", color = c.ink4, fontSize = 12.sp)
+                                }
                             }
                         }
                         androidx.compose.material3.HorizontalDivider(color = c.hairline2, thickness = 1.dp)
