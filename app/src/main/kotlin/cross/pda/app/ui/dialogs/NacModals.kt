@@ -1789,3 +1789,153 @@ private fun EditableAcKeyRow(
     }
     androidx.compose.material3.HorizontalDivider(color = c.hairline2, thickness = 1.dp)
 }
+
+// ─────────────────────────────────────────────────────────────────────────
+// Modal — Set ARQC Factor (right-click menu Set Factor)
+// ─────────────────────────────────────────────────────────────────────────
+
+/**
+ * Working copy of one `t_arqc_factor` row used inside [SetFactorModal] so
+ * the user can hold half-typed values without forcing a numeric `type`
+ * conversion until Save. Mirrors [AcKeyDraft] — `paramId` is filled in by
+ * the caller after [SetFactorModal]'s `onSave` returns, so the modal
+ * itself never needs to know which profile it belongs to.
+ */
+data class ArqcFactorDraft(
+    val item: String = "",
+    val value: String = "",
+    val type: String = "0",
+)
+
+@Composable
+fun SetFactorModal(
+    profileName: String,
+    initial: List<cross.pda.storage.ArqcFactor>,
+    onDismiss: () -> Unit,
+    onSave: (List<cross.pda.storage.ArqcFactor>) -> Unit,
+) {
+    val c = pdaColors()
+    val rows = remember {
+        initial.map { ArqcFactorDraft(it.item, it.value, it.type.toString()) }
+            .toMutableStateList()
+    }
+    PdaModal(
+        onDismiss = onDismiss,
+        title = "Set ARQC Factor - [$profileName]",
+        sub = "${rows.size} factors",
+        width = 820.dp,
+        headerExtra = {
+            PdaBtn(
+                label = "Add Factor",
+                onClick = { rows.add(ArqcFactorDraft()) },
+                size = PdaBtnSize.Small,
+                leadingIcon = { Icon(Icons.Outlined.Add, null, Modifier.size(12.dp)) },
+            )
+        },
+        footer = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Outlined.Info, null, tint = c.ink3, modifier = Modifier.size(11.dp))
+                Text(
+                    "Item is the factor name (e.g. Amount, ATC); Type is the per-row formatting flag",
+                    fontSize = 11.5f.sp,
+                    color = c.ink3,
+                )
+            }
+            Box(Modifier.weight(1f))
+            PdaBtn(label = "Cancel", onClick = onDismiss, size = PdaBtnSize.Small)
+            PdaBtn(
+                label = "Save",
+                onClick = {
+                    // Drop blank-item rows (left empty after Add); non-numeric
+                    // `type` falls back to 0 to match SetAcKeyModal's
+                    // "skip bad rows, save the rest" convention.
+                    val saved = rows
+                        .filter { it.item.isNotBlank() }
+                        .map { d ->
+                            cross.pda.storage.ArqcFactor(
+                                paramId = 0,
+                                item = d.item.trim(),
+                                value = d.value,
+                                type = d.type.trim().toIntOrNull() ?: 0,
+                            )
+                        }
+                    onSave(saved)
+                },
+                size = PdaBtnSize.Small,
+                variant = PdaBtnVariant.Primary,
+                leadingIcon = { Icon(Icons.Outlined.Check, null, Modifier.size(12.dp)) },
+            )
+        },
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().background(c.surface2).height(34.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TableTh("Item", Modifier.width(220.dp), color = c.accentText)
+                TableTh("Value", Modifier.weight(1f), color = c.accentText)
+                TableTh("Type", Modifier.width(80.dp), color = c.tagTemplate)
+                Box(Modifier.width(28.dp))
+            }
+            androidx.compose.material3.HorizontalDivider(color = c.hairline, thickness = 1.dp)
+            if (rows.isEmpty()) {
+                Box(
+                    Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "No factors yet — click Add Factor to create one",
+                        fontSize = 12.sp,
+                        color = c.ink4,
+                    )
+                }
+            } else {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    itemsIndexed(rows) { i, row ->
+                        EditableArqcFactorRow(
+                            row = row,
+                            even = i % 2 == 0,
+                            onUpdate = { rows[i] = it },
+                            onDelete = { rows.removeAt(i) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditableArqcFactorRow(
+    row: ArqcFactorDraft,
+    even: Boolean,
+    onUpdate: (ArqcFactorDraft) -> Unit,
+    onDelete: () -> Unit,
+) {
+    val c = pdaColors()
+    val bg = if (even) c.surface else c.surface2
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(bg)
+            .height(34.dp)
+            .padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        EditableCell(row.item, Modifier.width(220.dp)) { onUpdate(row.copy(item = it)) }
+        EditableCell(row.value, Modifier.weight(1f)) { onUpdate(row.copy(value = it)) }
+        EditableCell(row.type, Modifier.width(80.dp)) { onUpdate(row.copy(type = it)) }
+        Box(
+            Modifier.width(28.dp).fillMaxHeight().clickable { onDelete() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.Delete,
+                contentDescription = "Delete factor",
+                tint = c.ink4,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+    }
+    androidx.compose.material3.HorizontalDivider(color = c.hairline2, thickness = 1.dp)
+}
