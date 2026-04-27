@@ -25,12 +25,12 @@ data class DecodedFrame(val header: ByteArray, val payload: ByteArray) {
 }
 
 /**
- * Codec for the outer NAC frame: `[header][length][payload]`.
+ * Codec for the outer NAC frame: `[length][header][payload]`.
  *
  * - Length counts only the payload, never the header or the length prefix.
  * - BCD length is fixed at 2 bytes (4 packed decimal digits, 0..9999).
  * - ASCII length is fixed at 4 bytes (4 decimal digits, 0..9999).
- * - BINARY length is fixed at 1 byte (raw big-endian, 0..255).
+ * - BINARY length is fixed at 2 bytes (raw big-endian, 0..65535).
  * - [LengthFormat.NONE] emits/reads no length prefix.
  *
  * See reports/12 §4 for the spec this implements.
@@ -40,8 +40,8 @@ object FrameCodec {
     /** Upper bound imposed by the 4-digit length prefix on both BCD and ASCII formats. */
     private const val MAX_PAYLOAD = 9999
 
-    /** Upper bound imposed by the 1-byte BINARY length prefix. */
-    private const val MAX_BINARY_PAYLOAD = 255
+    /** Upper bound imposed by the 2-byte BINARY length prefix. */
+    private const val MAX_BINARY_PAYLOAD = 65_535
 
     /** Wrap [payload] into a NAC frame per [spec]. */
     fun encode(payload: ByteArray, spec: FrameSpec): ByteArray {
@@ -58,35 +58,22 @@ object FrameCodec {
             LengthFormat.NONE -> ByteArray(0)
             LengthFormat.BCD -> encodeBcdLength(payload.size)
             LengthFormat.ASCII -> encodeAsciiLength(payload.size)
-            LengthFormat.BINARY -> byteArrayOf(payload.size.toByte())
+            LengthFormat.BINARY -> byteArrayOf(
+                ((payload.size ushr 8) and 0xFF).toByte(),
+                (payload.size and 0xFF).toByte(),
+            )
         }
         val out = ByteArray(spec.header.size + lengthBytes.size + payload.size)
         var offset = 0
-        spec.header.copyInto(out, offset); offset += spec.header.size
         lengthBytes.copyInto(out, offset); offset += lengthBytes.size
+        spec.header.copyInto(out, offset); offset += spec.header.size
         payload.copyInto(out, offset)
         return out
     }
 
     /** Parse [frame] back into header + payload per [spec]. */
     fun decode(frame: ByteArray, spec: FrameSpec): DecodedFrame {
-        // 1. Header: strip and verify if spec declares one.
         var cursor = 0
-        val header: ByteArray = if (spec.header.isNotEmpty()) {
-            if (frame.size < spec.header.size) {
-                throw FrameException.TooShort(expected = spec.header.size, actual = frame.size)
-            }
-            val actual = frame.copyOfRange(0, spec.header.size)
-            if (!actual.contentEquals(spec.header)) {
-                throw FrameException.HeaderMismatch(expected = spec.header, actual = actual)
-            }
-            cursor = spec.header.size
-            actual
-        } else {
-            ByteArray(0)
-        }
-
-        // 2. Length prefix: decode if the format demands one.
         val declaredLength: Int = when (spec.lengthFormat) {
             LengthFormat.NONE -> frame.size - cursor
             LengthFormat.BCD -> {
@@ -106,28 +93,52 @@ object FrameCodec {
                 len
             }
             LengthFormat.BINARY -> {
-                if (frame.size - cursor < 1) {
-                    throw FrameException.TooShort(expected = cursor + 1, actual = frame.size)
+                if (frame.size - cursor < 2) {
+                    throw FrameException.TooShort(expected = cursor + 2, actual = frame.size)
                 }
-                val len = frame[cursor].toInt() and 0xFF
-                cursor += 1
+                val len =
+                    ((frame[cursor].toInt() and 0xFF) shl 8) or
+                        (frame[cursor + 1].toInt() and 0xFF)
+                cursor += 2
                 len
             }
         }
 
-        // 3. Payload: for BCD/ASCII the declared length must match remaining
-        // bytes exactly. NONE has no prefix to check against (declaredLength
-        // was set to the remainder above), so the bounds check is skipped.
+        // 2. Header: strip and verify if spec declares one. With a length
+        // prefix present the header sits between length and payload.
+        val header: ByteArray = if (spec.header.isNotEmpty()) {
+            if (frame.size - cursor < spec.header.size) {
+                throw FrameException.TooShort(expected = cursor + spec.header.size, actual = frame.size)
+            }
+            val actual = frame.copyOfRange(cursor, cursor + spec.header.size)
+            if (!actual.contentEquals(spec.header)) {
+                throw FrameException.HeaderMismatch(expected = spec.header, actual = actual)
+            }
+            cursor += spec.header.size
+            actual
+        } else {
+            ByteArray(0)
+        }
+
+        // 3. Payload: for BCD/ASCII/BINARY the declared length must match
+        // remaining bytes exactly. NONE has no prefix to check against
+        // (declaredLength was set to the remainder above), so the bounds
+        // check is skipped.
+        val payloadLength = if (spec.lengthFormat == LengthFormat.NONE) {
+            frame.size - cursor
+        } else {
+            declaredLength
+        }
         val remaining = frame.size - cursor
         if (spec.lengthFormat != LengthFormat.NONE) {
-            if (declaredLength > remaining) {
-                throw FrameException.TooShort(expected = cursor + declaredLength, actual = frame.size)
+            if (payloadLength > remaining) {
+                throw FrameException.TooShort(expected = cursor + payloadLength, actual = frame.size)
             }
-            if (declaredLength < remaining) {
-                throw FrameException.LengthMismatch(declared = declaredLength, actual = remaining)
+            if (payloadLength < remaining) {
+                throw FrameException.LengthMismatch(declared = payloadLength, actual = remaining)
             }
         }
-        val payload = frame.copyOfRange(cursor, cursor + declaredLength)
+        val payload = frame.copyOfRange(cursor, cursor + payloadLength)
         return DecodedFrame(header = header, payload = payload)
     }
 

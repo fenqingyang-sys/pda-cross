@@ -139,6 +139,87 @@ class NacServerControllerTest : StringSpec({
         }
     }
 
+    "binary length + TPDU header wire order works for auto response and sendNow" {
+        Database.inMemory().use { db ->
+            seed(db)
+            val controller = NacServerController(AppServices(db))
+            val binaryHeaderSpec = FrameSpec(
+                LengthFormat.BINARY,
+                header = byteArrayOf(0x60, 0x00, 0x54, 0x03, 0x04),
+            )
+            try {
+                controller.start(
+                    NacServerController.Config(paramId = PARAM, port = 0, frameSpec = binaryHeaderSpec),
+                )
+                val requestPayload = Iso8583Packer.pack(
+                    Iso8583Message(
+                        mti = "0100",
+                        fields = mapOf(3 to "010000".toByteArray(Charsets.US_ASCII)),
+                    ),
+                    profile.fields,
+                    mtiEncoding = Encoding.BCD,
+                )
+                val requestWire = byteArrayOf(0x00, requestPayload.size.toByte()) +
+                    binaryHeaderSpec.header + requestPayload
+
+                Socket().use { sock ->
+                    sock.connect(InetSocketAddress("127.0.0.1", controller.boundPort()), 2_000)
+                    sock.soTimeout = 3_000
+                    sock.getOutputStream().apply { write(requestWire); flush() }
+
+                    val autoReplyPayload = readOneFrame(sock, binaryHeaderSpec)
+                    val autoReply = Iso8583Unpacker.unpack(autoReplyPayload, profile.fields, Encoding.BCD)
+                    autoReply.mti shouldBe "0110"
+                    autoReply.fields[3] shouldBe "010000".toByteArray(Charsets.US_ASCII)
+
+                    val pushed = byteArrayOf(0x30, 0x38, 0x31, 0x30)
+                    controller.sendNow(pushed).shouldBeInstanceOf<SendOutcome.Sent>()
+                    readOneFrame(sock, binaryHeaderSpec) shouldBe pushed
+                }
+            } finally {
+                controller.stop()
+            }
+        }
+    }
+
+    "legacy TPDU direct packet is tolerated in BINARY mode and still auto-responds" {
+        Database.inMemory().use { db ->
+            seed(db)
+            val controller = NacServerController(AppServices(db))
+            try {
+                controller.start(
+                    NacServerController.Config(
+                        paramId = PARAM,
+                        port = 0,
+                        frameSpec = FrameSpec(LengthFormat.BINARY),
+                    ),
+                )
+                val requestPayload = Iso8583Packer.pack(
+                    Iso8583Message(
+                        mti = "0100",
+                        fields = mapOf(3 to "010000".toByteArray(Charsets.US_ASCII)),
+                    ),
+                    profile.fields,
+                    mtiEncoding = Encoding.BCD,
+                )
+                val legacyDirect = byteArrayOf(0x60, 0x00, 0x00, 0x05, 0x55) + requestPayload
+
+                Socket().use { sock ->
+                    sock.connect(InetSocketAddress("127.0.0.1", controller.boundPort()), 2_000)
+                    sock.soTimeout = 3_000
+                    sock.getOutputStream().apply { write(legacyDirect); flush() }
+
+                    val replyPayload = readOneFrame(sock, FrameSpec(LengthFormat.BINARY))
+                    val reply = Iso8583Unpacker.unpack(replyPayload, profile.fields, Encoding.BCD)
+                    reply.mti shouldBe "0110"
+                    reply.fields[3] shouldBe "010000".toByteArray(Charsets.US_ASCII)
+                }
+            } finally {
+                controller.stop()
+            }
+        }
+    }
+
     "events surface to a registered subscriber on the worker thread" {
         Database.inMemory().use { db ->
             seed(db)
@@ -495,9 +576,6 @@ class NacServerControllerTest : StringSpec({
     companion object {
         fun readOneFrame(sock: Socket, spec: FrameSpec): ByteArray {
             val din = DataInputStream(sock.getInputStream())
-            val headerLen = spec.header.size
-            val headerBuf = ByteArray(headerLen)
-            if (headerLen > 0) din.readFully(headerBuf)
             val len = when (spec.lengthFormat) {
                 LengthFormat.BCD -> {
                     val buf = ByteArray(2); din.readFully(buf); bcdToInt(buf)
@@ -506,10 +584,14 @@ class NacServerControllerTest : StringSpec({
                     val buf = ByteArray(4); din.readFully(buf); String(buf, Charsets.US_ASCII).toInt()
                 }
                 LengthFormat.BINARY -> {
-                    val buf = ByteArray(1); din.readFully(buf); buf[0].toInt() and 0xFF
+                    val buf = ByteArray(2); din.readFully(buf)
+                    ((buf[0].toInt() and 0xFF) shl 8) or (buf[1].toInt() and 0xFF)
                 }
                 LengthFormat.NONE -> error("readOneFrame helper does not support NONE")
             }
+            val headerLen = spec.header.size
+            val headerBuf = ByteArray(headerLen)
+            if (headerLen > 0) din.readFully(headerBuf)
             val payload = ByteArray(len)
             if (len > 0) din.readFully(payload)
             return payload

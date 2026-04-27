@@ -714,6 +714,11 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             )
                             else -> runCatching {
                                 lastListenError = null
+                                val frameHeader = if (header.isBlank()) {
+                                    ByteArray(0)
+                                } else {
+                                    Hex.decode(header)
+                                }
                                 nacController.start(
                                     NacServerController.Config(
                                         paramId = pid,
@@ -721,12 +726,12 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                                         idleTimeoutSeconds = idle.trim().toIntOrNull()?.coerceAtLeast(1) ?: 60,
                                         oneTxn = oneTxn,
                                         frameSpec = when (recvLengthMode) {
-                                            RecvLengthMode.BINARY -> FrameSpec(LengthFormat.BINARY)
-                                            RecvLengthMode.BCD -> FrameSpec(LengthFormat.BCD)
-                                            RecvLengthMode.ASCII -> FrameSpec(LengthFormat.ASCII)
+                                            RecvLengthMode.BINARY -> FrameSpec(LengthFormat.BINARY, frameHeader)
+                                            RecvLengthMode.BCD -> FrameSpec(LengthFormat.BCD, frameHeader)
+                                            RecvLengthMode.ASCII -> FrameSpec(LengthFormat.ASCII, frameHeader)
                                             // No-length frames cannot be served by NacTcpServer
                                             // (it requires a length-prefixed format); fall back to BCD.
-                                            RecvLengthMode.NONE -> FrameSpec(LengthFormat.BCD)
+                                            RecvLengthMode.NONE -> FrameSpec(LengthFormat.BCD, frameHeader)
                                         },
                                         // SSL: useSsl + clientAuth flow into NacServerController,
                                         // which synthesises a self-signed dev keystore via

@@ -64,8 +64,8 @@ class FrameCodecRoundtripTest : StringSpec({
         FrameCodec.decode(FrameCodec.encode(payload, spec), spec).payload shouldBe payload
     }
 
-    "BINARY roundtrips without header (1-byte length)" {
-        // 5-byte payload preceded by 0x05 length byte.
+    "BINARY roundtrips without header (2-byte length)" {
+        // 5-byte payload preceded by 0x00 0x05 length bytes.
         val payload = byteArrayOf(0x01, 0x02, 0x03, 0x04, 0x05)
         val spec = FrameSpec(LengthFormat.BINARY)
         FrameCodec.decode(FrameCodec.encode(payload, spec), spec).payload shouldBe payload
@@ -79,8 +79,8 @@ class FrameCodecRoundtripTest : StringSpec({
         decoded.header shouldBe header
     }
 
-    "BINARY roundtrips a 255-byte payload (upper bound)" {
-        val payload = ByteArray(255) { (it and 0xFF).toByte() }
+    "BINARY roundtrips a 1024-byte payload" {
+        val payload = ByteArray(1024) { (it and 0xFF).toByte() }
         val spec = FrameSpec(LengthFormat.BINARY)
         FrameCodec.decode(FrameCodec.encode(payload, spec), spec).payload shouldBe payload
     }

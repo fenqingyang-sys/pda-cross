@@ -9,7 +9,7 @@ import io.kotest.matchers.shouldBe
  * layout so reports/12 "BCD Len / Ascii / No Len / Header" semantics remain
  * frozen even if the implementation is refactored.
  *
- * Wire layout under test: `[header][length][payload]`
+ * Wire layout under test: `[length][header][payload]`
  *   - length counts only the payload (not header, not the length prefix itself)
  *   - BCD length is 2 bytes, 4 packed decimal digits
  *   - ASCII length is 4 bytes, 4 decimal characters
@@ -75,14 +75,14 @@ class FrameCodecEncodeTest : StringSpec({
             byteArrayOf(0x30, 0x30, 0x30, 0x31, 0x7F)
     }
 
-    "ASCII + 9999 payload with header places header before length then payload" {
+    "ASCII + 9999 payload with header places length before header then payload" {
         val header = byteArrayOf(0x60, 0x00, 0x31)
         val payload = ByteArray(9999) { 0x55 }
         val spec = FrameSpec(LengthFormat.ASCII, header)
         val out = FrameCodec.encode(payload, spec)
         out.size shouldBe 3 + 4 + 9999
-        out.copyOfRange(0, 3) shouldBe header
-        out.copyOfRange(3, 7) shouldBe byteArrayOf(0x39, 0x39, 0x39, 0x39)
+        out.copyOfRange(0, 4) shouldBe byteArrayOf(0x39, 0x39, 0x39, 0x39)
+        out.copyOfRange(4, 7) shouldBe header
     }
 
     "BCD + empty payload still emits 0x00 0x00 length prefix" {
@@ -96,29 +96,29 @@ class FrameCodecEncodeTest : StringSpec({
         shouldThrow<IllegalArgumentException> { FrameCodec.encode(payload, spec) }
     }
 
-    "BINARY + 5-byte payload emits 0x05 length prefix" {
+    "BINARY + 5-byte payload emits 0x00 0x05 length prefix" {
         val payload = byteArrayOf(0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte(), 0xDD.toByte(), 0xEE.toByte())
         val spec = FrameSpec(LengthFormat.BINARY)
         FrameCodec.encode(payload, spec) shouldBe
-            byteArrayOf(0x05, 0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte(), 0xDD.toByte(), 0xEE.toByte())
+            byteArrayOf(0x00, 0x05, 0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte(), 0xDD.toByte(), 0xEE.toByte())
     }
 
-    "BINARY + 255-byte payload emits 0xFF length prefix (upper bound)" {
-        val payload = ByteArray(255) { 0x00 }
+    "BINARY + 256-byte payload emits 0x01 0x00 length prefix" {
+        val payload = ByteArray(256) { 0x00 }
         val spec = FrameSpec(LengthFormat.BINARY)
         val out = FrameCodec.encode(payload, spec)
-        out.size shouldBe 1 + 255
-        out[0] shouldBe 0xFF.toByte()
+        out.size shouldBe 2 + 256
+        out.copyOfRange(0, 2) shouldBe byteArrayOf(0x01, 0x00)
     }
 
-    "BINARY rejects payloads > 255 bytes" {
-        val payload = ByteArray(256) { 0x00 }
+    "BINARY rejects payloads > 65535 bytes" {
+        val payload = ByteArray(65_536) { 0x00 }
         val spec = FrameSpec(LengthFormat.BINARY)
         shouldThrow<IllegalArgumentException> { FrameCodec.encode(payload, spec) }
     }
 
-    "BINARY + empty payload still emits 0x00 length prefix" {
+    "BINARY + empty payload still emits 0x00 0x00 length prefix" {
         val spec = FrameSpec(LengthFormat.BINARY)
-        FrameCodec.encode(ByteArray(0), spec) shouldBe byteArrayOf(0x00)
+        FrameCodec.encode(ByteArray(0), spec) shouldBe byteArrayOf(0x00, 0x00)
     }
 })

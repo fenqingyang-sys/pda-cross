@@ -6,7 +6,7 @@ import io.kotest.matchers.shouldBe
 
 /**
  * Decoder coverage for [FrameCodec.decode]. Asserts:
- *  - header is stripped first (or verified absent), then length, then payload
+ *  - length is decoded first, then header is verified, then payload
  *  - exact-length consumption (LengthMismatch on trailing bytes, TooShort on
  *    insufficient bytes)
  *  - BCD/ASCII digit validation
@@ -93,9 +93,9 @@ class FrameCodecDecodeTest : StringSpec({
         shouldThrow<FrameException.TooShort> { FrameCodec.decode(byteArrayOf(0x60, 0x01), spec) }
     }
 
-    "BCD with header strips header then reads length and payload" {
+    "BCD with header reads length then strips header then payload" {
         val header = byteArrayOf(0x60, 0x00)
-        val frame = byteArrayOf(0x60, 0x00, 0x00, 0x02, 0xAA.toByte(), 0xBB.toByte())
+        val frame = byteArrayOf(0x00, 0x02, 0x60, 0x00, 0xAA.toByte(), 0xBB.toByte())
         val spec = FrameSpec(LengthFormat.BCD, header)
         val decoded = FrameCodec.decode(frame, spec)
         decoded shouldBe DecodedFrame(header, byteArrayOf(0xAA.toByte(), 0xBB.toByte()))
@@ -112,7 +112,7 @@ class FrameCodecDecodeTest : StringSpec({
     }
 
     "BINARY + 3-byte payload decodes to exact payload" {
-        val frame = byteArrayOf(0x03, 0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte())
+        val frame = byteArrayOf(0x00, 0x03, 0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte())
         val spec = FrameSpec(LengthFormat.BINARY)
         val decoded = FrameCodec.decode(frame, spec)
         decoded.payload shouldBe byteArrayOf(0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte())
@@ -120,13 +120,13 @@ class FrameCodecDecodeTest : StringSpec({
     }
 
     "BINARY declared length > remaining bytes raises TooShort" {
-        val frame = byteArrayOf(0x05, 0xAA.toByte(), 0xBB.toByte())
+        val frame = byteArrayOf(0x00, 0x05, 0xAA.toByte(), 0xBB.toByte())
         val spec = FrameSpec(LengthFormat.BINARY)
         shouldThrow<FrameException.TooShort> { FrameCodec.decode(frame, spec) }
     }
 
     "BINARY declared length < remaining bytes raises LengthMismatch" {
-        val frame = byteArrayOf(0x02, 0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte())
+        val frame = byteArrayOf(0x00, 0x02, 0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte())
         val spec = FrameSpec(LengthFormat.BINARY)
         shouldThrow<FrameException.LengthMismatch> { FrameCodec.decode(frame, spec) }
     }
@@ -134,5 +134,13 @@ class FrameCodecDecodeTest : StringSpec({
     "BINARY empty frame raises TooShort (socket read returned 0 bytes)" {
         val spec = FrameSpec(LengthFormat.BINARY)
         shouldThrow<FrameException.TooShort> { FrameCodec.decode(ByteArray(0), spec) }
+    }
+
+    "BINARY with header reads 2-byte length before verifying header" {
+        val header = byteArrayOf(0x60, 0x00, 0x54, 0x03, 0x04)
+        val frame = byteArrayOf(0x00, 0x02, *header, 0xAA.toByte(), 0xBB.toByte())
+        val spec = FrameSpec(LengthFormat.BINARY, header)
+        val decoded = FrameCodec.decode(frame, spec)
+        decoded shouldBe DecodedFrame(header, byteArrayOf(0xAA.toByte(), 0xBB.toByte()))
     }
 })

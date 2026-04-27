@@ -6,6 +6,7 @@ import cross.pda.nac.LengthFormat
 import cross.pda.nac.NacResponder
 import cross.pda.nac.AutoDisabledException
 import cross.pda.nac.NoMatchException
+import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.IOException
@@ -91,6 +92,11 @@ class NacTcpServer(
         val socket: Socket,
         val output: OutputStream,
         val writeLock: Any = Any(),
+    )
+
+    private data class ReadFrameResult(
+        val bytes: ByteArray,
+        val alreadyPayload: Boolean = false,
     )
 
     private var serverSocket: ServerSocket? = null
@@ -306,76 +312,74 @@ class NacTcpServer(
     }
 
     /**
-     * Reads exactly one outer frame off [input] using [spec]'s header +
+     * Reads exactly one outer frame off [input] using [spec]'s length +
      * length-prefix conventions, then hands the assembled bytes to
      * [FrameCodec.decode] for validation. Returns the inner payload, or
      * `null` if the stream ended cleanly before any frame began.
      */
     private fun readOneFrame(input: DataInputStream, spec: FrameSpec): ByteArray? {
         val frame = readFrameBytes(input, spec) ?: return null
-        return FrameCodec.decode(frame, spec).payload
+        return if (frame.alreadyPayload) frame.bytes else FrameCodec.decode(frame.bytes, spec).payload
     }
 
-    private fun readFrameBytes(input: DataInputStream, spec: FrameSpec): ByteArray? {
-        // 1. Header (if any): clean EOF here means peer hung up between
-        //    transactions, which is fine.
-        val header = if (spec.header.isNotEmpty()) {
-            val buf = ByteArray(spec.header.size)
-            val first = input.read()
-            if (first == -1) return null
-            buf[0] = first.toByte()
-            if (buf.size > 1) input.readFully(buf, 1, buf.size - 1)
-            buf
-        } else {
-            ByteArray(0)
-        }
-
-        // 2. Length prefix.
+    private fun readFrameBytes(input: DataInputStream, spec: FrameSpec): ReadFrameResult? {
+        // 1. Length prefix: clean EOF on the first byte means the peer hung
+        //    up between transactions, which is fine.
         val (lenBytes, payloadLen) = when (spec.lengthFormat) {
             LengthFormat.BCD -> {
                 val buf = ByteArray(2)
-                if (header.isEmpty()) {
-                    val first = input.read()
-                    if (first == -1) return null
-                    buf[0] = first.toByte()
-                    input.readFully(buf, 1, 1)
-                } else {
-                    input.readFully(buf)
-                }
+                val first = input.read()
+                if (first == -1) return null
+                buf[0] = first.toByte()
+                input.readFully(buf, 1, 1)
                 buf to bcdToInt(buf)
             }
             LengthFormat.ASCII -> {
                 val buf = ByteArray(4)
-                if (header.isEmpty()) {
-                    val first = input.read()
-                    if (first == -1) return null
-                    buf[0] = first.toByte()
-                    input.readFully(buf, 1, 3)
-                } else {
-                    input.readFully(buf)
-                }
+                val first = input.read()
+                if (first == -1) return null
+                buf[0] = first.toByte()
+                input.readFully(buf, 1, 3)
                 buf to asciiToInt(buf)
             }
             LengthFormat.BINARY -> {
-                // 1-byte big-endian length prefix; max payload 255.
-                val buf = ByteArray(1)
-                val first = if (header.isEmpty()) {
-                    val read = input.read()
-                    if (read == -1) return null
-                    read
-                } else {
-                    val tmp = ByteArray(1)
-                    input.readFully(tmp)
-                    tmp[0].toInt() and 0xFF
-                }
+                val buf = ByteArray(2)
+                val first = input.read()
+                if (first == -1) return null
                 buf[0] = first.toByte()
-                buf to (first and 0xFF)
+                input.readFully(buf, 1, 1)
+                if (spec.header.isEmpty() && (buf[0].toInt() and 0xFF) == 0x60) {
+                    val probe = ByteArray(5)
+                    input.readFully(probe)
+                    val candidate = buf + probe
+                    if (looksLikeLegacyTpduPrefixed(candidate)) {
+                        val full = readLegacyDirectPacket(input, candidate)
+                        return ReadFrameResult(
+                            bytes = full.copyOfRange(LEGACY_TPDU_BYTES, full.size),
+                            alreadyPayload = true,
+                        )
+                    }
+                    val payloadLen = ((buf[0].toInt() and 0xFF) shl 8) or (buf[1].toInt() and 0xFF)
+                    val payload = ByteArray(payloadLen)
+                    val copied = minOf(probe.size, payloadLen)
+                    if (copied > 0) probe.copyInto(payload, destinationOffset = 0, startIndex = 0, endIndex = copied)
+                    if (payloadLen > copied) input.readFully(payload, copied, payloadLen - copied)
+                    return ReadFrameResult(bytes = buf + payload)
+                }
+                buf to (((buf[0].toInt() and 0xFF) shl 8) or (buf[1].toInt() and 0xFF))
             }
             LengthFormat.NONE -> {
                 // Guarded by the init { } require() above. Reaching here
                 // would be a bug in the class.
                 error("unreachable: NONE rejected at construction")
             }
+        }
+
+        // 2. Header.
+        val header = if (spec.header.isNotEmpty()) {
+            ByteArray(spec.header.size).also { input.readFully(it) }
+        } else {
+            ByteArray(0)
         }
 
         // 3. Payload.
@@ -386,10 +390,44 @@ class NacTcpServer(
         //    bounds / digit validation).
         val out = ByteArray(header.size + lenBytes.size + payload.size)
         var offset = 0
-        header.copyInto(out, offset); offset += header.size
         lenBytes.copyInto(out, offset); offset += lenBytes.size
+        header.copyInto(out, offset); offset += header.size
         payload.copyInto(out, offset)
-        return out
+        return ReadFrameResult(bytes = out)
+    }
+
+    private fun looksLikeLegacyTpduPrefixed(bytes: ByteArray): Boolean {
+        if (bytes.size < LEGACY_TPDU_BYTES + 2) return false
+        if ((bytes[0].toInt() and 0xFF) != 0x60) return false
+        return isBcdByte(bytes[LEGACY_TPDU_BYTES].toInt() and 0xFF) &&
+            isBcdByte(bytes[LEGACY_TPDU_BYTES + 1].toInt() and 0xFF)
+    }
+
+    private fun isBcdByte(value: Int): Boolean =
+        ((value ushr 4) and 0x0F) <= 9 && (value and 0x0F) <= 9
+
+    private fun readLegacyDirectPacket(input: DataInputStream, prefix: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream(prefix.size + 64)
+        out.write(prefix)
+        var quietPolls = 0
+        while (quietPolls < LEGACY_PACKET_QUIET_POLLS) {
+            val available = input.available()
+            if (available > 0) {
+                val buf = ByteArray(available)
+                input.readFully(buf)
+                out.write(buf)
+                quietPolls = 0
+                continue
+            }
+            try {
+                Thread.sleep(LEGACY_PACKET_POLL_MILLIS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
+            }
+            quietPolls++
+        }
+        return out.toByteArray()
     }
 
     /**
@@ -443,6 +481,10 @@ class NacTcpServer(
     }
 
     private companion object {
+        const val LEGACY_TPDU_BYTES = 5
+        const val LEGACY_PACKET_POLL_MILLIS = 10L
+        const val LEGACY_PACKET_QUIET_POLLS = 3
+
         private fun bcdToInt(b: ByteArray): Int {
             val n0 = (b[0].toInt() ushr 4) and 0xF
             val n1 = b[0].toInt() and 0xF

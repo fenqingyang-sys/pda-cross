@@ -1,10 +1,10 @@
 package cross.pda.nac
 
 /**
- * NAC frame shape: `[header][length][payload]`.
+ * NAC frame shape: `[length][header][payload]`.
  *
  * @property lengthFormat how the outer length prefix is encoded; see [LengthFormat].
- * @property header       raw header bytes prepended before (or stripped after)
+ * @property header       raw header bytes inserted after (or stripped after)
  *                        the length prefix on the ISO 8583 side. Empty = no
  *                        header. Mirrors reports/12 §4 "Header: NAC/TPDU/机构头".
  *

@@ -167,6 +167,14 @@ object NacPageState {
             LengthFormat.NONE -> error("unreachable")
         }
         val remaining = bytes.size - prefixBytes
+        if (format == LengthFormat.BINARY && declared > remaining && looksLikeTpduPrefixed(bytes)) {
+            // Legacy PDA appears to tolerate the all-unchecked receive mode
+            // when the input is already `[TPDU][ISO8583]` with no outer
+            // length. BMI's `6000000555 0110 ...` sample is one such case:
+            // treating `60 00` as a binary length (24576) is obviously
+            // impossible, so fall back to the raw TPDU-prefixed payload.
+            return bytes
+        }
         require(remaining >= declared) {
             "frame: declared $declared bytes, but only $remaining bytes remain after length prefix"
         }

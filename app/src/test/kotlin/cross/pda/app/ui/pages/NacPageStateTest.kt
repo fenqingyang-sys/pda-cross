@@ -131,6 +131,33 @@ class NacPageStateTest : StringSpec({
         out should contain("Bit 64 = 5C 12 28 48 1B B7 E0 65")
     }
 
+    "parseRecv tolerates BMI TPDU+ISO8583 input even when outerLengthFormat is BINARY" {
+        val legacyPdaSpecs: Map<Int, BitSpec> = linkedMapOf(
+            3 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.BCD),
+            4 to BitSpec(DataType.N, LengthType.FIXED, 12, Encoding.BCD),
+            11 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.BCD),
+            12 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.BCD),
+            13 to BitSpec(DataType.N, LengthType.FIXED, 4, Encoding.BCD),
+            24 to BitSpec(DataType.N, LengthType.FIXED, 3, Encoding.BCD),
+            37 to BitSpec(DataType.AN, LengthType.FIXED, 12, Encoding.ASCII),
+            38 to BitSpec(DataType.AN, LengthType.FIXED, 6, Encoding.ASCII),
+            39 to BitSpec(DataType.AN, LengthType.FIXED, 2, Encoding.ASCII),
+            41 to BitSpec(DataType.AN, LengthType.FIXED, 8, Encoding.ASCII),
+            54 to BitSpec(DataType.ANS, LengthType.LLLVAR, 999, Encoding.ASCII, Encoding.BCD),
+            55 to BitSpec(DataType.B, LengthType.LLLVAR, 255, Encoding.BINARY, Encoding.BCD),
+            57 to BitSpec(DataType.ANS, LengthType.LLLVAR, 999, Encoding.ASCII, Encoding.BCD),
+            64 to BitSpec(DataType.B, LengthType.FIXED, 8, Encoding.BINARY),
+        )
+        val out = NacPageState.parseRecv(
+            hex = legacyPdaHex,
+            specs = legacyPdaSpecs,
+            outerLengthFormat = LengthFormat.BINARY,
+            autoStripTpdu = true,
+        ).getOrThrow()
+        out should contain("Message = 0110")
+        out should contain("Bitmap = 30 38 01 00 0E 80 06 81")
+    }
+
     "parseRecv decodes the SBI frame when outer length is default binary and TPDU is auto-stripped" {
         val sbiSpecs: Map<Int, BitSpec> = linkedMapOf(
             2 to BitSpec(DataType.N, LengthType.LLVAR, 48, Encoding.BCD, Encoding.BCD),

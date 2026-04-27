@@ -343,6 +343,53 @@ class NacTcpServerTest : StringSpec({
         }
     }
 
+    "BINARY length format with header round-trips using length-then-header wire order" {
+        val binarySpec = FrameSpec(LengthFormat.BINARY, header = byteArrayOf(0x60, 0x00, 0x54, 0x03, 0x04))
+        val server = NacTcpServer(
+            NacServerConfig(port = 0, frameSpec = binarySpec),
+            echoResponder(),
+        )
+        try {
+            server.start()
+            Socket().use { sock ->
+                sock.connect(InetSocketAddress("127.0.0.1", server.boundPort), 2_000)
+                sock.soTimeout = 2_000
+                val payload = byteArrayOf(0x30, 0x32, 0x31, 0x30, 0x77)
+                sock.getOutputStream().apply {
+                    write(FrameCodec.encode(payload, binarySpec)); flush()
+                }
+                readOneFrame(sock, binarySpec) shouldBe payload
+            }
+        } finally {
+            server.stop()
+        }
+    }
+
+    "BINARY mode without explicit header tolerates legacy TPDU+ISO8583 direct packet" {
+        val seen = java.util.concurrent.atomic.AtomicReference<ByteArray>()
+        val server = NacTcpServer(
+            NacServerConfig(port = 0, frameSpec = FrameSpec(LengthFormat.BINARY)),
+            NacResponder { req ->
+                seen.set(req)
+                byteArrayOf(0x41)
+            },
+        )
+        try {
+            server.start()
+            Socket().use { sock ->
+                sock.connect(InetSocketAddress("127.0.0.1", server.boundPort), 2_000)
+                sock.soTimeout = 2_000
+                val isoPayload = byteArrayOf(0x01, 0x10, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
+                val legacyDirect = byteArrayOf(0x60, 0x00, 0x00, 0x05, 0x55) + isoPayload
+                sock.getOutputStream().apply { write(legacyDirect); flush() }
+                readOneFrame(sock, FrameSpec(LengthFormat.BINARY)) shouldBe byteArrayOf(0x41)
+                seen.get() shouldBe isoPayload
+            }
+        } finally {
+            server.stop()
+        }
+    }
+
     "sendToActiveClient with no peer returns NoActiveClient" {
         val server = NacTcpServer(NacServerConfig(port = 0), echoResponder())
         try {
@@ -438,9 +485,6 @@ private fun echoResponder(): NacResponder = NacResponder { it.copyOf() }
 /** Reads one outer frame off [sock] using [spec] and returns the payload. */
 private fun readOneFrame(sock: Socket, spec: FrameSpec): ByteArray {
     val din = DataInputStream(sock.getInputStream())
-    val headerLen = spec.header.size
-    val headerBuf = ByteArray(headerLen)
-    if (headerLen > 0) din.readFully(headerBuf)
     val len = when (spec.lengthFormat) {
         LengthFormat.BCD -> {
             val buf = ByteArray(2); din.readFully(buf); bcdToInt(buf)
@@ -449,10 +493,14 @@ private fun readOneFrame(sock: Socket, spec: FrameSpec): ByteArray {
             val buf = ByteArray(4); din.readFully(buf); String(buf, Charsets.US_ASCII).toInt()
         }
         LengthFormat.BINARY -> {
-            val buf = ByteArray(1); din.readFully(buf); buf[0].toInt() and 0xFF
+            val buf = ByteArray(2); din.readFully(buf)
+            ((buf[0].toInt() and 0xFF) shl 8) or (buf[1].toInt() and 0xFF)
         }
         LengthFormat.NONE -> error("readOneFrame helper does not support NONE")
     }
+    val headerLen = spec.header.size
+    val headerBuf = ByteArray(headerLen)
+    if (headerLen > 0) din.readFully(headerBuf)
     val payload = ByteArray(len)
     if (len > 0) din.readFully(payload)
     return payload

@@ -10,7 +10,7 @@ package cross.pda.nac
  *  - [NONE]   no length prefix; payload starts at byte 0 after header (if any).
  *  - [BCD]    2 bytes, 4 packed decimal digits, big-endian. Max length = 9999.
  *  - [ASCII]  4 bytes, ASCII decimal digits (e.g. `"0123"`). Max length = 9999.
- *  - [BINARY] 1 byte, raw big-endian unsigned integer. Max length = 255.
- *             Maps to PDA's "Hex Len" Recv chip (control 1492).
+ *  - [BINARY] 2 bytes, raw big-endian unsigned integer. Max length = 65535.
+ *             Maps to PDA's implicit all-unchecked outer-length default.
  */
 enum class LengthFormat { NONE, BCD, ASCII, BINARY }
