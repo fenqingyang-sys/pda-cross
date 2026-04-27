@@ -49,7 +49,7 @@ fun main() {
 
     try {
         application {
-            val windowState = rememberWindowState(size = DpSize(1280.dp, 800.dp))
+            val windowState = rememberWindowState(size = DpSize(1280.dp, 900.dp))
             val appIcon = remember {
                 runCatching {
                     useResource("icons/app-icon.png") { BitmapPainter(loadImageBitmap(it)) }

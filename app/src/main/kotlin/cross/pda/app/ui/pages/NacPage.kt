@@ -476,8 +476,8 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
         Column(
-            Modifier.fillMaxSize().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxSize().padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // ---------- Top toolbar row (title + small fields + Load Param) --
             TopToolbarRow(
@@ -1737,12 +1737,14 @@ private fun EntryHistoryColumn(
     val c = pdaColors()
     val mono = pdaFonts().mono
     Column(Modifier.fillMaxSize()) {
-        // Fixed-height draft input, ~3 lines tall — enough to paste a
-        // standard 8583 packet without scrolling.
+        // Compact draft input (~3 lines). Send/Recv history is the
+        // primary view — keep the draft small so entries dominate the
+        // visible area in the default window. A taller draft was
+        // burying the history list at 1280×800.
         PdaTextArea(
             value = draft,
             onValueChange = onDraftChange,
-            modifier = Modifier.fillMaxWidth().height(110.dp),
+            modifier = Modifier.fillMaxWidth().height(72.dp),
             mono = true,
             code = false,
             placeholder = draftPlaceholder,
