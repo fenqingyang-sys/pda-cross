@@ -184,6 +184,15 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
         }
     }
 
+    fun activateProfile(newId: Int?) {
+        if (newId != profileId) {
+            profileId = newId
+            profileVersion++
+        }
+        runCatching { services.setActiveProfileId(newId) }
+            .onFailure { onLog(LogLevel.WARN, "Persist active profile failed: ${it.message}") }
+    }
+
     // --- Modal state ----------------------------------------------------
     var iso8583ModalOpen by remember { mutableStateOf(false) }
     var selectParamOpen by remember { mutableStateOf(false) }
@@ -813,7 +822,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             ?: throw IllegalStateException("DMP import produced no profile id")
                     }
                         .onSuccess { newId ->
-                            profileId = newId
+                            activateProfile(newId)
                             // Garbage-collect the previous profile so t_sysparam
                             // doesn't accumulate one orphan per Load Default.
                             // Skip if the importer somehow allocated the same id
@@ -831,7 +840,6 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                                     onLog(LogLevel.WARN, "Iso8583 Bits: cleanup of old profile $oldId failed: ${it.message}")
                                 }
                             }
-                            profileVersion++
                             onLog(LogLevel.INFO, "Iso8583 Bits: replaced profile $oldId with default BMI ($newId)")
                         }
                         .onFailure {
@@ -1088,8 +1096,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 onAccept = { selectedIds ->
                     selectedIds.firstOrNull()?.let { newId ->
                         if (newId != profileId) {
-                            profileId = newId
-                            profileVersion++
+                            activateProfile(newId)
                             onLog(LogLevel.INFO, "Switched active profile to id=$newId")
                         }
                     }
@@ -1118,8 +1125,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         services.sysParamDao.delete(id)
                         profilesVersion++
                         if (profileId == id) {
-                            profileId = null
-                            profileVersion++
+                            activateProfile(services.activeProfileId())
                         }
                         onLog(LogLevel.INFO, "Param Delete: removed profile id=$id")
                     }.onFailure {
@@ -1136,8 +1142,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             }
                             val newId = report.profileId ?: error("import produced no profileId")
                             profilesVersion++
-                            profileId = newId
-                            profileVersion++
+                            activateProfile(newId)
                             onLog(LogLevel.INFO, "Imported ${picked.name} as profile $newId")
                         }.onFailure {
                             onLog(LogLevel.ERROR, "Param Import failed: ${it.message}")

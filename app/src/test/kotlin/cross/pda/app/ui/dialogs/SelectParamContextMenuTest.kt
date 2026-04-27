@@ -23,4 +23,12 @@ class SelectParamContextMenuTest : StringSpec({
             isCtrlPressed = false,
         ) shouldBe false
     }
+
+    "select parameter checkbox acts as single selection" {
+        selectOnlyParamId(currentSelectedId = 1, clickedId = 3) shouldBe 3
+    }
+
+    "clicking the selected parameter keeps it selected" {
+        selectOnlyParamId(currentSelectedId = 3, clickedId = 3) shouldBe 3
+    }
 })

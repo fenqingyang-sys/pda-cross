@@ -7,11 +7,12 @@ import java.nio.file.Files
 
 class DatabaseTest : StringSpec({
 
-    "inMemory creates all 8 PDA tables" {
+    "inMemory creates all PDA and app-local tables" {
         Database.inMemory().use { db ->
             val expected = listOf(
                 "t_sysparam", "t_paramitem", "t_iso8583", "t_ruledata",
                 "t_bitdata", "t_rsprule", "t_arqc_factor", "t_filedata",
+                "t_appsetting",
             )
             val actual = mutableListOf<String>()
             db.connection.createStatement().use { stmt ->

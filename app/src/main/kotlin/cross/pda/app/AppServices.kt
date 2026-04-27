@@ -2,6 +2,7 @@ package cross.pda.app
 
 import cross.pda.app.nac.NacServerController
 import cross.pda.storage.AcKeyDao
+import cross.pda.storage.AppSettingDao
 import cross.pda.storage.ArqcFactorDao
 import cross.pda.storage.BitDataDao
 import cross.pda.storage.Database
@@ -27,6 +28,7 @@ import cross.pda.storage.SysParamDao
 class AppServices(val database: Database) : AutoCloseable {
 
     val sysParamDao: SysParamDao get() = SysParamDao(database)
+    val appSettingDao: AppSettingDao get() = AppSettingDao(database)
     val iso8583FieldDao: Iso8583FieldDao get() = Iso8583FieldDao(database)
     val rspRuleDao: RspRuleDao get() = RspRuleDao(database)
     val ruleDataDao: RuleDataDao get() = RuleDataDao(database)
@@ -52,15 +54,34 @@ class AppServices(val database: Database) : AutoCloseable {
     val nacServerController: NacServerController by lazy { NacServerController(this) }
 
     /**
-     * Id of the first row in `t_sysparam` (BMI after first-launch
-     * bootstrap), or `null` if the registry is empty — e.g. when the
-     * bundled BMI.dmp import failed and the user has not imported a
-     * profile manually yet.
+     * Id of the last selected profile, or the first `t_sysparam` row when no
+     * saved selection exists yet. If the saved profile was deleted, this
+     * self-heals the setting to the fallback (or clears it when no profiles
+     * remain).
      */
-    fun activeProfileId(): Int? = sysParamDao.listAll().firstOrNull()?.id
+    fun activeProfileId(): Int? {
+        val stored = appSettingDao.activeProfileId()
+        if (stored != null && sysParamDao.findById(stored) != null) return stored
+
+        val fallback = sysParamDao.listAll().firstOrNull()?.id
+        if (fallback == null) {
+            appSettingDao.clearActiveProfileId()
+        } else if (stored != fallback) {
+            appSettingDao.setActiveProfileId(fallback)
+        }
+        return fallback
+    }
 
     /** Display name of the active profile, or `null` if none is configured. */
-    fun activeProfileName(): String? = sysParamDao.listAll().firstOrNull()?.name
+    fun activeProfileName(): String? = activeProfileId()?.let { sysParamDao.findById(it)?.name }
+
+    fun setActiveProfileId(id: Int?) {
+        if (id == null) {
+            appSettingDao.clearActiveProfileId()
+        } else {
+            appSettingDao.setActiveProfileId(id)
+        }
+    }
 
     override fun close() {
         // Stop the NAC server first so its worker pool releases the

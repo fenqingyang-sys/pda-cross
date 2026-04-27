@@ -40,6 +40,14 @@ internal object Schema {
         )
         """.trimIndent(),
 
+        // App-local settings that are not part of legacy PDA `.dmp` exports.
+        """
+        CREATE TABLE IF NOT EXISTS t_appsetting (
+            name  TEXT,
+            value TEXT
+        )
+        """.trimIndent(),
+
         // ISO 8583 bit definitions — subject of the Field Definition Editor.
         """
         CREATE TABLE IF NOT EXISTS t_iso8583 (

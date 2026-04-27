@@ -1040,6 +1040,9 @@ internal fun shouldOpenSelectParamContextMenu(
     isCtrlPressed: Boolean,
 ): Boolean = isSecondaryPressed || (isCtrlPressed && isPrimaryPressed)
 
+internal fun selectOnlyParamId(currentSelectedId: Int?, clickedId: Int): Int =
+    if (currentSelectedId == clickedId) currentSelectedId else clickedId
+
 @Composable
 fun SelectParamModal(
     onDismiss: () -> Unit,
@@ -1246,11 +1249,13 @@ fun SelectParamModal(
                                 onDismiss()
                             },
                             onCheckboxToggle = {
-                                val absoluteIdx = items.indexOfFirst { it.id == row.id }
-                                if (absoluteIdx >= 0) {
-                                    items[absoluteIdx] = items[absoluteIdx].copy(
-                                        checked = !items[absoluteIdx].checked,
-                                    )
+                                val selectedId = selectOnlyParamId(
+                                    currentSelectedId = items.firstOrNull { it.checked }?.id,
+                                    clickedId = row.id,
+                                )
+                                items.indices.forEach { idx ->
+                                    val item = items[idx]
+                                    items[idx] = item.copy(checked = item.id == selectedId)
                                 }
                             },
                             onNew = { highlightedId = row.id; onNew() },
