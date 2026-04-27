@@ -11,5 +11,18 @@ package cross.pda.nac.generation
  * data failed." — so UI banners stay consistent across the two
  * implementations.
  */
-class GenerateException(message: String, cause: Throwable? = null) :
+open class GenerateException(message: String, cause: Throwable? = null) :
     RuntimeException(message, cause)
+
+/**
+ * Specialisation thrown by ECHO when the source bit is absent from the
+ * request. PDA.exe tolerates this case by dropping the row and continuing
+ * with the rest of the dataset, so [BitDataGenerator.generate] catches
+ * this subclass specifically and skips the field. Other generator
+ * failures (malformed FIXED hex, missing PAN delimiter, etc.) keep
+ * surfacing through the base [GenerateException] and abort the response,
+ * because they almost always indicate a misconfigured rule rather than
+ * normal data drift.
+ */
+class MissingEchoSourceException(val sourceBit: Int, val targetBit: Int) :
+    GenerateException("Echo requested for missing bit $sourceBit (target bit $targetBit)")

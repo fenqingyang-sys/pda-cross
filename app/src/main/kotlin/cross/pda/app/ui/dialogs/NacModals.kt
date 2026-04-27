@@ -60,6 +60,7 @@ import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cross.pda.app.ui.components.PdaBtn
@@ -1093,7 +1094,10 @@ fun SelectParamModal(
             )
         },
         footer = {
+            // The hint Row carries `weight(1f)` so a long string ellipsizes
+            // instead of pushing Cancel/Accept past the modal's right edge.
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -1102,9 +1106,10 @@ fun SelectParamModal(
                     "Right-click / Ctrl-click a row, or click ⋮, to Import .dmp · Export · New · Delete",
                     fontSize = 11.5f.sp,
                     color = c.ink3,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Box(Modifier.weight(1f))
             PdaBtn(label = "Cancel", onClick = onDismiss, size = PdaBtnSize.Small)
             PdaBtn(
                 label = "Accept",

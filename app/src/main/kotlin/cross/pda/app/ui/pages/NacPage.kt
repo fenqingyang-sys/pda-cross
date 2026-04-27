@@ -617,9 +617,23 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     Row(Modifier.fillMaxWidth().weight(1f)) {
                         // Bit editor — left, slightly wider
                         Column(Modifier.weight(1.1f).fillMaxHeight().background(c.surface)) {
+                            // Send pane stays empty until either (a) the
+                            // responder emits a Response event for an
+                            // incoming TCP request or (b) the operator clicks
+                            // "Reload from Recv" to seed it from parsedText.
+                            // The previous `sendStructured.ifBlank { parsedText }`
+                            // fallback caused click-UnPack to mirror the
+                            // request into the Send pane, which read like a
+                            // pending outgoing reply when no peer was even
+                            // connected — see UX feedback 2026-04-27.
                             BitEditorList(
-                                initial = sendStructured.ifBlank { parsedText },
+                                initial = sendStructured,
                                 onChange = { sendStructured = it },
+                                onReloadFromRecv = if (parsedText.isNotBlank()) {
+                                    { sendStructured = parsedText }
+                                } else {
+                                    null
+                                },
                             )
                         }
                         Box(Modifier.fillMaxHeight().width(1.dp).background(c.hairline))
@@ -1536,27 +1550,6 @@ private fun ParsedBitsList(structured: String) {
                 fontFamily = pdaFonts().mono,
                 modifier = Modifier.fillMaxWidth().padding(14.dp),
             )
-            return@Column
-        }
-        // Friendly footer hint
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(Icons.Outlined.Info, null, Modifier.size(12.dp), tint = c.ink3)
-            Text(
-                "F055 EMV Data parses into 8 sub-tags · ",
-                fontSize = 11.5f.sp,
-                color = c.ink3,
-            )
-            Text(
-                "Open in EmvTLV →",
-                fontSize = 11.5f.sp,
-                color = c.accentText,
-            )
         }
     }
 }
@@ -1616,6 +1609,7 @@ private fun BitRow(
 private fun BitEditorList(
     initial: String,
     onChange: (String) -> Unit,
+    onReloadFromRecv: (() -> Unit)? = null,
 ) {
     val c = pdaColors()
     var text by remember(initial) { mutableStateOf(initial) }
@@ -1637,12 +1631,27 @@ private fun BitEditorList(
                 Modifier.fillMaxSize().padding(horizontal = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    "Structured 8583 message",
-                    fontSize = 11.sp,
-                    color = c.ink3,
-                    fontWeight = FontWeight.Medium,
-                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Structured 8583 message",
+                        fontSize = 11.sp,
+                        color = c.ink3,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (onReloadFromRecv != null) {
+                        PdaBtn(
+                            label = "Reload from Recv",
+                            onClick = onReloadFromRecv,
+                            size = PdaBtnSize.Small,
+                            leadingIcon = { Icon(Icons.Outlined.Refresh, null, Modifier.size(12.dp)) },
+                        )
+                    }
+                }
                 PdaTextArea(
                     value = text,
                     onValueChange = {
@@ -1689,12 +1698,14 @@ private fun BitEditorList(
                 size = PdaBtnSize.Small,
                 leadingIcon = { Icon(Icons.Outlined.Add, null, Modifier.size(12.dp)) },
             )
-            PdaBtn(
-                label = "Reload from Recv",
-                onClick = {},
-                size = PdaBtnSize.Small,
-                leadingIcon = { Icon(Icons.Outlined.Refresh, null, Modifier.size(12.dp)) },
-            )
+            if (onReloadFromRecv != null) {
+                PdaBtn(
+                    label = "Reload from Recv",
+                    onClick = onReloadFromRecv,
+                    size = PdaBtnSize.Small,
+                    leadingIcon = { Icon(Icons.Outlined.Refresh, null, Modifier.size(12.dp)) },
+                )
+            }
         }
     }
 }

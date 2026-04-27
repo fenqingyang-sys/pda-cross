@@ -105,11 +105,18 @@ class NacAutoResponder(
     private val matcher: RspRuleMatcher = RspRuleMatcher(rspRuleDao)
 
     override fun respond(request: ByteArray): ByteArray {
-        emit(NacResponderEvent.Request(request))
+        // Wire framing reaching us is `[TPDU?][ISO 8583]`. NacTcpServer's
+        // BINARY auto-strip only fires when the wire skipped the length
+        // prefix entirely (`buf[0] == 0x60`); for `[length][TPDU][8583]`
+        // packets the length-strip leaves the 5-byte TPDU attached and the
+        // unpacker would mis-read it as MTI + bitmap. Detect and drop the
+        // legacy TPDU here so both wire shapes converge before unpack.
+        val effective = stripLegacyTpduIfPresent(request)
+        emit(NacResponderEvent.Request(effective))
 
         if (!autoEnabled()) {
-            emit(NacResponderEvent.Skipped(request, NacResponderEvent.Skipped.SkipReason.AUTO_DISABLED))
-            throw AutoDisabledException(extractMtiHint(request))
+            emit(NacResponderEvent.Skipped(effective, NacResponderEvent.Skipped.SkipReason.AUTO_DISABLED))
+            throw AutoDisabledException(extractMtiHint(effective))
         }
 
         // Hot-reload: pick up any in-flight `t_iso8583` edits made by the
@@ -118,7 +125,7 @@ class NacAutoResponder(
         val generator = BitDataGenerator(bitDataDao, macProvider, fieldProfile = profile)
 
         val parsed = try {
-            Iso8583Unpacker.unpack(request, profile.fields, mtiEncoding = MTI_ENCODING)
+            Iso8583Unpacker.unpack(effective, profile.fields, mtiEncoding = MTI_ENCODING)
         } catch (t: Exception) {
             val ex = NacResponderException("Failed to parse request: ${t.message}", t)
             emit(NacResponderEvent.Error(ex))
@@ -210,11 +217,38 @@ class NacAutoResponder(
         return "%02X%02X".format(bytes[0].toInt() and 0xFF, bytes[1].toInt() and 0xFF)
     }
 
+    /**
+     * Drop a 5-byte legacy BMI TPDU prefix when the heuristic matches.
+     * Mirrors `NacTcpServer.looksLikeLegacyTpduPrefixed` but operates on
+     * the post-length-strip payload so the `[length][TPDU][8583]` wire
+     * shape converges with the bare-TPDU shape that the transport layer
+     * already handles. Conservative checks (`bytes[0] == 0x60`,
+     * BCD-valid MTI nibbles right after the TPDU, plus a minimum length
+     * for MTI + primary bitmap) keep the false-positive rate low — a
+     * legitimate ISO 8583 message that begins with byte 0x60 would need
+     * an MTI like "60xx" which the BMI catalogue does not use.
+     */
+    private fun stripLegacyTpduIfPresent(bytes: ByteArray): ByteArray {
+        if (bytes.size < TPDU_LENGTH_BYTES + MIN_AFTER_TPDU) return bytes
+        if ((bytes[0].toInt() and 0xFF) != TPDU_TAG) return bytes
+        if (!isBcdNibbles(bytes[TPDU_LENGTH_BYTES])) return bytes
+        if (!isBcdNibbles(bytes[TPDU_LENGTH_BYTES + 1])) return bytes
+        return bytes.copyOfRange(TPDU_LENGTH_BYTES, bytes.size)
+    }
+
+    private fun isBcdNibbles(b: Byte): Boolean {
+        val v = b.toInt() and 0xFF
+        return ((v ushr 4) and 0x0F) <= 9 && (v and 0x0F) <= 9
+    }
+
     private companion object {
         // Profiles imported from real PDA `.dmp` files use BCD MTI, matching
         // the rest of the project (see `Iso8583Packer.pack` defaults).
         val MTI_ENCODING: Encoding = Encoding.BCD
         const val MILLIS_PER_SECOND: Long = 1_000L
+        const val TPDU_LENGTH_BYTES = 5
+        const val TPDU_TAG = 0x60
+        const val MIN_AFTER_TPDU = 2 + 8 // MTI + primary bitmap
     }
 }
 

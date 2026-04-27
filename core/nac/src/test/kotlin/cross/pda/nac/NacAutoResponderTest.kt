@@ -318,6 +318,55 @@ class NacAutoResponderTest : StringSpec({
         }
     }
 
+    "auto-strips a 5-byte legacy TPDU prefix when payload starts with 0x60 and a BCD MTI follows" {
+        // Wire framing in real PDA traffic is `[length][TPDU 5 bytes][ISO 8583]`.
+        // NacTcpServer strips the length but leaves the TPDU intact when the
+        // FrameSpec.header is empty, so the responder has to detect and strip
+        // the legacy TPDU itself before unpack — otherwise `60 00` is read as
+        // MTI and the bitmap parse derails on phantom bits.
+        Database.inMemory().use { db ->
+            seed(db)
+            val responder = NacAutoResponder(
+                paramId = PARAM,
+                fieldDao = Iso8583FieldDao(db),
+                rspRuleDao = RspRuleDao(db),
+                bitDataDao = BitDataDao(db),
+                macProvider = MacProvider { ByteArray(8) },
+            )
+
+            // 60 = TPDU tag, 0054 / 0304 = arbitrary DST/SRC addresses (these
+            // vary per terminal so we cannot pin them in FrameSpec.header).
+            val tpdu = byteArrayOf(0x60, 0x00, 0x54, 0x03, 0x04)
+            val replyBytes = responder.respond(tpdu + packRequest())
+            val reply = Iso8583Unpacker.unpack(replyBytes, specs, mtiEncoding = Encoding.BCD)
+
+            reply.mti shouldBe MTI_RESP
+            reply.fields[3] shouldBe "010000".toByteArray(Charsets.US_ASCII)
+        }
+    }
+
+    "Request event carries TPDU-stripped bytes so the UI sees what the unpacker actually parses" {
+        Database.inMemory().use { db ->
+            seed(db)
+            val events = mutableListOf<NacResponderEvent>()
+            val responder = NacAutoResponder(
+                paramId = PARAM,
+                fieldDao = Iso8583FieldDao(db),
+                rspRuleDao = RspRuleDao(db),
+                bitDataDao = BitDataDao(db),
+                macProvider = MacProvider { ByteArray(8) },
+                onEvent = { events.add(it) },
+            )
+
+            val tpdu = byteArrayOf(0x60, 0x00, 0x54, 0x03, 0x04)
+            val pure = packRequest()
+            responder.respond(tpdu + pure)
+
+            val request = events.filterIsInstance<NacResponderEvent.Request>().single()
+            request.bytes shouldBe pure
+        }
+    }
+
     "autoEnabled=false short-circuits before matcher and emits Skipped" {
         Database.inMemory().use { db ->
             seed(db)

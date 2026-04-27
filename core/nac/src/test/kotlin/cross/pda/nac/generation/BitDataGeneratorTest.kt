@@ -285,13 +285,24 @@ class BitDataGeneratorTest : StringSpec({
         } finally { db.close() }
     }
 
-    "ECHO row with bit missing from request raises GenerateException" {
+    "ECHO row with bit missing from request silently skips that response bit" {
+        // PDA.exe @ 0x42d41c returns NULL when the source bit lookup fails
+        // and the caller drops the row, so the response simply omits that
+        // bit rather than aborting the entire transaction. SBI.dmp's
+        // dataset 22 (Logon) relies on this when the host omits bit 41 —
+        // see reports/16 §3.5.
         val (gen, db) = freshGenerator(
-            listOf(BitDataRow(1, 1, 4, ECHO, ""))
+            listOf(
+                BitDataRow(1, 1, 3, FIXED, "990000"),
+                BitDataRow(1, 1, 4, ECHO, ""),
+            )
         )
         try {
-            val ex = shouldThrow<GenerateException> { gen.generate(msg("0200"), 1, 1) }
-            ex.message!!.shouldContain("4")
+            val resp = gen.generate(msg("0200"), 1, 1)
+            (4 in resp.fields) shouldBe false
+            // Sibling rows still execute — the skip is row-local, not
+            // dataset-level.
+            String(resp.fields[3]!!, Charsets.US_ASCII) shouldBe "990000"
         } finally { db.close() }
     }
 
@@ -320,15 +331,15 @@ class BitDataGeneratorTest : StringSpec({
         } finally { db.close() }
     }
 
-    "ECHO with positive bitdata fails when the named source bit is absent" {
+    "ECHO with positive bitdata silently skips when the named source bit is absent" {
+        // Same lenient semantics as the self-echo case: missing source ⇒
+        // the response simply omits this bit. See reports/16 §3.5.
         val (gen, db) = freshGenerator(
             listOf(BitDataRow(1, 1, 7, ECHO, "35"))
         )
         try {
-            val ex = shouldThrow<GenerateException> {
-                gen.generate(msg("0200"), 1, 1)
-            }
-            ex.message!!.shouldContain("35")
+            val resp = gen.generate(msg("0200"), 1, 1)
+            (7 in resp.fields) shouldBe false
         } finally { db.close() }
     }
 

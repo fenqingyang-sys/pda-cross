@@ -3,6 +3,7 @@ package cross.pda.nac.generation
 import cross.pda.iso8583.BitSpec
 import cross.pda.iso8583.DataType
 import cross.pda.iso8583.Iso8583Message
+import cross.pda.iso8583.LengthType
 import cross.pda.storage.BitDataDao
 import cross.pda.storage.BitDataRow
 import cross.pda.storage.Iso8583FieldProfile
@@ -76,8 +77,19 @@ class BitDataGenerator(
                 0 -> mti = generateMti(row, request.mti)
                 1 -> Unit // secondary-bitmap flag; computed by the packer
                 else -> {
-                    val value = generateField(row, effectiveBit, request)
-                    fields[effectiveBit] = value
+                    val value = try {
+                        generateField(row, effectiveBit, request)
+                    } catch (_: MissingEchoSourceException) {
+                        // PDA.exe @ 0x42d41c returns NULL when the ECHO
+                        // source-bit lookup fails; the caller drops the row
+                        // and the response simply omits that field. SBI.dmp
+                        // dataset 22 (Logon) relies on this when the host
+                        // omits bit 41 — see reports/16 §3.5. Other generator
+                        // failures still abort because they signal a
+                        // misconfigured rule rather than a normal omission.
+                        null
+                    }
+                    if (value != null) fields[effectiveBit] = value
                 }
             }
         }
@@ -159,14 +171,23 @@ class BitDataGenerator(
             throw GenerateException("FIXED row for bit $effectiveBit has empty data")
         }
         return when (val dt = dataTypeOf(effectiveBit)) {
-            DataType.B -> try {
-                HexBytes.decode(row.bitdata)
-            } catch (t: IllegalArgumentException) {
-                throw GenerateException(
-                    "FIXED row for bit $effectiveBit (datatype=B) has malformed hex " +
-                        "'${row.bitdata}': ${t.message}",
-                    t,
-                )
+            DataType.B -> {
+                val decoded = try {
+                    HexBytes.decode(row.bitdata)
+                } catch (t: IllegalArgumentException) {
+                    throw GenerateException(
+                        "FIXED row for bit $effectiveBit (datatype=B) has malformed hex " +
+                            "'${row.bitdata}': ${t.message}",
+                        t,
+                    )
+                }
+                // SBI.dmp dataset 22 (Logon) bit 48 ships a 20-byte template
+                // for a `FIXED 42` field; PDA.exe @ 0x42d4ce zero-pads the
+                // tail to maxLength on the way to the wire (visible in the
+                // legacy PDA Send-pane hex dump). Mirror that so the packer's
+                // strict length check stays meaningful for genuine config
+                // bugs (decoded > maxLength still throws).
+                padFixedB(effectiveBit, decoded)
             }
             DataType.N, DataType.Z -> {
                 if (row.bitdata.any { it !in '0'..'9' }) {
@@ -192,9 +213,7 @@ class BitDataGenerator(
     private fun echoFrom(row: BitDataRow, effectiveBit: Int, request: Iso8583Message): ByteArray {
         val sourceBit = parseEchoSource(row.bitdata, effectiveBit)
         val value = request[sourceBit]
-            ?: throw GenerateException(
-                "Echo requested for missing bit $sourceBit (target bit $effectiveBit)"
-            )
+            ?: throw MissingEchoSourceException(sourceBit, effectiveBit)
         return value.copyOf()
     }
 
@@ -435,6 +454,19 @@ class BitDataGenerator(
 
     private fun maxLengthOf(effectiveBit: Int): Int =
         fieldSpec(effectiveBit)?.maxLength ?: 0
+
+    /**
+     * Right-pad a FIXED B-type value with zero bytes when the dataset's
+     * literal hex template is shorter than the field's declared maxLength.
+     * Variable-length specs (LLVAR/LLLVAR/…) stay untouched — those carry
+     * their length on the wire and PDA never pads them.
+     */
+    private fun padFixedB(effectiveBit: Int, decoded: ByteArray): ByteArray {
+        val spec = fieldSpec(effectiveBit) ?: return decoded
+        if (spec.lengthType != LengthType.FIXED) return decoded
+        if (decoded.size >= spec.maxLength) return decoded
+        return decoded.copyOf(spec.maxLength)
+    }
 }
 
 /**
