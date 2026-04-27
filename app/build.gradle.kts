@@ -37,6 +37,7 @@ compose.desktop {
             targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Dmg)
             packageName = "PDA Cross"
             packageVersion = "1.0.0"
+            modules("java.sql")
             macOS {
                 bundleID = "cross.pda.app"
                 iconFile.set(project.file("icon/PdaCross.icns"))

@@ -185,11 +185,6 @@ private fun TlvInputSection(
                     letterSpacing = 0.05f.sp,
                 )
                 PdaPill(text = "$byteCount bytes", kind = PdaPillKind.Violet)
-                Text(
-                    text = "· paste a tag-length-value stream",
-                    fontSize = 11.sp,
-                    color = c.ink4,
-                )
                 Spacer(Modifier.weight(1f))
                 PdaBtn(
                     label = "Analyse  ⌘↵",
@@ -214,23 +209,6 @@ private fun TlvInputSection(
                     letterSpacing = 0.04f.sp,
                 ),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
-                decorationBox = { innerTextField ->
-                    Box {
-                        if (inputHex.isEmpty()) {
-                            Text(
-                                text = "9505FFFFFFFFFF · 5A0A6225888888888888888F · 9F26089123456789ABCDEF …",
-                                style = TextStyle(
-                                    fontFamily = mono,
-                                    fontSize = 14.sp,
-                                    color = c.ink4,
-                                    lineHeight = (14 * 1.6f).sp,
-                                    letterSpacing = 0.04f.sp,
-                                ),
-                            )
-                        }
-                        innerTextField()
-                    }
-                },
             )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.hairline))
