@@ -5,18 +5,18 @@ package cross.pda.storage
  *
  * The Nac UI persists chip and text-field state per profile (`paramId`)
  * via [NacPageParamDao]. The values map onto the original PDA
- * `BMI.dmp` keys so an exported profile keeps the same UI shape on
- * import.
+ * `BMI.dmp` keys byte-for-byte so an exported profile imports back into
+ * the original tool unchanged.
  *
  * Field naming conventions:
  *   - Booleans serialise as `"0"` / `"1"` (matches the EXE's `bool->str`).
  *   - Ints serialise via [Int.toString].
- *   - The 4-mode Recv length chip (BCD / Ascii / Hex / No Len) collapses
- *     into a single key [Key.RECV_LENGTH_MODE] with one of the four
- *     enum names. The PDA stored these as four separate boolean keys
- *     (`BcdLength`, `AsciiLength`, `HexLength`, `NoLength`); collapsing
- *     to one key reflects the UI invariant that exactly one mode is
- *     selected at a time.
+ *   - The 4-mode Recv length chip (BCD / Ascii / Hex / No Len) is stored
+ *     as four separate boolean keys ([Key.BCD_LENGTH], [Key.ASCII_LENGTH],
+ *     [Key.HEX_LLVAR_BITS], [Key.NO_LENGTH]) — the same shape PDA writes
+ *     in `BMI.dmp`. The DAO reconstructs the single-mode UI string on
+ *     read (priority `Ascii < Bcd < HexLLVarBits < NoLength`; all-zero
+ *     defaults to `"BCD"`).
  */
 object NacPageParam {
 
@@ -41,9 +41,14 @@ object NacPageParam {
         val enableArqc: Boolean = false,
     )
 
-    /** `t_paramitem.name` keys used by the DAO. */
+    /** `t_paramitem.name` keys used by the DAO. Names match BMI.dmp. */
     object Key {
-        const val RECV_LENGTH_MODE = "RecvLengthMode"
+        // 4 mutually-exclusive Recv length-mode booleans (PDA BMI native).
+        const val BCD_LENGTH = "BcdLength"
+        const val ASCII_LENGTH = "AsciiLength"
+        const val HEX_LLVAR_BITS = "HexLLVarBits"
+        const val NO_LENGTH = "NoLength"
+
         const val INFO_HEADER = "InfoHeader"
         const val DELAY_TIME = "DelayTime"
         const val IDLE_TIME = "IdleTime"

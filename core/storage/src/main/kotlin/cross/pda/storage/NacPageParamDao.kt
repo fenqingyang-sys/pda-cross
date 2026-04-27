@@ -4,14 +4,17 @@ package cross.pda.storage
  * Persistence wrapper for Nac UI state in `t_paramitem` (page=4).
  *
  * Reads and writes a single profile's [NacPageParam.Snapshot] in terms
- * of the seven keys defined in [NacPageParam.Key]. All writes go through
- * [PageParamDao.upsert]; multi-key saves are wrapped in a single JDBC
- * transaction so a partial save can never persist a half-edited profile.
+ * of the keys defined in [NacPageParam.Key]. The 4-mode Recv length chip
+ * stores as four mutually-exclusive booleans on disk ([NacPageParam.Key.BCD_LENGTH] /
+ * [NacPageParam.Key.ASCII_LENGTH] / [NacPageParam.Key.HEX_LLVAR_BITS] /
+ * [NacPageParam.Key.NO_LENGTH]) so the row layout matches PDA `BMI.dmp`
+ * byte-for-byte. The DAO reconstructs the single-mode string on read.
  *
- * Boolean values use `"0"` / `"1"`. Integers use base-10 strings. The
- * Recv length mode is a free-form enum-name string ("BCD", "ASCII",
- * "HEX", "NONE"); on read, an unrecognised value falls back to the
- * default "BCD" via Snapshot's default.
+ * All writes go through [PageParamDao.upsert]; multi-key saves are
+ * wrapped in a single JDBC transaction so a partial save can never
+ * persist a half-edited profile.
+ *
+ * Boolean values use `"0"` / `"1"`. Integers use base-10 strings.
  */
 class NacPageParamDao(
     private val pageParamDao: PageParamDao,
@@ -26,8 +29,7 @@ class NacPageParamDao(
     fun load(paramId: Int): NacPageParam.Snapshot {
         val defaults = NacPageParam.Snapshot()
         return NacPageParam.Snapshot(
-            recvLengthMode = readString(paramId, NacPageParam.Key.RECV_LENGTH_MODE)
-                ?: defaults.recvLengthMode,
+            recvLengthMode = decodeRecvLengthMode(paramId, defaults.recvLengthMode),
             infoHeader = readString(paramId, NacPageParam.Key.INFO_HEADER)
                 ?: defaults.infoHeader,
             delaySeconds = readInt(paramId, NacPageParam.Key.DELAY_TIME)
@@ -50,7 +52,7 @@ class NacPageParamDao(
      */
     fun save(paramId: Int, snap: NacPageParam.Snapshot) {
         database.withTransaction {
-            putString(paramId, NacPageParam.Key.RECV_LENGTH_MODE, snap.recvLengthMode)
+            writeRecvLengthBooleans(paramId, snap.recvLengthMode)
             putString(paramId, NacPageParam.Key.INFO_HEADER, snap.infoHeader)
             putInt(paramId, NacPageParam.Key.DELAY_TIME, snap.delaySeconds)
             putInt(paramId, NacPageParam.Key.IDLE_TIME, snap.idleSeconds)
@@ -58,6 +60,18 @@ class NacPageParamDao(
             putBool(paramId, NacPageParam.Key.USE_PLUGIN, snap.usePlugin)
             putBool(paramId, NacPageParam.Key.ENABLE_ARQC, snap.enableArqc)
         }
+    }
+
+    /**
+     * Atomically rewrite the four Recv length-mode booleans so [mode]
+     * is the only one set. UI's chip onChange calls this so a single
+     * toggle does not have to round-trip the entire snapshot.
+     *
+     * Unknown [mode] strings collapse to BCD (matches [decodeRecvLengthMode]'s
+     * all-zero fallback).
+     */
+    fun setRecvLengthMode(paramId: Int, mode: String) {
+        database.withTransaction { writeRecvLengthBooleans(paramId, mode) }
     }
 
     /**
@@ -92,4 +106,40 @@ class NacPageParamDao(
 
     private fun putBool(paramId: Int, name: String, value: Boolean) =
         setSingle(paramId, name, if (value) "1" else "0")
+
+    // ---- Recv length-mode 4-boolean coding ------------------------------
+
+    /**
+     * Read the four Recv length booleans and collapse them to one of
+     * `"BCD"` / `"ASCII"` / `"HEX"` / `"NONE"`. All-zero (or all-missing)
+     * returns [default]. When more than one boolean is `true` (corrupt
+     * import), pick the highest-priority hit in ascending key order:
+     * `Ascii < Bcd < HexLLVarBits < NoLength` — same convention as the
+     * PDA reader, which scans the keys in declaration order.
+     */
+    private fun decodeRecvLengthMode(paramId: Int, default: String): String {
+        val ascii = readBool(paramId, NacPageParam.Key.ASCII_LENGTH) ?: false
+        val bcd = readBool(paramId, NacPageParam.Key.BCD_LENGTH) ?: false
+        val hex = readBool(paramId, NacPageParam.Key.HEX_LLVAR_BITS) ?: false
+        val noLen = readBool(paramId, NacPageParam.Key.NO_LENGTH) ?: false
+        return when {
+            ascii -> "ASCII"
+            bcd -> "BCD"
+            hex -> "HEX"
+            noLen -> "NONE"
+            else -> default
+        }
+    }
+
+    /**
+     * Write the four Recv length booleans for [mode] so exactly one is
+     * `"1"`. Caller is responsible for wrapping this in a transaction
+     * — both [save] and [setRecvLengthMode] do.
+     */
+    private fun writeRecvLengthBooleans(paramId: Int, mode: String) {
+        putBool(paramId, NacPageParam.Key.BCD_LENGTH, mode == "BCD")
+        putBool(paramId, NacPageParam.Key.ASCII_LENGTH, mode == "ASCII")
+        putBool(paramId, NacPageParam.Key.HEX_LLVAR_BITS, mode == "HEX")
+        putBool(paramId, NacPageParam.Key.NO_LENGTH, mode == "NONE")
+    }
 }

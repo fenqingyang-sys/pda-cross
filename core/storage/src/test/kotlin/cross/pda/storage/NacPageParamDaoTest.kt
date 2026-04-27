@@ -77,4 +77,125 @@ class NacPageParamDaoTest : StringSpec({
             dao.load(2).infoHeader shouldBe "B"
         }
     }
+
+    // ─── Recv length mode is stored as 4 BMI-native boolean keys ──────
+    // The 4-mode chip collapses for the UI, but on-disk we mirror PDA's
+    // BMI.dmp shape exactly (BcdLength / AsciiLength / HexLLVarBits /
+    // NoLength) so an exported profile imports byte-for-byte into the
+    // original tool.
+
+    "save BCD mode writes BcdLength=1 and the other three Length keys=0" {
+        Database.inMemory().use { db ->
+            val pageDao = PageParamDao(db)
+            val dao = NacPageParamDao(pageDao, db)
+            dao.save(7, NacPageParam.Snapshot(recvLengthMode = "BCD"))
+            pageDao.findValue(NacPageParam.PAGE, 7, "BcdLength") shouldBe "1"
+            pageDao.findValue(NacPageParam.PAGE, 7, "AsciiLength") shouldBe "0"
+            pageDao.findValue(NacPageParam.PAGE, 7, "HexLLVarBits") shouldBe "0"
+            pageDao.findValue(NacPageParam.PAGE, 7, "NoLength") shouldBe "0"
+        }
+    }
+
+    "save ASCII mode writes AsciiLength=1 and the other three Length keys=0" {
+        Database.inMemory().use { db ->
+            val pageDao = PageParamDao(db)
+            val dao = NacPageParamDao(pageDao, db)
+            dao.save(7, NacPageParam.Snapshot(recvLengthMode = "ASCII"))
+            pageDao.findValue(NacPageParam.PAGE, 7, "AsciiLength") shouldBe "1"
+            pageDao.findValue(NacPageParam.PAGE, 7, "BcdLength") shouldBe "0"
+            pageDao.findValue(NacPageParam.PAGE, 7, "HexLLVarBits") shouldBe "0"
+            pageDao.findValue(NacPageParam.PAGE, 7, "NoLength") shouldBe "0"
+        }
+    }
+
+    "save HEX mode writes HexLLVarBits=1 and the other three Length keys=0" {
+        Database.inMemory().use { db ->
+            val pageDao = PageParamDao(db)
+            val dao = NacPageParamDao(pageDao, db)
+            dao.save(7, NacPageParam.Snapshot(recvLengthMode = "HEX"))
+            pageDao.findValue(NacPageParam.PAGE, 7, "HexLLVarBits") shouldBe "1"
+            pageDao.findValue(NacPageParam.PAGE, 7, "BcdLength") shouldBe "0"
+            pageDao.findValue(NacPageParam.PAGE, 7, "AsciiLength") shouldBe "0"
+            pageDao.findValue(NacPageParam.PAGE, 7, "NoLength") shouldBe "0"
+        }
+    }
+
+    "save NONE mode writes NoLength=1 and the other three Length keys=0" {
+        Database.inMemory().use { db ->
+            val pageDao = PageParamDao(db)
+            val dao = NacPageParamDao(pageDao, db)
+            dao.save(7, NacPageParam.Snapshot(recvLengthMode = "NONE"))
+            pageDao.findValue(NacPageParam.PAGE, 7, "NoLength") shouldBe "1"
+            pageDao.findValue(NacPageParam.PAGE, 7, "BcdLength") shouldBe "0"
+            pageDao.findValue(NacPageParam.PAGE, 7, "AsciiLength") shouldBe "0"
+            pageDao.findValue(NacPageParam.PAGE, 7, "HexLLVarBits") shouldBe "0"
+        }
+    }
+
+    "load BcdLength=1 returns recvLengthMode=BCD" {
+        Database.inMemory().use { db ->
+            val pageDao = PageParamDao(db)
+            val dao = NacPageParamDao(pageDao, db)
+            pageDao.upsert(PageParam(NacPageParam.PAGE, 9, "BcdLength", "1"))
+            dao.load(9).recvLengthMode shouldBe "BCD"
+        }
+    }
+
+    "load HexLLVarBits=1 returns recvLengthMode=HEX" {
+        Database.inMemory().use { db ->
+            val pageDao = PageParamDao(db)
+            val dao = NacPageParamDao(pageDao, db)
+            pageDao.upsert(PageParam(NacPageParam.PAGE, 9, "HexLLVarBits", "1"))
+            dao.load(9).recvLengthMode shouldBe "HEX"
+        }
+    }
+
+    "load all-zero Length booleans defaults to BCD (matches PDA 'unset' state)" {
+        Database.inMemory().use { db ->
+            val pageDao = PageParamDao(db)
+            val dao = NacPageParamDao(pageDao, db)
+            pageDao.upsert(PageParam(NacPageParam.PAGE, 9, "BcdLength", "0"))
+            pageDao.upsert(PageParam(NacPageParam.PAGE, 9, "AsciiLength", "0"))
+            pageDao.upsert(PageParam(NacPageParam.PAGE, 9, "HexLLVarBits", "0"))
+            pageDao.upsert(PageParam(NacPageParam.PAGE, 9, "NoLength", "0"))
+            dao.load(9).recvLengthMode shouldBe "BCD"
+        }
+    }
+
+    "load with multiple Length=1 falls back to ascending priority Ascii<Bcd<HexLLVarBits<NoLength" {
+        Database.inMemory().use { db ->
+            val pageDao = PageParamDao(db)
+            val dao = NacPageParamDao(pageDao, db)
+            // Ascii and Bcd both set: Ascii wins by priority.
+            pageDao.upsert(PageParam(NacPageParam.PAGE, 9, "AsciiLength", "1"))
+            pageDao.upsert(PageParam(NacPageParam.PAGE, 9, "BcdLength", "1"))
+            dao.load(9).recvLengthMode shouldBe "ASCII"
+        }
+    }
+
+    "setRecvLengthMode writes the four booleans atomically" {
+        Database.inMemory().use { db ->
+            val pageDao = PageParamDao(db)
+            val dao = NacPageParamDao(pageDao, db)
+            dao.setRecvLengthMode(7, "HEX")
+            pageDao.findValue(NacPageParam.PAGE, 7, "BcdLength") shouldBe "0"
+            pageDao.findValue(NacPageParam.PAGE, 7, "AsciiLength") shouldBe "0"
+            pageDao.findValue(NacPageParam.PAGE, 7, "HexLLVarBits") shouldBe "1"
+            pageDao.findValue(NacPageParam.PAGE, 7, "NoLength") shouldBe "0"
+        }
+    }
+
+    "setRecvLengthMode does not touch other Nac UI keys" {
+        Database.inMemory().use { db ->
+            val pageDao = PageParamDao(db)
+            val dao = NacPageParamDao(pageDao, db)
+            dao.save(7, NacPageParam.Snapshot(saveLog = true, idleSeconds = 90, infoHeader = "TPDU"))
+            dao.setRecvLengthMode(7, "HEX")
+            val loaded = dao.load(7)
+            loaded.recvLengthMode shouldBe "HEX"
+            loaded.saveLog shouldBe true
+            loaded.idleSeconds shouldBe 90
+            loaded.infoHeader shouldBe "TPDU"
+        }
+    }
 })
