@@ -1468,7 +1468,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     val picked = pickOpenDmpFile()
                     if (picked != null) {
                         runCatching {
-                            val report = DmpImporter(services.database).import(picked.readText())
+                            val report = DmpImporter(services.database).import(picked.readBytes())
                             if (!report.success) {
                                 error(report.errorMessage ?: "import failed")
                             }

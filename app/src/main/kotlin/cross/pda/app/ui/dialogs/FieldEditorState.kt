@@ -186,8 +186,7 @@ class FieldEditorState(
      * and reloads [rows]. On failure, state is left untouched.
      */
     fun importDmp(file: File): ImportReport {
-        val content = file.readText()
-        val report = DmpImporter(database).import(content)
+        val report = DmpImporter(database).import(file.readBytes())
         if (report.success && report.profileId != null) {
             paramId = report.profileId!!
             load()

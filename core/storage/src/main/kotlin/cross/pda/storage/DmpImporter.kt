@@ -18,6 +18,13 @@ class DmpImporter(private val database: Database) {
 
     private val sysParamDao = SysParamDao(database)
 
+    /**
+     * Import from raw file bytes. Decodes via [DmpCharset] so legacy
+     * Windows GBK dumps and new UTF-8 dumps both round-trip correctly —
+     * callers should prefer this over reading the file as text themselves.
+     */
+    fun import(bytes: ByteArray): ImportReport = import(DmpCharset.decode(bytes))
+
     fun import(content: String): ImportReport {
         var executed = 0
         var profileId: Int? = null
