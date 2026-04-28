@@ -246,6 +246,35 @@ class BitDataGeneratorTest : StringSpec({
         } finally { db.close() }
     }
 
+    // Real-world Base24 EDC Template.dmp stores bit 64 (datatype=N,
+    // maxlen=999) FIXED bitdata as `'00 00 00 00 00 00 00 00'` with
+    // space separators between bytes — the legacy PDA strips the
+    // whitespace and treats it as a 16-digit numeric. The strict N/Z
+    // validator used to reject the space and tear down the connection.
+    "FIXED for datatype N tolerates whitespace separators" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 64, FIXED, "00 00 00 00 00 00 00 00")),
+            profile = profile(64 to spec(DataType.N, lengthType = LengthType.LLLVAR, maxLength = 999)),
+        )
+        try {
+            val resp = gen.generate(msg("0200"), 1, 1)
+            resp.fields[64] shouldBe "0000000000000000".toByteArray(Charsets.US_ASCII)
+        } finally { db.close() }
+    }
+
+    "FIXED for datatype Z tolerates whitespace separators" {
+        // Z accepts the same 0-9 digit set as N for FIXED literals; the
+        // Track-2 separator nibbles surface only on the unpack side.
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 35, FIXED, "12 34 56 78")),
+            profile = profile(35 to spec(DataType.Z, lengthType = LengthType.LLVAR, maxLength = 16)),
+        )
+        try {
+            val resp = gen.generate(msg("0200"), 1, 1)
+            resp.fields[35] shouldBe "12345678".toByteArray(Charsets.US_ASCII)
+        } finally { db.close() }
+    }
+
     "FIXED for datatype N rejects non-digit characters" {
         val (gen, db) = freshGenerator(
             rows = listOf(BitDataRow(1, 1, 4, FIXED, "12X")),

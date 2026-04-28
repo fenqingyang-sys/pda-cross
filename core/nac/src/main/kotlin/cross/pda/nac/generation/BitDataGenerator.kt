@@ -190,13 +190,20 @@ class BitDataGenerator(
                 padFixedB(effectiveBit, decoded)
             }
             DataType.N, DataType.Z -> {
-                if (row.bitdata.any { it !in '0'..'9' }) {
+                // Real-world dmps (Base24 EDC Template bit 64 N FIXED:
+                // `'00 00 00 00 00 00 00 00'`) store numeric literals
+                // with byte-separator whitespace. The legacy PDA strips
+                // it before validation; mirror that. ASCII (A/AN/ANS)
+                // never strips because spaces inside addresses / merchant
+                // names are real data.
+                val compact = row.bitdata.filterNot { it.isWhitespace() }
+                if (compact.any { it !in '0'..'9' }) {
                     throw GenerateException(
                         "FIXED row for bit $effectiveBit (datatype=$dt) requires digits, " +
                             "got '${row.bitdata}'"
                     )
                 }
-                row.bitdata.toByteArray(Charsets.US_ASCII)
+                compact.toByteArray(Charsets.US_ASCII)
             }
             else -> row.bitdata.toByteArray(Charsets.US_ASCII)
         }
