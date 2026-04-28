@@ -405,4 +405,23 @@ class NacPageStateTest : StringSpec({
         parsed shouldContain "Bit 3 = "
         parsed shouldNotContain "ProcCode"
     }
+
+    // Regression for the "0 bits set" panel bug: NacPage.kt parses each
+    // structured line with `^Bit\s+(\d+)\s*=\s*(.*?)\s*$`. When parseRecv
+    // injects field names ("Bit 3 Processing Code = ..."), that regex
+    // silently fails and every bit row is dropped from the Recv / Send
+    // panels. This test mirrors the UI regex and asserts the default
+    // output (no bitNames) lines up bit-for-bit, so any future change to
+    // formatMessage that re-introduces an inline name has to also update
+    // the UI parser.
+    "parseRecv default output matches NacPage BIT_LINE regex (UI panel contract)" {
+        val parsed = NacPageState.parseRecv(
+            hex = screenshotHex,
+            specs = screenshotSpecs,
+        ).getOrThrow()
+
+        val uiBitLine = Regex("""^Bit\s+(\d+)\s*=\s*(.*?)\s*$""", RegexOption.IGNORE_CASE)
+        val matched = parsed.lines().count { uiBitLine.matches(it.trim()) }
+        matched shouldBe screenshotSpecs.size
+    }
 })

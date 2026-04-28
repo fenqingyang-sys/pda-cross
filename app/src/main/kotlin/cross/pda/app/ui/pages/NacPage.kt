@@ -448,7 +448,6 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     // flip the Connected pill so the user sees it.
                     connected = true
                     val hex = Hex.encode(event.bytes, uppercase = true)
-                    val names = profile.bitNames
                     val parsed = NacPageState.parseRecv(
                         hex = hex,
                         specs = parserSpecs,
@@ -456,7 +455,6 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         headerHex = "",
                         autoStripTpdu = false,
                         hexLlVarBits = recvHexLlVarBits,
-                        bitNames = names,
                     ).fold(
                         onSuccess = { it },
                         onFailure = { "// ERROR: ${it.message ?: it.javaClass.simpleName}" },
@@ -465,7 +463,6 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 }
                 is NacResponderEvent.Response -> {
                     val hex = Hex.encode(event.bytes, uppercase = true)
-                    val names = profile.bitNames
                     val structured = NacPageState.parseRecv(
                         hex = hex,
                         specs = parserSpecs,
@@ -473,7 +470,6 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         headerHex = "",
                         autoStripTpdu = false,
                         hexLlVarBits = recvHexLlVarBits,
-                        bitNames = names,
                     ).getOrDefault("")
                     appendSendEntry(hex = hex, structured = structured, source = SendSource.AUTO)
                     onLog(LogLevel.INFO, "Nac auto-response: MTI ${event.response.mti}, ${event.bytes.size} bytes")
@@ -611,7 +607,6 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             // manual paste-and-parse path.
                             val draft = recvDraftHex.trim()
                             if (draft.isNotEmpty()) {
-                                val names = profile.bitNames
                                 val canonical = draft.uppercase().replace(Regex("\\s+"), "")
                                 NacPageState.parseRecv(
                                     hex = draft,
@@ -625,7 +620,6 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                                     headerHex = header,
                                     autoStripTpdu = true,
                                     hexLlVarBits = recvHexLlVarBits,
-                                    bitNames = names,
                                 ).fold(
                                     onSuccess = {
                                         appendRecvEntry(
@@ -902,7 +896,6 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                                             headerHex = "",
                                             autoStripTpdu = true,
                                             hexLlVarBits = recvHexLlVarBits,
-                                            bitNames = profile.bitNames,
                                         ).getOrDefault("")
                                     }
                                     .orEmpty()
