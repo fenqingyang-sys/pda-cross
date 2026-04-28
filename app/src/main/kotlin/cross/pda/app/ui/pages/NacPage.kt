@@ -126,14 +126,32 @@ private data class RecvEntry(
     val seq: Int,
     val hex: String,
     val parsed: String,
+    val source: RecvSource,
+    val timestamp: Long,
 )
+
+/**
+ * Provenance of a [RecvEntry]. `RECV` lands when the TCP responder
+ * surfaces an inbound frame; `MANUAL` lands when the operator pastes
+ * hex into the draft slot and clicks UnPack.
+ */
+private enum class RecvSource { RECV, MANUAL }
 
 /** Sibling of [RecvEntry] for the Send (outgoing) side. */
 private data class SendEntry(
     val seq: Int,
     val hex: String,
     val structured: String,
+    val source: SendSource,
+    val timestamp: Long,
 )
+
+/**
+ * Provenance of a [SendEntry]. `AUTO` is an auto-response packed by the
+ * responder pipeline; `MANUAL` is a hand-composed draft the operator
+ * sent (or just packed) themselves.
+ */
+private enum class SendSource { AUTO, MANUAL }
 
 /**
  * Cap on each pane's accumulated history. PDA's chatty `0800` polling
@@ -233,18 +251,34 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     // History helpers ----------------------------------------------------
     // Caller picks the seq counter via [next] so we keep the
     // monotonic state in the surrounding Composable.
-    fun appendRecvEntry(hex: String, parsed: String) {
+    fun appendRecvEntry(hex: String, parsed: String, source: RecvSource) {
         val seq = recvNextSeq
         recvNextSeq = seq + 1
-        recvEntries.add(RecvEntry(seq = seq, hex = hex, parsed = parsed))
+        recvEntries.add(
+            RecvEntry(
+                seq = seq,
+                hex = hex,
+                parsed = parsed,
+                source = source,
+                timestamp = System.currentTimeMillis(),
+            ),
+        )
         while (recvEntries.size > HISTORY_MAX) recvEntries.removeAt(0)
         recvSelectedSeq = seq
     }
 
-    fun appendSendEntry(hex: String, structured: String) {
+    fun appendSendEntry(hex: String, structured: String, source: SendSource) {
         val seq = sendNextSeq
         sendNextSeq = seq + 1
-        sendEntries.add(SendEntry(seq = seq, hex = hex, structured = structured))
+        sendEntries.add(
+            SendEntry(
+                seq = seq,
+                hex = hex,
+                structured = structured,
+                source = source,
+                timestamp = System.currentTimeMillis(),
+            ),
+        )
         while (sendEntries.size > HISTORY_MAX) sendEntries.removeAt(0)
         sendSelectedSeq = seq
     }
@@ -405,7 +439,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         onSuccess = { it },
                         onFailure = { "// ERROR: ${it.message ?: it.javaClass.simpleName}" },
                     )
-                    appendRecvEntry(hex = hex, parsed = parsed)
+                    appendRecvEntry(hex = hex, parsed = parsed, source = RecvSource.RECV)
                 }
                 is NacResponderEvent.Response -> {
                     val hex = Hex.encode(event.bytes, uppercase = true)
@@ -419,7 +453,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         hexLlVarBits = recvHexLlVarBits,
                         bitNames = names,
                     ).getOrDefault("")
-                    appendSendEntry(hex = hex, structured = structured)
+                    appendSendEntry(hex = hex, structured = structured, source = SendSource.AUTO)
                     onLog(LogLevel.INFO, "Nac auto-response: MTI ${event.response.mti}, ${event.bytes.size} bytes")
                 }
                 is NacResponderEvent.MatchedRule -> {
@@ -571,13 +605,21 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                                     bitNames = names,
                                 ).fold(
                                     onSuccess = {
-                                        appendRecvEntry(hex = canonical, parsed = it)
+                                        appendRecvEntry(
+                                            hex = canonical,
+                                            parsed = it,
+                                            source = RecvSource.MANUAL,
+                                        )
                                         recvDraftHex = ""
                                         onLog(LogLevel.INFO, "Nac UnPack: ${it.lines().size} lines")
                                     },
                                     onFailure = {
                                         val msg = errorMessageOf(it)
-                                        appendRecvEntry(hex = canonical, parsed = "// ERROR: $msg")
+                                        appendRecvEntry(
+                                            hex = canonical,
+                                            parsed = "// ERROR: $msg",
+                                            source = RecvSource.MANUAL,
+                                        )
                                         recvDraftHex = ""
                                         onLog(LogLevel.ERROR, "Nac UnPack: $msg")
                                     },
@@ -743,7 +785,11 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                                 when (val outcome = nacController.sendNow(payload)) {
                                     is SendOutcome.Sent -> {
                                         lastListenError = null
-                                        appendSendEntry(hex = hex, structured = draft)
+                                        appendSendEntry(
+                                            hex = hex,
+                                            structured = draft,
+                                            source = SendSource.MANUAL,
+                                        )
                                         sendDraftStructured = ""
                                         onLog(
                                             LogLevel.INFO,
