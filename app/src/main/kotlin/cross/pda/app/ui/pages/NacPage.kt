@@ -257,7 +257,6 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     var pluginId by remember { mutableStateOf("") }
     var delay by remember { mutableStateOf("0") }
     var idle by remember { mutableStateOf("120") }
-    var packedDisplayMode by remember { mutableStateOf("hex") }
 
     // --- Header strip ----------------------------------------------------
     var header by remember { mutableStateOf("") }
@@ -877,31 +876,49 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             )
                         }
                         Box(Modifier.fillMaxHeight().width(1.dp).background(c.hairline))
-                        // Wire bytes for the SELECTED entry — right half.
-                        Column(Modifier.weight(1f).fillMaxHeight().background(c.bg2)) {
-                            val activeHex = selectedSend?.hex.orEmpty()
+                        // Parsed bits for the SELECTED Send entry — right
+                        // half. Mirrors the Recv pane's "Unpacked fields"
+                        // layout so the operator can read the outgoing
+                        // message field-by-field instead of re-decoding hex
+                        // by eye. Re-parses the wire bytes on demand —
+                        // `autoStripTpdu = true` handles the legacy 5-byte
+                        // TPDU that NacAutoResponder prepends to auto
+                        // responses; manual sends carry no TPDU and pass
+                        // through the heuristic unchanged.
+                        Column(Modifier.weight(1f).fillMaxHeight().background(c.surface2)) {
+                            val sendParsedView = remember(
+                                selectedSend?.hex,
+                                parserSpecs,
+                                recvHexLlVarBits,
+                                profile,
+                            ) {
+                                selectedSend?.hex
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?.let { hex ->
+                                        NacPageState.parseRecv(
+                                            hex = hex,
+                                            specs = parserSpecs,
+                                            outerLengthFormat = LengthFormat.NONE,
+                                            headerHex = "",
+                                            autoStripTpdu = true,
+                                            hexLlVarBits = recvHexLlVarBits,
+                                            bitNames = profile.bitNames,
+                                        ).getOrDefault("")
+                                    }
+                                    .orEmpty()
+                            }
                             SubHeaderStrip(
-                                title = "Wire bytes (auto-pack)",
-                                pillText = if (selectedSend == null) "—" else "${activeHex.length / 2} bytes",
+                                title = "Unpacked fields",
+                                pillText = if (selectedSend == null) "—"
+                                else "${parsedBitsCount(sendParsedView)} bits set",
                                 pillKind = PdaPillKind.Violet,
                                 pillDot = false,
                                 details = selectedSend?.let { "Send #${it.seq}" },
-                                trailing = null,
-                                trailingSlot = {
-                                    PdaSeg(
-                                        selected = packedDisplayMode,
-                                        options = listOf(
-                                            PdaSegOption.of("hex", "Hex"),
-                                            PdaSegOption.of("b64", "B64"),
-                                            PdaSegOption.of("ascii", "ASCII"),
-                                        ),
-                                        onSelect = { packedDisplayMode = it },
-                                        height = 24.dp,
-                                    )
-                                },
+                                trailing = if (selectedSend == null) null
+                                else "MTI ${extractMti(sendParsedView)}",
                                 background = c.surface,
                             )
-                            PackedHexGrid(packedHex = activeHex, mode = packedDisplayMode)
+                            ParsedBitsList(structured = sendParsedView)
                         }
                     }
                 }
@@ -2040,67 +2057,6 @@ private fun BitRow(
         )
     }
     HorizontalDivider(color = c.hairline2, thickness = 1.dp)
-}
-
-// ---------------------------------------------------------------------------
-// Packed wire bytes (hex grid) — right side of Send pane
-// ---------------------------------------------------------------------------
-
-@Composable
-private fun PackedHexGrid(packedHex: String, mode: String) {
-    val c = pdaColors()
-    val mono = pdaFonts().mono
-    val scroll = rememberScrollState()
-    if (packedHex.isBlank()) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(c.surface)
-                .padding(14.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                "Press Send to pack the structured message",
-                fontSize = 11.5f.sp,
-                color = c.ink4,
-            )
-        }
-        return
-    }
-    val clean = packedHex.replace(Regex("\\s+"), "").uppercase()
-    val bytes = clean.chunked(2).filter { it.length == 2 }
-    val rendered = when (mode) {
-        "b64" -> {
-            val raw = ByteArray(bytes.size) { bytes[it].toInt(16).toByte() }
-            java.util.Base64.getEncoder().encodeToString(raw)
-        }
-        "ascii" -> bytes.joinToString("") {
-            val v = it.toInt(16)
-            if (v in 32..126) v.toChar().toString() else "."
-        }
-        // Default to hex: 16 bytes per line, single space between bytes.
-        // The offset / ASCII-preview columns the legacy xxd-style dump used
-        // to show were dropped — selecting any rectangle of text now copies
-        // pure wire bytes with no scaffolding to strip out (UX feedback
-        // 2026-04-27).
-        else -> bytes.chunked(16).joinToString("\n") { it.joinToString(" ") }
-    }
-    SelectionContainer(modifier = Modifier.fillMaxSize().background(c.surface)) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(scroll)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-        ) {
-            Text(
-                rendered,
-                color = c.ink,
-                fontSize = 11.sp,
-                fontFamily = mono,
-                lineHeight = (11 * 1.75f).sp,
-            )
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------
