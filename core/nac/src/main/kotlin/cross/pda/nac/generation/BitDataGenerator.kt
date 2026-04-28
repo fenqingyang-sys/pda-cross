@@ -493,13 +493,19 @@ class BitDataGenerator(
  */
 internal object HexBytes {
     fun decode(hex: String): ByteArray {
-        if (hex.length % 2 != 0) {
+        // dmp files written by the legacy Windows PDA store binary-field
+        // FIXED literals with whitespace separators (e.g. bit 55 EMV
+        // templates: `'72 0B 86 09 84 18 ...'`). The legacy hex parser
+        // tolerated that; we mirror it. Stripping whitespace first lets
+        // the length / nibble checks below stay strict.
+        val compact = hex.filterNot { it.isWhitespace() }
+        if (compact.length % 2 != 0) {
             throw IllegalArgumentException("odd-length hex string: '$hex'")
         }
-        val out = ByteArray(hex.length / 2)
+        val out = ByteArray(compact.length / 2)
         for (i in out.indices) {
-            val hi = nibble(hex[i * 2])
-            val lo = nibble(hex[i * 2 + 1])
+            val hi = nibble(compact[i * 2])
+            val lo = nibble(compact[i * 2 + 1])
             out[i] = ((hi shl 4) or lo).toByte()
         }
         return out

@@ -227,6 +227,25 @@ class BitDataGeneratorTest : StringSpec({
         } finally { db.close() }
     }
 
+    // Real-world Base24 EDC Template.dmp stores bit-55 EMV templates as
+    // space-separated hex literals (`'72 0B 86 09 84 18 00 00 04 B2 5D 4D 6E'`).
+    // The legacy Windows PDA tolerated whitespace; new pDA used to throw
+    // GenerateException, NacTcpServer dropped the connection, no reply
+    // went out. Strip whitespace before decoding.
+    "FIXED for datatype B tolerates whitespace in hex literal" {
+        val (gen, db) = freshGenerator(
+            rows = listOf(BitDataRow(1, 1, 55, FIXED, "72 0B 86 09 84 18 00 00 04 B2 5D 4D 6E")),
+            profile = profile(55 to spec(DataType.B, maxLength = 13, lengthType = LengthType.LLLVAR)),
+        )
+        try {
+            val resp = gen.generate(msg("0200"), 1, 1)
+            resp.fields[55] shouldBe byteArrayOf(
+                0x72, 0x0B, 0x86.toByte(), 0x09, 0x84.toByte(), 0x18,
+                0x00, 0x00, 0x04, 0xB2.toByte(), 0x5D, 0x4D, 0x6E,
+            )
+        } finally { db.close() }
+    }
+
     "FIXED for datatype N rejects non-digit characters" {
         val (gen, db) = freshGenerator(
             rows = listOf(BitDataRow(1, 1, 4, FIXED, "12X")),
