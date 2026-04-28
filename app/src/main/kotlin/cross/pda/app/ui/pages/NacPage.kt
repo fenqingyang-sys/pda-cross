@@ -854,23 +854,23 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         },
                     )
                     Row(Modifier.fillMaxWidth().weight(1f)) {
-                        // Structured-edit history column — left half. Top
-                        // is the in-progress draft (manual compose); below
-                        // is the scroll of past entries. Auto-response
-                        // events also append into [sendEntries], so this
-                        // column unifies "what I'm about to send" and
-                        // "what was just sent" the same way the Recv
-                        // pane unifies "paste-and-parse" with the inbound
-                        // history.
+                        // Structured-edit card stack — left half.
+                        // Auto-responses (TCP Response events) and manual
+                        // Packs both land here as completed cards above
+                        // the editable `#new` slot, mirroring the Recv
+                        // pane's layout for symmetry.
                         Column(Modifier.weight(1.1f).fillMaxHeight().background(c.surface)) {
-                            EntryHistoryColumn(
+                            EntryStack(
                                 draft = sendDraftStructured,
                                 onDraftChange = { sendDraftStructured = it },
                                 draftPlaceholder = "Compose 8583 fields here, then Send — or wait for an auto-response.",
                                 entries = sendEntries.map { e ->
                                     HistoryCard(
                                         seq = e.seq,
-                                        title = "#${e.seq} · MTI ${extractMti(e.structured).ifBlank { "—" }} · ${e.hex.length / 2} bytes",
+                                        title = "#${e.seq} · ${e.source.tag()} · " +
+                                            "${formatEntryTime(e.timestamp)} · " +
+                                            "MTI ${extractMti(e.structured).ifBlank { "—" }} · " +
+                                            "${e.hex.length / 2}B",
                                         body = e.structured.ifBlank { formatHexBlock(e.hex) },
                                     )
                                 },
@@ -1828,95 +1828,6 @@ private data class HistoryCard(
 )
 
 /**
- * Top-aligned editable [PdaTextArea] (the "draft" — pasted hex on the
- * Recv side, hand-composed structured form on the Send side) followed
- * by a vertical scroll of historical [HistoryCard]s separated by hairline
- * dividers. Cards highlight on selection; click anywhere on a card to
- * route detail-pane rendering through it.
- *
- * Pure read-only on history (selection only). Editing flows through the
- * draft area at the top — kept separate so the caller can decide how an
- * UnPack / Pack action consumes it.
- */
-@Composable
-private fun EntryHistoryColumn(
-    draft: String,
-    onDraftChange: (String) -> Unit,
-    draftPlaceholder: String,
-    entries: List<HistoryCard>,
-    selectedSeq: Int?,
-    onSelect: (Int) -> Unit,
-) {
-    val c = pdaColors()
-    val mono = pdaFonts().mono
-    Column(Modifier.fillMaxSize()) {
-        // Compact draft input (~3 lines). Send/Recv history is the
-        // primary view — keep the draft small so entries dominate the
-        // visible area in the default window. A taller draft was
-        // burying the history list at 1280×800.
-        PdaTextArea(
-            value = draft,
-            onValueChange = onDraftChange,
-            modifier = Modifier.fillMaxWidth().height(72.dp),
-            mono = true,
-            code = false,
-            placeholder = draftPlaceholder,
-        )
-        HorizontalDivider(color = c.hairline2, thickness = 1.dp)
-        if (entries.isEmpty()) {
-            Box(
-                Modifier.fillMaxSize().padding(14.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    "No entries yet — UnPack or wait for an inbound message.",
-                    fontSize = 11.5f.sp,
-                    color = c.ink4,
-                )
-            }
-            return@Column
-        }
-        val scroll = rememberScrollState()
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(scroll),
-        ) {
-            for ((idx, card) in entries.withIndex()) {
-                val isSelected = card.seq == selectedSeq
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(if (isSelected) c.accentSoft else c.surface)
-                        .clickable { onSelect(card.seq) }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                ) {
-                    Text(
-                        card.title,
-                        fontSize = 11.sp,
-                        color = if (isSelected) c.accentText else c.ink3,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    SelectionContainer {
-                        Text(
-                            card.body,
-                            modifier = Modifier.padding(top = 4.dp).fillMaxWidth(),
-                            fontSize = 11.sp,
-                            color = c.ink,
-                            fontFamily = mono,
-                            lineHeight = (11 * 1.6f).sp,
-                        )
-                    }
-                }
-                if (idx < entries.lastIndex) {
-                    HorizontalDivider(color = c.hairline2, thickness = 1.dp)
-                }
-            }
-        }
-    }
-}
-
-/**
  * Unified card-stack layout for the Recv / Send panes: every completed
  * entry renders as a read-only card, with a permanent editable "#new"
  * card pinned at the bottom. UnPack / Pack consume the draft slot and
@@ -1927,9 +1838,6 @@ private fun EntryHistoryColumn(
  * looking at the bottom (the `#new` card was visible) the list smooth-
  * scrolls to keep `#new` in view; otherwise the scroll position is left
  * alone so somebody browsing history is not yanked back to the bottom.
- *
- * Replaces [EntryHistoryColumn]. Both shapes coexist while Recv and
- * Send migrate, after which [EntryHistoryColumn] is deleted.
  */
 @Composable
 private fun EntryStack(
