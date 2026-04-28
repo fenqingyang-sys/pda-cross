@@ -16,7 +16,10 @@ class Iso8583UnpackerTest : StringSpec({
     // ---- Primary KAT: Nac screenshot ----------------------------------------
 
     "unpacks the Nac screenshot KAT with 5 fixed fields (BCD + ASCII mix)" {
-        val wireHex = "08102018010000800000010000075903042411 1F 37 30 30 31 34 30 39 30"
+        // bit 24 N3 BCD odd-length: PDA-true wire is `01 11` (leading 0 pad,
+        // value right-justified in the byte field). The previous KAT used
+        // `11 1F` which was our packer's earlier (wrong) trailing-F output.
+        val wireHex = "08102018010000800000010000075903042401 11 37 30 30 31 34 30 39 30"
         val bytes = Hex.decode(wireHex)
 
         val specs = mapOf(
@@ -266,8 +269,8 @@ class Iso8583UnpackerTest : StringSpec({
     }
 
     "throws when there are trailing bytes after the last field" {
-        // Same as the Nac KAT but with an extra FF byte tacked on.
-        val wireHex = "08102018010000800000010000075903042411 1F 37 30 30 31 34 30 39 30 FF"
+        // Same as the Nac KAT (PDA-true bit 24 wire) but with an extra FF byte tacked on.
+        val wireHex = "08102018010000800000010000075903042401 11 37 30 30 31 34 30 39 30 FF"
         val bytes = Hex.decode(wireHex)
         val specs = mapOf(
             3 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.BCD),
@@ -375,25 +378,29 @@ class Iso8583UnpackerTest : StringSpec({
 
     // ---- BCD pad-nibble validation on odd-length fields ---------------------
 
-    "rejects a non-F BCD pad nibble on an odd-length N field" {
-        // MTI 0200 + bitmap with only bit 24 set + bit 24 is N3 BCD whose
-        // wire is 0x11 0xFF-style normally. Here we corrupt the pad to 0xA
-        // (illegal) and expect the unpacker to complain rather than silently
-        // accept it.
+    "rejects a non-decimal nibble in a FIXED N field's data window" {
+        // FIXED N3 BCD is right-justified: `01 1X` where the leading nibble is
+        // the pad and the trailing 3 nibbles are the value. Wire `11 1A`
+        // means data window = "11A" — 'A' is not 0..9, so the strict BCD
+        // decoder rejects the field. (For FIXED we do not hex-fall-back —
+        // that lenient path only makes sense for variable-length echo of
+        // encrypted data; FIXED N is always real numeric content.)
         val bytes = Hex.decode(
             "0200" +
                 "0000010000000000" + // bitmap with bit 24 set
-                "111A", // two bytes of an odd-length BCD; pad nibble is A, not F
+                "111A",
         )
         val specs = mapOf(24 to BitSpec(DataType.N, LengthType.FIXED, 3, Encoding.BCD))
-        val ex = shouldThrow<IllegalArgumentException> {
+        shouldThrow<IllegalArgumentException> {
             Iso8583Unpacker.unpack(bytes, specs)
         }
-        ex.message!! shouldContain "pad nibble"
     }
 
-    "accepts the canonical F pad nibble on an odd-length N field" {
-        val bytes = Hex.decode("0200" + "0000010000000000" + "111F")
+    "accepts the PDA-canonical leading-0 pad nibble on an odd-length FIXED N field" {
+        // PDA wire convention for FIXED N3: leading `0` pad with value
+        // right-justified in the byte field — `01 11` carries "111", `00 54`
+        // carries "054". This is how legacy PDA encodes bit 22 / bit 24 etc.
+        val bytes = Hex.decode("0200" + "0000010000000000" + "0111")
         val specs = mapOf(24 to BitSpec(DataType.N, LengthType.FIXED, 3, Encoding.BCD))
         val msg = Iso8583Unpacker.unpack(bytes, specs)
         msg[24] shouldBe "111".toByteArray(US_ASCII)

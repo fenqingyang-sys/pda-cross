@@ -34,7 +34,7 @@ class Iso8583PackerTest : StringSpec({
                 "010000" + // bit 3 (n6 BCD)
                 "075903" + // bit 12 (n6 BCD)
                 "0424" + // bit 13 (n4 BCD)
-                "111F" + // bit 24 (n3 BCD odd -> right-pad F)
+                "0111" + // bit 24 (N3 BCD odd -> LEFT-pad '0', PDA-true)
                 "3730303134303930", // bit 41 ASCII "70014090"
         )
         Iso8583Packer.pack(msg, specs) shouldBe expected
@@ -104,8 +104,13 @@ class Iso8583PackerTest : StringSpec({
         bytes shouldBe expected
     }
 
-    "LLVAR BCD with odd-digit BCD payload: n..19 value of length 5 packs to 3 bytes with F right-pad" {
-        // prefix = 0x05 (BCD); payload 12345 -> 0x12 0x34 0x5F
+    "LLVAR BCD N with odd-digit payload: 5 digits pack to 3 bytes with TRAILING-0 right-pad" {
+        // prefix = 0x05 (BCD); payload 12345 -> 0x12 0x34 0x50.
+        // PDA wire convention for N + LLVAR with odd-length: left-justify the
+        // useful nibbles and append a single '0' nibble to make the byte
+        // count whole. The receiver uses LL=05 to ignore the trailing pad.
+        // (FIXED N differs — see the bit 24 "Nac screenshot KAT" — and uses
+        // leading '0' pad; this asymmetry is preserved in the packer.)
         val specs = mapOf(
             99 to BitSpec(DataType.N, LengthType.LLVAR, 19, Encoding.BCD, Encoding.BCD),
         )
@@ -115,7 +120,7 @@ class Iso8583PackerTest : StringSpec({
         )
         val bytes = Iso8583Packer.pack(msg, specs)
         val bitmap = Bitmap(setOf(99)).encode()
-        val expected = Hex.decode("0200") + bitmap + Hex.decode("05") + Hex.decode("12345F")
+        val expected = Hex.decode("0200") + bitmap + Hex.decode("05") + Hex.decode("123450")
         bytes shouldBe expected
     }
 
@@ -309,9 +314,36 @@ class Iso8583PackerTest : StringSpec({
         shouldThrow<IllegalArgumentException> { Iso8583Packer.pack(msg, specs) }
     }
 
-    "N field with a non-digit byte is rejected" {
+    "N+BCD accepts hex letters and '=' (PAN-from-encrypted-Track2 round-trip)" {
+        // Mirrors PDA.exe: N/Z + BCD packer accepts the same charset that the
+        // Z (Track 2) unpacker emits — 0..9, A..F (as hex nibbles), '=' (0xD).
+        // Without this, a PAN extracted from an encrypted Track 2 cannot be
+        // echoed back into bit 2 (N+BCD) and the response generation aborts.
         val specs = mapOf(
             3 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.BCD),
+        )
+        val msg = Iso8583Message(
+            mti = "0200",
+            fields = mapOf(3 to byteArrayOf(0x31, 0x32, 0x33, 0x34, 0x35, 0x41)), // '12345A'
+        )
+        // Should NOT throw — 'A' is a valid hex nibble for the lenient BCD encoder.
+        Iso8583Packer.pack(msg, specs)
+    }
+
+    "N+BCD rejects non-hex/non-'=' bytes" {
+        val specs = mapOf(
+            3 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.BCD),
+        )
+        val msg = Iso8583Message(
+            mti = "0200",
+            fields = mapOf(3 to byteArrayOf(0x31, 0x32, 0x33, 0x34, 0x35, 0x47)), // '12345G'
+        )
+        shouldThrow<IllegalArgumentException> { Iso8583Packer.pack(msg, specs) }
+    }
+
+    "N+ASCII still rejects non-digits (lenient charset is BCD-only)" {
+        val specs = mapOf(
+            3 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.ASCII),
         )
         val msg = Iso8583Message(
             mti = "0200",

@@ -35,6 +35,41 @@ object Bcd {
     }
 
     /**
+     * PDA-compatible BCD encoder that accepts the full nibble character
+     * set produced by `Iso8583Unpacker.decodeZTrack2Payload`:
+     *
+     *  - `'0'..'9'` → nibbles `0..9`
+     *  - `'A'..'F'` (and lowercase) → nibbles `0xA..0xF`
+     *  - `'='` → nibble `0xD` (Track 2 field separator, ISO 4909)
+     *
+     * Use only for N/Z + BCD packing where the value may have round-tripped
+     * through a Track 2 decoding step. Numeric callers that want strict
+     * digit-only validation should keep using [encode]. Lowercase a-f is
+     * normalised to uppercase before hex decoding.
+     */
+    fun encodeLenient(digits: String, padOnRight: Boolean = true): ByteArray {
+        val translated = buildString(digits.length) {
+            for (c in digits) {
+                val mapped = when (c) {
+                    in '0'..'9', in 'A'..'F' -> c
+                    in 'a'..'f' -> c.uppercaseChar()
+                    '=' -> 'D'
+                    else -> throw IllegalArgumentException(
+                        "BCD lenient input must contain only 0-9, A-F, a-f, or '=': '$digits'"
+                    )
+                }
+                append(mapped)
+            }
+        }
+        val padded = when {
+            translated.length % 2 == 0 -> translated
+            padOnRight -> translated + "F"
+            else -> "F" + translated
+        }
+        return Hex.decode(padded)
+    }
+
+    /**
      * Decode BCD bytes, stripping leading or trailing `F` nibbles.
      *
      * After stripping padding, every remaining nibble must be 0-9 — otherwise

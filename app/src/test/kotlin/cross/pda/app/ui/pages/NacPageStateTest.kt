@@ -36,7 +36,7 @@ class NacPageStateTest : StringSpec({
             "010000" +
             "075903" +
             "0424" +
-            "111F" +
+            "0111" + // bit 24 (N3 BCD odd -> LEFT-pad '0', PDA-true)
             "3730303134303930"
 
     val legacyPdaHex =
@@ -360,7 +360,7 @@ class NacPageStateTest : StringSpec({
                 "010000" +
                 "075903" +
                 "0424" +
-                "111F" +
+                "0111" + // bit 24 (N3 BCD odd -> LEFT-pad '0', PDA-true)
                 "3730303134303930"
         val out = NacPageState.parseRecv(wire, screenshotSpecs, mtiEncoding = Encoding.ASCII)
             .getOrThrow()

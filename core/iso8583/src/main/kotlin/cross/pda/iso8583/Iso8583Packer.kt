@@ -140,17 +140,41 @@ object Iso8583Packer {
     private fun validateData(bit: Int, spec: BitSpec, value: ByteArray) {
         when (spec.dataType) {
             DataType.N, DataType.Z -> {
-                // Caller must supply ASCII digit bytes regardless of dataEncoding.
-                for (i in value.indices) {
-                    val b = value[i].toInt() and 0xFF
-                    require(b in 0x30..0x39) {
-                        "bit $bit: ${spec.dataType} field must be ASCII digits, " +
-                            "byte[$i]=0x%02X is not in 0x30..0x39".format(b)
-                    }
-                }
                 // BCD and ASCII are the valid wire encodings for N/Z.
                 require(spec.dataEncoding == Encoding.BCD || spec.dataEncoding == Encoding.ASCII) {
                     "bit $bit: unsupported dataEncoding ${spec.dataEncoding} for ${spec.dataType}"
+                }
+                when (spec.dataEncoding) {
+                    Encoding.BCD -> {
+                        // PDA-compatible lenient charset for N/Z + BCD: accept
+                        // 0-9, A-F (treated as hex nibbles), and '=' (mapped to
+                        // nibble 0xD per ISO 4909 Track 2). This matches the
+                        // unpacker's `decodeZTrack2Payload` so a PAN extracted
+                        // from an encrypted Track 2 round-trips back through
+                        // the wire without losing data.
+                        for (i in value.indices) {
+                            val b = value[i].toInt() and 0xFF
+                            val ok =
+                                b in 0x30..0x39 || // '0'..'9'
+                                b in 0x41..0x46 || // 'A'..'F'
+                                b in 0x61..0x66 || // 'a'..'f'
+                                b == 0x3D          // '='
+                            require(ok) {
+                                "bit $bit: ${spec.dataType}+BCD field requires {0-9,A-F,a-f,'='}, " +
+                                    "byte[$i]=0x%02X is not allowed".format(b)
+                            }
+                        }
+                    }
+                    Encoding.ASCII -> {
+                        for (i in value.indices) {
+                            val b = value[i].toInt() and 0xFF
+                            require(b in 0x30..0x39) {
+                                "bit $bit: ${spec.dataType}+ASCII field must be ASCII digits, " +
+                                    "byte[$i]=0x%02X is not in 0x30..0x39".format(b)
+                            }
+                        }
+                    }
+                    Encoding.BINARY -> error("unreachable: BINARY ruled out above")
                 }
             }
             DataType.A, DataType.AN, DataType.ANS -> {
@@ -169,10 +193,35 @@ object Iso8583Packer {
     private fun encodePayload(bit: Int, spec: BitSpec, value: ByteArray): ByteArray {
         return when (spec.dataEncoding) {
             Encoding.BCD -> {
-                // Only reached for N/Z after validateData. Re-pack the ASCII
-                // digits into BCD with right-side F padding for odd length.
+                // Only reached for N/Z after validateData. Use the lenient
+                // encoder so PAN-from-encrypted-Track2 round-trips: A..F map
+                // to nibbles 0xA..0xF and '=' maps to nibble 0xD. For pure
+                // numeric input this is identical to `Bcd.encode`.
+                //
+                // Padding rules for N/Z + BCD odd-length, byte-level matched
+                // against legacy PDA wire dumps (SBI traffic):
+                //  - N + FIXED  → LEFT-pad '0' (right-justified). E.g. bit 24
+                //    "054" packs to 0x00 0x54.
+                //  - N + LLVAR/LLLVAR/etc → RIGHT-pad '0' (left-justified).
+                //    E.g. bit 2 PAN "8B556" packs to 0x8B 0x55 0x60. The wire
+                //    receiver uses the LL prefix to slice the first 5 nibbles
+                //    and ignores the trailing pad nibble.
+                //  - Z (Track 2) → RIGHT-pad 'F' per ISO 4909, regardless of
+                //    lengthType. Encrypted Track 2 round-trips cleanly because
+                //    its raw byte length is always even (40 bytes for SBI).
                 val digits = String(value, Charsets.US_ASCII)
-                Bcd.encode(digits, padOnRight = true)
+                val evened = if (digits.length % 2 == 1) {
+                    when (spec.dataType) {
+                        DataType.N -> when (spec.lengthType) {
+                            LengthType.FIXED -> "0$digits"
+                            else -> "${digits}0"
+                        }
+                        else -> digits // Z falls through to padOnRight=true → 'F'
+                    }
+                } else {
+                    digits
+                }
+                Bcd.encodeLenient(evened, padOnRight = true)
             }
             Encoding.ASCII -> value.copyOf()
             Encoding.BINARY -> {

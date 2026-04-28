@@ -246,7 +246,21 @@ object Iso8583Unpacker {
                         "bit $bit: payload truncated (need $wireBytes BCD bytes, have ${bytes.size - offset})"
                     }
                     val slice = bytes.copyOfRange(offset, offset + wireBytes)
-                    val digits = decodeNzBcdPayload(bit, slice, naturalLength)
+                    val digits = if (spec.dataType == DataType.Z) {
+                        // PDA.exe Z (Track 2) decoder: ISO 4909 nibble map —
+                        // 0..9 → '0'..'9', 0xD → '=' (field separator),
+                        // others → hex char. Trailing 0xF nibbles are padding
+                        // and are stripped. Crucially, this preserves '=' for
+                        // PAN/expiry extractors when the wire carries
+                        // encrypted (non-BCD) Track 2 — `Hex.encode` would
+                        // emit 'D' instead and break extractPan.
+                        decodeZTrack2Payload(slice, naturalLength)
+                    } else {
+                        // N + BCD: padding direction is lengthType-dependent.
+                        // FIXED right-justifies (pad on left); LLVAR/etc
+                        // left-justify (pad on right). Mirrors the packer.
+                        decodeNzBcdPayload(bit, slice, naturalLength, spec.lengthType)
+                    }
                     digits.toByteArray(Charsets.US_ASCII) to wireBytes
                 }
                 Encoding.ASCII -> {
@@ -288,29 +302,110 @@ object Iso8583Unpacker {
         }
     }
 
-    private fun decodeBcdPayload(bit: Int, slice: ByteArray, naturalLength: Int): String {
+    /**
+     * N + BCD payload decoder, lengthType-aware.
+     *
+     * For odd-length fields the pad direction depends on the length type:
+     *  - `FIXED` → right-justified value with leading pad (take trailing
+     *    `naturalLength` nibbles)
+     *  - any variable type → left-justified value with trailing pad (take
+     *    leading `naturalLength` nibbles)
+     *
+     * The pad nibble itself is ignored — its value can be `0`, `F`, or any
+     * legacy convention; the LL prefix or FIXED maxLength is the source of
+     * truth for what is data and what is filler. This matches PDA's wire
+     * convention observed against real SBI traffic and keeps the packer
+     * symmetric.
+     *
+     * @param padOnRight `true` for take-leading (variable types and even
+     *   length); `false` for take-trailing (odd FIXED).
+     */
+    private fun decodeBcdPayload(
+        bit: Int,
+        slice: ByteArray,
+        naturalLength: Int,
+        padOnRight: Boolean,
+    ): String {
         if (naturalLength <= 0 || naturalLength % 2 == 0) {
             return Bcd.decode(slice, digits = naturalLength, padOnRight = true)
         }
-
-        val firstNibble = (slice.first().toInt() ushr 4) and 0x0F
-        val lastNibble = slice.last().toInt() and 0x0F
-        return when {
-            lastNibble == 0x0F -> Bcd.decode(slice, digits = naturalLength, padOnRight = true)
-            firstNibble == 0x00 -> Bcd.decode(slice, digits = naturalLength, padOnRight = false)
-            else -> throw IllegalArgumentException(
-                "bit $bit: BCD pad nibble must be trailing 0xF or leading 0x0 for odd-length field, got first=0x%X last=0x%X"
-                    .format(firstNibble, lastNibble)
-            )
-        }
+        return Bcd.decode(slice, digits = naturalLength, padOnRight = padOnRight)
     }
 
-    private fun decodeNzBcdPayload(bit: Int, slice: ByteArray, naturalLength: Int): String {
+    /**
+     * PDA-style Track 2 (Z type, BCD encoding) nibble decode. Mirrors
+     * `PDA.exe`'s ISO 4909 nibble mapping:
+     *
+     *  - `0x0..0x9`  → `'0'..'9'`
+     *  - `0xA..0xC`, `0xE` → uppercase hex char (`'A'..'C'`, `'E'`)
+     *  - `0xD`       → `'='` (Track 2 field separator)
+     *  - `0xF`       → padding; trailing F nibbles are stripped
+     *
+     * Why we mirror this even when the wire carries an encrypted (non-BCD)
+     * Track 2 payload: legacy `t_bitdata` rows shipped with SBI.dmp use a
+     * `GET PAN` extractor that splits `request[35]` on `=` (see
+     * `BitDataGenerator.extractPan`, RE-anchored at PDA.exe @ 0x42d9f9).
+     * On encrypted Track 2 — random-looking nibbles 0..F — the standard
+     * `Hex.encode` fallback emits `'D'` for nibble 0xD and the splitter
+     * never finds `=`, aborting the response generation. PDA's Z decoder
+     * does *not* take that fallback: it always treats 0xD as `=`, which
+     * statistically produces several `=` markers per encrypted Track 2
+     * field and lets the PAN extractor return a (garbage but harmless)
+     * substring instead of throwing. Reverse-engineered against the
+     * Win32 PDA.exe SBI SALE OK pipeline.
+     */
+    private fun decodeZTrack2Payload(slice: ByteArray, naturalLength: Int): String {
+        val sb = StringBuilder(naturalLength)
+        for (b in slice) {
+            val v = b.toInt() and 0xFF
+            sb.append(track2Nibble((v ushr 4) and 0x0F))
+            sb.append(track2Nibble(v and 0x0F))
+        }
+        // Trim padding: any trailing 'F' (0xF nibble in PDA's Track 2 map)
+        // and clip to the declared naturalLength. PDA truncates at the
+        // first padding nibble at the tail; mid-field F nibbles in
+        // encrypted data stay in place (they may decode to letter chars
+        // higher up in the cascade, but PDA's specific behavior here is
+        // "strip trailing 0xF, keep the rest").
+        var end = sb.length
+        while (end > 0 && sb[end - 1] == 'F') end--
+        val trimmed = sb.substring(0, end)
+        return if (trimmed.length > naturalLength) trimmed.substring(0, naturalLength) else trimmed
+    }
+
+    private fun track2Nibble(n: Int): Char = when (n) {
+        in 0..9 -> ('0' + n)
+        0xA -> 'A'
+        0xB -> 'B'
+        0xC -> 'C'
+        0xD -> '='
+        0xE -> 'E'
+        0xF -> 'F'
+        else -> error("nibble out of range: $n")
+    }
+
+    private fun decodeNzBcdPayload(
+        bit: Int,
+        slice: ByteArray,
+        naturalLength: Int,
+        lengthType: LengthType,
+    ): String {
+        // FIXED takes the trailing window (right-justified BCD); variable
+        // types take the leading window (left-justified, pad on right).
+        val padOnRight = lengthType != LengthType.FIXED || naturalLength % 2 == 0
         return try {
-            decodeBcdPayload(bit, slice, naturalLength)
+            decodeBcdPayload(bit, slice, naturalLength, padOnRight)
         } catch (e: IllegalArgumentException) {
-            if (naturalLength % 2 == 0 && slice.any(::hasNonDecimalNibble)) {
-                Hex.encode(slice, uppercase = true).take(naturalLength)
+            // Encrypted / non-BCD round-trip (e.g. PAN echoed back from an
+            // encrypted Track 2 extraction): the slice may carry hex
+            // letters that strict BCD decode rejects. Fall back to the raw
+            // hex representation, sliced from whichever end the lengthType
+            // says holds the data. FIXED N stays strict — those fields are
+            // always real numeric content (proc code, amount, time, …) so a
+            // non-decimal nibble there signals a malformed wire.
+            if (lengthType != LengthType.FIXED && slice.any(::hasNonDecimalNibble)) {
+                val hexAll = Hex.encode(slice, uppercase = true)
+                if (padOnRight) hexAll.take(naturalLength) else hexAll.takeLast(naturalLength)
             } else {
                 throw e
             }
