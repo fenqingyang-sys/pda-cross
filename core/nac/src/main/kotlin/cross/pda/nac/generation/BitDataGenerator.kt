@@ -296,39 +296,56 @@ class BitDataGenerator(
     // is `cmp [edi+8], 5` selecting the PAN-vs-EXPIRY branch at the end).
     //
     // PAN     bitdata = `srcBit|skip` → request[srcBit] read as ASCII
-    //         (Track2-like), find '=', output substring(skip..eqIdx).
-    //         Skip resets to 0 if it is < 0 or > eqIdx (PDA bound check).
+    //         (Track2-like), find separator, output substring(skip..sep).
+    //         Skip resets to 0 if it is < 0 or > sep (PDA bound check).
     // EXPIRY  bitdata = `srcBit|`     → same source, output the 4 chars
-    //         after '=' (format `%.4s`).
+    //         after the separator (format `%.4s`).
+    //
+    // Track 2 separator: ISO 7813 binary magstripe uses nibble 0xD,
+    // which surfaces as the letter 'D' once the BCD bytes are decoded
+    // as hex-ASCII. The JIS-II / ASCII Track 2 variant uses '='. Real
+    // POS terminals (Base24 EDC, etc.) routinely send the 'D' form, so
+    // accept whichever appears first. PAN is digits-only so neither
+    // character can appear inside the PAN itself.
     private fun extractPan(row: BitDataRow, request: Iso8583Message): ByteArray {
         val (srcBit, skipToken) = parsePanLikeBitdata(row.bitdata, "PAN")
         val src = sourceTrack(request, srcBit, role = "PAN")
-        val eqIdx = src.indexOf('=')
-        if (eqIdx < 0) {
+        val sepIdx = findTrack2Separator(src)
+        if (sepIdx < 0) {
             throw GenerateException(
-                "PAN extraction needs '=' in source bit $srcBit, got '${src.take(40)}…'"
+                "PAN extraction needs '=' or 'D' separator in source bit $srcBit, got '${src.take(40)}…'"
             )
         }
         val rawSkip = skipToken.trim().toIntOrNull() ?: 0
-        val skip = if (rawSkip < 0 || rawSkip > eqIdx) 0 else rawSkip
-        return src.substring(skip, eqIdx).toByteArray(Charsets.US_ASCII)
+        val skip = if (rawSkip < 0 || rawSkip > sepIdx) 0 else rawSkip
+        return src.substring(skip, sepIdx).toByteArray(Charsets.US_ASCII)
     }
 
     private fun extractExpiry(row: BitDataRow, request: Iso8583Message): ByteArray {
         val (srcBit, _) = parsePanLikeBitdata(row.bitdata, "Expiry")
         val src = sourceTrack(request, srcBit, role = "Expiry")
-        val eqIdx = src.indexOf('=')
-        if (eqIdx < 0) {
+        val sepIdx = findTrack2Separator(src)
+        if (sepIdx < 0) {
             throw GenerateException(
-                "Expiry extraction needs '=' in source bit $srcBit, got '${src.take(40)}…'"
+                "Expiry extraction needs '=' or 'D' separator in source bit $srcBit, got '${src.take(40)}…'"
             )
         }
-        if (eqIdx + 5 > src.length) {
+        if (sepIdx + 5 > src.length) {
             throw GenerateException(
-                "Expiry extraction needs ≥4 chars after '=' in source bit $srcBit (have ${src.length - eqIdx - 1})"
+                "Expiry extraction needs ≥4 chars after separator in source bit $srcBit (have ${src.length - sepIdx - 1})"
             )
         }
-        return src.substring(eqIdx + 1, eqIdx + 5).toByteArray(Charsets.US_ASCII)
+        return src.substring(sepIdx + 1, sepIdx + 5).toByteArray(Charsets.US_ASCII)
+    }
+
+    private fun findTrack2Separator(src: String): Int {
+        val eq = src.indexOf('=')
+        val d = src.indexOf('D')
+        return when {
+            eq < 0 -> d
+            d < 0 -> eq
+            else -> minOf(eq, d)
+        }
     }
 
     private fun parsePanLikeBitdata(bitdata: String, role: String): Pair<Int, String> {

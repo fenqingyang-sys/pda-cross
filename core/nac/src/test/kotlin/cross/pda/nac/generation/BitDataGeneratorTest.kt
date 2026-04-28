@@ -548,14 +548,47 @@ class BitDataGeneratorTest : StringSpec({
         } finally { db.close() }
     }
 
-    "PAN raises GenerateException when source bit lacks '='" {
+    "PAN raises GenerateException when source bit lacks any separator" {
         val (gen, db) = freshGenerator(
             listOf(BitDataRow(1, 1, 2, PAN, "35|0"))
         )
         try {
             shouldThrow<GenerateException> {
-                gen.generate(msg("0200", 35 to "no-separator-here".toByteArray()), 1, 1)
+                gen.generate(msg("0200", 35 to "1234567890".toByteArray()), 1, 1)
             }
+        } finally { db.close() }
+    }
+
+    // ISO 7813 standard magstripe Track 2 uses nibble 0xD as the field
+    // separator. When bit 35 surfaces as BCD-as-hex-ASCII (the typical
+    // path for binary 8583 wires from POS terminals like Base24 EDC),
+    // the separator shows up as the letter 'D' rather than '='. The
+    // generator must accept both — a request with 'D' was making
+    // BitDataGenerator throw GenerateException, and NacTcpServer was
+    // dropping the connection without replying.
+    "PAN accepts 'D' separator (ISO 7813 binary Track 2)" {
+        val track2 = "5215291234567894D28101211407207200000".toByteArray(Charsets.US_ASCII)
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 2, PAN, "35|0"))
+        )
+        try {
+            val resp = gen.generate(msg("0200", 35 to track2), 1, 1)
+            resp.fields[2] shouldBe "5215291234567894".toByteArray(Charsets.US_ASCII)
+        } finally { db.close() }
+    }
+
+    "PAN picks the earlier separator when both '=' and 'D' appear" {
+        // Defensive guard: if a wire carries both characters (unusual
+        // but possible if discretionary data contains 'D'), the first
+        // one wins. PAN itself is digits-only so neither character
+        // can appear inside the PAN.
+        val track2 = "1234567890123456=25D2101F".toByteArray(Charsets.US_ASCII)
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 2, PAN, "35|0"))
+        )
+        try {
+            val resp = gen.generate(msg("0200", 35 to track2), 1, 1)
+            resp.fields[2] shouldBe "1234567890123456".toByteArray(Charsets.US_ASCII)
         } finally { db.close() }
     }
 
@@ -595,14 +628,26 @@ class BitDataGeneratorTest : StringSpec({
         } finally { db.close() }
     }
 
-    "EXPIRY raises GenerateException when source bit lacks '='" {
+    "EXPIRY raises GenerateException when source bit lacks any separator" {
         val (gen, db) = freshGenerator(
             listOf(BitDataRow(1, 1, 14, EXPIRY, "35|"))
         )
         try {
             shouldThrow<GenerateException> {
-                gen.generate(msg("0200", 35 to "no-eq-here".toByteArray()), 1, 1)
+                gen.generate(msg("0200", 35 to "1234567890".toByteArray()), 1, 1)
             }
+        } finally { db.close() }
+    }
+
+    "EXPIRY accepts 'D' separator (ISO 7813 binary Track 2)" {
+        val track2 = "5215291234567894D28101211407207200000".toByteArray(Charsets.US_ASCII)
+        val (gen, db) = freshGenerator(
+            listOf(BitDataRow(1, 1, 14, EXPIRY, "35|"))
+        )
+        try {
+            val resp = gen.generate(msg("0200", 35 to track2), 1, 1)
+            // D is at index 16, so the 4 chars after it are "2810".
+            resp.fields[14] shouldBe "2810".toByteArray(Charsets.US_ASCII)
         } finally { db.close() }
     }
 
