@@ -65,6 +65,7 @@ import cross.pda.app.AppServices
 import cross.pda.app.bootstrap.AppBootstrap
 import cross.pda.app.logs.LogLevel
 import cross.pda.app.nac.NacServerController
+import cross.pda.app.nac.detectLocalIpv4
 import cross.pda.codec.Hex
 import cross.pda.nac.FrameSpec
 import cross.pda.nac.LengthFormat
@@ -380,7 +381,11 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
 
     // --- Connection footer state ----------------------------------------
     var transport by remember { mutableStateOf("tcp") } // "tcp" | "rs232"
-    var host by remember { mutableStateOf("") }
+    // HOST is informational only — the listen socket binds to 0.0.0.0
+    // regardless. We auto-fill it with the machine's LAN IPv4 so the
+    // operator can read the address off the screen and point the POS at
+    // it without checking system network settings.
+    var host by remember { mutableStateOf(detectLocalIpv4()) }
     var port by remember { mutableStateOf("") }
     var client by remember { mutableStateOf("") }
     var connected by remember { mutableStateOf(false) }
@@ -957,13 +962,12 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 connected = connected,
                 listening = listening,
                 // While running, the Stop button must stay live; otherwise
-                // Listen needs a loaded profile, a non-blank host (operator
-                // must consciously pick the bind address — the underlying
-                // server then accepts on all interfaces, but the input
-                // field doubles as user intent) and a parseable port.
+                // Listen needs a loaded profile and a parseable port. HOST
+                // is purely an informational display (the listen socket
+                // always binds to 0.0.0.0), so we deliberately do not gate
+                // on it.
                 listenEnabled = listening || (
                     profileId != null &&
-                        host.isNotBlank() &&
                         (port.trim().toIntOrNull() ?: -1) in 0..65_535
                     ),
                 onListen = {
@@ -2103,12 +2107,16 @@ private fun ConnectionFooter(
             )
             VerticalDivider()
             Text("Host", fontSize = 11.sp, color = c.ink3, fontWeight = FontWeight.Medium)
+            // Read-only: HOST is auto-detected and shown so the operator
+            // can read off the LAN IP for the POS. The listen socket binds
+            // 0.0.0.0 regardless, so editing this would just mislead.
             PdaTextField(
                 value = host,
                 onValueChange = onHostChange,
                 modifier = Modifier.width(130.dp),
                 mono = true,
                 height = 26.dp,
+                readOnly = true,
             )
             Text("Port", fontSize = 11.sp, color = c.ink3, fontWeight = FontWeight.Medium)
             PdaTextField(
