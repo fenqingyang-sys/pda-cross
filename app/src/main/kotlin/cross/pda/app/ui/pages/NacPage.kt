@@ -2174,13 +2174,27 @@ private fun ConnectionFooter(
             PdaCheckChip("SSL", useSsl, onSslToggle)
             PdaCheckChip("ClientAuth", clientAuth, onClientAuthToggle)
             Box(Modifier.weight(1f))
+            // Three-state pill so the operator can tell apart:
+            //   - Stopped: listen socket isn't bound (red)
+            //   - Listening: bound, waiting for a POS to dial in (amber)
+            //   - Connected: a peer is on the wire (green, shows peer addr)
+            // Without the Listening state, the pill stayed red after a
+            // successful Listen and read "Disconnected", which made the
+            // operator think Listen had failed.
+            val endpoint = if (host.isNotBlank() && port.isNotBlank()) "$host:$port" else null
+            val pillText = when {
+                connected -> "Connected · ${peerAddress ?: endpoint ?: ""}".trimEnd(' ', '·')
+                listening -> listOfNotNull("Listening", endpoint).joinToString(" · ")
+                else -> listOfNotNull("Stopped", endpoint).joinToString(" · ")
+            }
+            val pillKind = when {
+                connected -> PdaPillKind.Green
+                listening -> PdaPillKind.Amber
+                else -> PdaPillKind.Red
+            }
             PdaPill(
-                text = when {
-                    connected && host.isNotBlank() && port.isNotBlank() -> "Connected · $host:$port"
-                    host.isNotBlank() && port.isNotBlank() -> "Disconnected · $host:$port"
-                    else -> "Disconnected"
-                },
-                kind = if (connected) PdaPillKind.Green else PdaPillKind.Red,
+                text = pillText,
+                kind = pillKind,
                 showDot = true,
             )
         }
