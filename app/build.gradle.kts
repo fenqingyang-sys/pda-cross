@@ -34,13 +34,23 @@ compose.desktop {
     application {
         mainClass = "cross.pda.app.MainKt"
         nativeDistributions {
-            targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Dmg)
+            // jpackage cannot cross-compile: build Dmg on macOS, Msi on Windows.
+            // Listing both formats lets each host produce its native installer
+            // without editing this file.
+            targetFormats(
+                org.jetbrains.compose.desktop.application.dsl.TargetFormat.Dmg,
+                org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi,
+            )
             packageName = "PDA Cross"
             packageVersion = "1.0.0"
             modules("java.sql")
             macOS {
                 bundleID = "cross.pda.app"
                 iconFile.set(project.file("icon/PdaCross.icns"))
+            }
+            windows {
+                menuGroup = "PDA Cross"
+                upgradeUuid = "8d2c7bd6-3a7e-4b82-94d5-8c2a2c9a4f01"
             }
         }
     }
