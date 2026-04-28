@@ -955,23 +955,20 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         }
                     }
                 },
-                onConnectToggle = {
-                    if (connected) {
-                        // Mirrors PDA Close button (1020): only the per-client
-                        // socket is dropped; the listener stays bound so the
-                        // next POS connection is accepted normally.
-                        // The pill flip is handled by the ClientClosed event
-                        // dispatched from the controller — handoff §2 ε.
-                        if (nacController.closeCurrentClient()) {
-                            onLog(LogLevel.INFO, "Nac client closed (listener still bound)")
-                        } else {
-                            onLog(LogLevel.WARN, "Nac Close: no active client")
-                        }
+                onCloseClick = {
+                    // Mirrors PDA Close button (1020): only the per-client
+                    // socket is dropped; the listener stays bound so the
+                    // next POS connection is accepted normally. NAC is a
+                    // passive host simulator — there is no outbound Connect
+                    // gesture, so the button is always Close. Common use:
+                    // operator wants to simulate "no response" by closing
+                    // the work socket without sending a reply.
+                    // The pill flip is handled by the ClientClosed event
+                    // dispatched from the controller — handoff §2 ε.
+                    if (nacController.closeCurrentClient()) {
+                        onLog(LogLevel.INFO, "Nac client closed (listener still bound)")
                     } else {
-                        // NAC is a passive host simulator — there's no
-                        // outbound "connect" gesture. The pill flips to
-                        // green automatically on the first inbound request.
-                        onLog(LogLevel.WARN, "Nac Connect: passive mode — wait for POS to connect")
+                        onLog(LogLevel.WARN, "Nac Close: no active client")
                     }
                 },
             )
@@ -2043,7 +2040,7 @@ private fun ConnectionFooter(
     listening: Boolean,
     listenEnabled: Boolean,
     onListen: () -> Unit,
-    onConnectToggle: () -> Unit,
+    onCloseClick: () -> Unit,
 ) {
     val c = pdaColors()
     PdaPanel(
@@ -2120,14 +2117,12 @@ private fun ConnectionFooter(
                 },
             )
             PdaBtn(
-                label = if (connected) "Close" else "Connect",
-                onClick = onConnectToggle,
+                label = "Close",
+                onClick = onCloseClick,
                 size = PdaBtnSize.Small,
                 variant = PdaBtnVariant.Primary,
-                leadingIcon = {
-                    if (connected) Icon(Icons.Outlined.Stop, null, Modifier.size(12.dp))
-                    else Icon(Icons.Outlined.Power, null, Modifier.size(12.dp))
-                },
+                enabled = connected,
+                leadingIcon = { Icon(Icons.Outlined.Stop, null, Modifier.size(12.dp)) },
             )
             VerticalDivider()
             PdaCheckChip("One Txn", oneTxn, onOneTxnToggle)
