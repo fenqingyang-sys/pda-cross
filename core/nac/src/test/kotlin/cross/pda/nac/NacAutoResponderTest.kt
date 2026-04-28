@@ -338,7 +338,17 @@ class NacAutoResponderTest : StringSpec({
             // vary per terminal so we cannot pin them in FrameSpec.header).
             val tpdu = byteArrayOf(0x60, 0x00, 0x54, 0x03, 0x04)
             val replyBytes = responder.respond(tpdu + packRequest())
-            val reply = Iso8583Unpacker.unpack(replyBytes, specs, mtiEncoding = Encoding.BCD)
+
+            // The reply must echo the TPDU back with src/dst reversed so the
+            // peer terminal can route it. PDA wire-level convention: req
+            // `60 SS SS DD DD` → resp `60 DD DD SS SS` (here 0054 / 0304 swap
+            // to 0304 / 0054).
+            replyBytes.copyOfRange(0, 5) shouldBe byteArrayOf(0x60, 0x03, 0x04, 0x00, 0x54)
+            val reply = Iso8583Unpacker.unpack(
+                replyBytes.copyOfRange(5, replyBytes.size),
+                specs,
+                mtiEncoding = Encoding.BCD,
+            )
 
             reply.mti shouldBe MTI_RESP
             reply.fields[3] shouldBe "010000".toByteArray(Charsets.US_ASCII)

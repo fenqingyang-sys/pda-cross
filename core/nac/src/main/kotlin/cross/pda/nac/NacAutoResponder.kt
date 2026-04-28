@@ -8,6 +8,7 @@ import cross.pda.nac.arqc.ArqcEngine
 import cross.pda.nac.arqc.ArqcResult
 import cross.pda.nac.generation.BitDataGenerator
 import cross.pda.nac.generation.MacProvider
+import cross.pda.nac.log.NacDiag
 import cross.pda.nac.rules.MatchInput
 import cross.pda.nac.rules.MatchResult
 import cross.pda.nac.rules.RspRuleMatcher
@@ -111,10 +112,18 @@ class NacAutoResponder(
         // packets the length-strip leaves the 5-byte TPDU attached and the
         // unpacker would mis-read it as MTI + bitmap. Detect and drop the
         // legacy TPDU here so both wire shapes converge before unpack.
-        val effective = stripLegacyTpduIfPresent(request)
+        val (requestTpdu, effective) = stripLegacyTpdu(request)
+        NacDiag.log(
+            "Responder",
+            "ENTER paramId=$paramId rawSize=${request.size} effSize=${effective.size} " +
+                "tpdu=${requestTpdu?.let { NacDiag.hex(it) } ?: "<none>"} " +
+                "hex=${NacDiag.hex(effective)}",
+        )
         emit(NacResponderEvent.Request(effective))
 
-        if (!autoEnabled()) {
+        val auto = autoEnabled()
+        NacDiag.log("Responder", "autoEnabled=$auto")
+        if (!auto) {
             emit(NacResponderEvent.Skipped(effective, NacResponderEvent.Skipped.SkipReason.AUTO_DISABLED))
             throw AutoDisabledException(extractMtiHint(effective))
         }
@@ -127,22 +136,35 @@ class NacAutoResponder(
         val parsed = try {
             Iso8583Unpacker.unpack(effective, profile.fields, mtiEncoding = MTI_ENCODING)
         } catch (t: Exception) {
+            NacDiag.log("Responder", "PARSE-FAIL ${t.javaClass.simpleName}: ${t.message}")
             val ex = NacResponderException("Failed to parse request: ${t.message}", t)
             emit(NacResponderEvent.Error(ex))
             throw ex
         }
+        val bit3Hex = parsed[3]?.let { NacDiag.hex(it, 16) } ?: "<absent>"
+        val bit3Ascii = parsed[3]?.let { runCatching { String(it, Charsets.US_ASCII) }.getOrDefault("?") } ?: "<absent>"
+        NacDiag.log(
+            "Responder",
+            "PARSED mti=${parsed.mti} bit3.hex=$bit3Hex bit3.ascii='$bit3Ascii' bitsPresent=${parsed.fields.keys.sorted()}",
+        )
 
         val match: MatchResult = matcher.match(MatchInput(parsed, paramId))
             ?: run {
+                NacDiag.log("Responder", "NO-MATCH mti=${parsed.mti}")
                 val ex = NoMatchException(parsed.mti)
                 emit(NacResponderEvent.NoMatch(parsed))
                 throw ex
             }
+        NacDiag.log(
+            "Responder",
+            "MATCH dataId=${match.rule.dataId} criteria=${match.criteria} specificity=${match.specificity}",
+        )
         emit(NacResponderEvent.MatchedRule(parsed, match))
 
         val response: Iso8583Message = try {
             generator.generate(parsed, paramId, match.rule.dataId)
         } catch (t: Exception) {
+            NacDiag.log("Responder", "GEN-FAIL dataId=${match.rule.dataId} ${t.javaClass.simpleName}: ${t.message}")
             val ex = NacResponderException(
                 "Failed to generate response (dataId=${match.rule.dataId}): ${t.message}",
                 t,
@@ -150,12 +172,14 @@ class NacAutoResponder(
             emit(NacResponderEvent.Error(ex))
             throw ex
         }
+        NacDiag.log("Responder", "GENERATED responseMti=${response.mti}")
 
         val (responseAfterArqc, arqcResult) = runArqc(parsed, response)
 
         val bytes = try {
             Iso8583Packer.pack(responseAfterArqc, profile.fields, mtiEncoding = MTI_ENCODING)
         } catch (t: Exception) {
+            NacDiag.log("Responder", "PACK-FAIL mti=${responseAfterArqc.mti} ${t.javaClass.simpleName}: ${t.message}")
             val ex = NacResponderException(
                 "Failed to pack response (mti=${responseAfterArqc.mti}): ${t.message}",
                 t,
@@ -163,12 +187,35 @@ class NacAutoResponder(
             emit(NacResponderEvent.Error(ex))
             throw ex
         }
+        // Re-prepend a reversed TPDU when the request carried one. PDA echoes
+        // the legacy 5-byte TPDU back with the source/destination address
+        // fields swapped (`60 SS SS DD DD` request → `60 DD DD SS SS` reply).
+        // Without this the terminal cannot route the response and triggers
+        // the reversal flow even though the ISO 8583 payload is correct.
+        val finalBytes = if (requestTpdu != null) {
+            val withTpdu = ByteArray(TPDU_LENGTH_BYTES + bytes.size)
+            withTpdu[0] = requestTpdu[0]              // tag (0x60)
+            withTpdu[1] = requestTpdu[3]              // resp src = req dst hi
+            withTpdu[2] = requestTpdu[4]              // resp src = req dst lo
+            withTpdu[3] = requestTpdu[1]              // resp dst = req src hi
+            withTpdu[4] = requestTpdu[2]              // resp dst = req src lo
+            System.arraycopy(bytes, 0, withTpdu, TPDU_LENGTH_BYTES, bytes.size)
+            withTpdu
+        } else {
+            bytes
+        }
+        NacDiag.log(
+            "Responder",
+            "PACKED size=${bytes.size} totalSize=${finalBytes.size} " +
+                "respTpdu=${if (requestTpdu != null) NacDiag.hex(finalBytes.copyOfRange(0, TPDU_LENGTH_BYTES)) else "<none>"} " +
+                "hex=${NacDiag.hex(finalBytes)} arqc=${arqcResult?.javaClass?.simpleName ?: "off"}",
+        )
         arqcResult?.let { emit(NacResponderEvent.Arqc(it)) }
-        emit(NacResponderEvent.Response(parsed, responseAfterArqc, bytes))
+        emit(NacResponderEvent.Response(parsed, responseAfterArqc, finalBytes))
         if (delaySeconds > 0) {
             sleeper(delaySeconds * MILLIS_PER_SECOND)
         }
-        return bytes
+        return finalBytes
     }
 
     /**
@@ -228,12 +275,27 @@ class NacAutoResponder(
      * legitimate ISO 8583 message that begins with byte 0x60 would need
      * an MTI like "60xx" which the BMI catalogue does not use.
      */
-    private fun stripLegacyTpduIfPresent(bytes: ByteArray): ByteArray {
-        if (bytes.size < TPDU_LENGTH_BYTES + MIN_AFTER_TPDU) return bytes
-        if ((bytes[0].toInt() and 0xFF) != TPDU_TAG) return bytes
-        if (!isBcdNibbles(bytes[TPDU_LENGTH_BYTES])) return bytes
-        if (!isBcdNibbles(bytes[TPDU_LENGTH_BYTES + 1])) return bytes
-        return bytes.copyOfRange(TPDU_LENGTH_BYTES, bytes.size)
+    /**
+     * Detect and split a 5-byte legacy BMI TPDU prefix.
+     *
+     * Returns `(tpdu, payload)` when the heuristic matches: the first byte
+     * is `0x60` and the two bytes immediately after the TPDU are valid BCD
+     * nibbles (i.e. start of the ISO 8583 MTI). Otherwise returns
+     * `(null, bytes)` unchanged.
+     *
+     * Capturing the TPDU (vs. the previous strip-and-discard behaviour) is
+     * required so [respond] can echo it back with the source/destination
+     * fields reversed — PDA's wire-level convention. Without that echo the
+     * peer terminal cannot route the response and falls back to reversal
+     * retries, which is the bug we hit on the SBI link.
+     */
+    private fun stripLegacyTpdu(bytes: ByteArray): Pair<ByteArray?, ByteArray> {
+        if (bytes.size < TPDU_LENGTH_BYTES + MIN_AFTER_TPDU) return null to bytes
+        if ((bytes[0].toInt() and 0xFF) != TPDU_TAG) return null to bytes
+        if (!isBcdNibbles(bytes[TPDU_LENGTH_BYTES])) return null to bytes
+        if (!isBcdNibbles(bytes[TPDU_LENGTH_BYTES + 1])) return null to bytes
+        return bytes.copyOfRange(0, TPDU_LENGTH_BYTES) to
+            bytes.copyOfRange(TPDU_LENGTH_BYTES, bytes.size)
     }
 
     private fun isBcdNibbles(b: Byte): Boolean {

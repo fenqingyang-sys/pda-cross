@@ -1,6 +1,7 @@
 package cross.pda.nac.rules
 
 import cross.pda.iso8583.Iso8583Message
+import cross.pda.nac.log.NacDiag
 import cross.pda.storage.RspRule
 import cross.pda.storage.RspRuleDao
 
@@ -29,21 +30,44 @@ class RspRuleMatcher(private val dao: RspRuleDao) {
 
     fun match(input: MatchInput): MatchResult? {
         val candidates = dao.listByMsgCode(input.paramId, input.request.mti)
+        NacDiag.log(
+            "Matcher",
+            "paramId=${input.paramId} mti=${input.request.mti} candidates=${candidates.size}",
+        )
         if (candidates.isEmpty()) return null
 
         var best: Scored? = null
         candidates.forEachIndexed { daoIndex, rule ->
-            val criteria = Criteria.of(rule.criteria) ?: return@forEachIndexed
-            if (!procCodeMatches(rule, input.request)) return@forEachIndexed
-            if (!criteriaMatches(criteria, rule, input.request)) return@forEachIndexed
+            val tag = "rule#$daoIndex(proc='${rule.procCode}',bit=${rule.bitNo}," +
+                "crit=${rule.criteria},off=${rule.offset},len=${rule.length}," +
+                "val='${rule.value}',data=${rule.dataId})"
+            val criteria = Criteria.of(rule.criteria)
+            if (criteria == null) {
+                NacDiag.log("Matcher", "$tag SKIP unknown-criteria")
+                return@forEachIndexed
+            }
+            if (!procCodeMatches(rule, input.request)) {
+                NacDiag.log("Matcher", "$tag SKIP procCode-gate")
+                return@forEachIndexed
+            }
+            if (!criteriaMatches(criteria, rule, input.request)) {
+                NacDiag.log("Matcher", "$tag SKIP criteria-gate")
+                return@forEachIndexed
+            }
 
             val specificity = specificityOf(rule)
             val candidate = Scored(rule, criteria, specificity, daoIndex)
+            NacDiag.log("Matcher", "$tag PASS specificity=$specificity")
             if (best == null || candidate.beats(best!!)) {
                 best = candidate
             }
         }
-        return best?.let { MatchResult(it.rule, it.criteria, it.specificity) }
+        val winner = best?.let { MatchResult(it.rule, it.criteria, it.specificity) }
+        NacDiag.log(
+            "Matcher",
+            "winner=" + (winner?.let { "dataId=${it.rule.dataId} spec=${it.specificity}" } ?: "<none>"),
+        )
+        return winner
     }
 
     // ---- procedure-code gate ------------------------------------------------

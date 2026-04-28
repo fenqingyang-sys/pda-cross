@@ -69,6 +69,7 @@ import cross.pda.codec.Hex
 import cross.pda.nac.FrameSpec
 import cross.pda.nac.LengthFormat
 import cross.pda.nac.NacResponderEvent
+import cross.pda.nac.log.NacDiag
 import cross.pda.transport.SendOutcome
 import cross.pda.app.ui.components.PdaBtn
 import cross.pda.app.ui.components.PdaBtnSize
@@ -248,6 +249,10 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     var sendSaveLog by remember { mutableStateOf(false) }
     var sendPlugin by remember { mutableStateOf(false) }
     var sendArqc by remember { mutableStateOf(false) }
+    // Diagnostic stderr trace (`[NAC-DIAG]` prefix). Initial value reflects
+    // whatever the JVM started with (env var / sysprop) so a CI launch with
+    // `NAC_DIAG=1` shows the chip already lit.
+    var sendDiag by remember { mutableStateOf(NacDiag.isEnabled()) }
     // Selected plugin name (matches `t_plugin.name`). Empty = none.
     // Surfaced through the Set Plugin modal (handoff §2 ζ); persisted as
     // `t_paramitem.PluginID` for round-trip with PDA's BMI.dmp.
@@ -746,6 +751,12 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             }
                             persistSingle(NacPageParam.Key.ENABLE_ARQC, if (sendArqc) "1" else "0")
                             onLog(LogLevel.INFO, "Nac ARQC = $sendArqc")
+                        },
+                        diag = sendDiag,
+                        onDiagToggle = {
+                            sendDiag = !sendDiag
+                            NacDiag.setEnabled(sendDiag)
+                            onLog(LogLevel.INFO, "Nac Diag = $sendDiag (stderr [NAC-DIAG] tracing)")
                         },
                         delay = delay,
                         onDelayChange = {
@@ -1650,6 +1661,7 @@ private fun SendHeaderRow(
     saveLog: Boolean, onSaveLogToggle: () -> Unit,
     plugin: Boolean, onPluginToggle: () -> Unit,
     arqc: Boolean, onArqcToggle: () -> Unit,
+    diag: Boolean, onDiagToggle: () -> Unit,
     delay: String, onDelayChange: (String) -> Unit,
     idle: String, onIdleChange: (String) -> Unit,
     onRspData: () -> Unit,
@@ -1708,6 +1720,7 @@ private fun SendHeaderRow(
         PdaCheckChip("SaveLog", saveLog, onSaveLogToggle)
         PdaCheckChip("Plugin", plugin, onPluginToggle)
         PdaCheckChip("ARQC", arqc, onArqcToggle)
+        PdaCheckChip("Diag", diag, onDiagToggle)
         Box(Modifier.weight(1f))
         // Copy mirrors the Recv-pane button: pull the currently viewed
         // Send entry's wire bytes (auto-pack hex) onto the system

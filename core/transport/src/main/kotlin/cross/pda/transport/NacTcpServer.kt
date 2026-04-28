@@ -6,6 +6,7 @@ import cross.pda.nac.LengthFormat
 import cross.pda.nac.NacResponder
 import cross.pda.nac.AutoDisabledException
 import cross.pda.nac.NoMatchException
+import cross.pda.nac.log.NacDiag
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.EOFException
@@ -269,20 +270,30 @@ class NacTcpServer(
 
             while (running.get() && !client.isClosed) {
                 val request = try {
-                    readOneFrame(input, config.frameSpec) ?: break // EOF
+                    val frame = readOneFrame(input, config.frameSpec)
+                    if (frame == null) {
+                        NacDiag.log("Server", "EOF on read; breaking loop")
+                        break // EOF
+                    }
+                    frame
                 } catch (_: InterruptedIOException) {
                     // soTimeout fired with no bytes read — idle timeout.
+                    NacDiag.log("Server", "idleTimeout fired; breaking loop")
                     break
                 } catch (_: EOFException) {
                     // Peer closed mid-frame; treat as disconnect.
+                    NacDiag.log("Server", "peer closed mid-frame; breaking loop")
                     break
-                } catch (_: IOException) {
+                } catch (e: IOException) {
+                    NacDiag.log("Server", "IOException on read ${e.javaClass.simpleName}: ${e.message}; breaking loop")
                     break
                 }
 
+                NacDiag.log("Server", "FRAME-IN size=${request.size} hex=${NacDiag.hex(request)}")
                 val responsePayload = try {
                     responder.respond(request)
-                } catch (_: NoMatchException) {
+                } catch (e: NoMatchException) {
+                    NacDiag.log("Server", "caught NoMatchException mti=${e.mti} -> ${if (config.oneTxn) "break" else "continue"}")
                     // No rule matched: PDA logs "No response rule defined,
                     // skipping process." (reports/16 §8 / reports/12 §5.1)
                     // and keeps the connection open for the next request.
@@ -290,12 +301,14 @@ class NacTcpServer(
                     // sees a NoMatch event via NacAutoResponder; the wire
                     // peer simply waits or sends another request.
                     if (config.oneTxn) break else continue
-                } catch (_: AutoDisabledException) {
+                } catch (e: AutoDisabledException) {
+                    NacDiag.log("Server", "caught AutoDisabledException mti=${e.mti} -> ${if (config.oneTxn) "break" else "continue"}")
                     // User has Auto off — drop request silently, mirror the
                     // NoMatch path. UI gets a NacResponderEvent.Skipped
                     // event via the onEvent callback.
                     if (config.oneTxn) break else continue
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    NacDiag.log("Server", "caught ${e.javaClass.simpleName}: ${e.message}; closing connection")
                     // Other responder failures (parse, generate, pack) keep
                     // the close-on-throw behaviour: a wedged worker must
                     // not be allowed to keep replying garbage.
@@ -307,7 +320,9 @@ class NacTcpServer(
                         output.write(responseFrame)
                         output.flush()
                     }
-                } catch (_: IOException) {
+                    NacDiag.log("Server", "FRAME-OUT size=${responseFrame.size} hex=${NacDiag.hex(responseFrame)}")
+                } catch (e: IOException) {
+                    NacDiag.log("Server", "FRAME-OUT-FAIL ${e.javaClass.simpleName}: ${e.message}; breaking loop")
                     break
                 }
 
