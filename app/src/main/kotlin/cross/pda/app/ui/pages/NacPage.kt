@@ -245,8 +245,6 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     var sendNextSeq by remember { mutableStateOf(1) }
     var sendAuto by remember { mutableStateOf(true) }
     var sendPack by remember { mutableStateOf(true) }
-    var sendBitName by remember { mutableStateOf(false) }
-    var sendSaveLog by remember { mutableStateOf(false) }
     var sendPlugin by remember { mutableStateOf(false) }
     var sendArqc by remember { mutableStateOf(false) }
     // Diagnostic stderr trace (`[NAC-DIAG]` prefix). Initial value reflects
@@ -417,11 +415,8 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     header = snap.infoHeader
                     delay = snap.delaySeconds.toString()
                     idle = snap.idleSeconds.toString()
-                    sendSaveLog = snap.saveLog
                     sendPlugin = snap.usePlugin
                     sendArqc = snap.enableArqc
-                    // 9 BMI keys hydrated by handoff §2 θ.2.
-                    sendBitName = snap.bitName
                     clientAuth = snap.clientAuth
                     oneTxn = snap.closeAfterSend
                     transport = snap.commType.lowercase() // "TCP" -> "tcp"
@@ -454,7 +449,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     // flip the Connected pill so the user sees it.
                     connected = true
                     val hex = Hex.encode(event.bytes, uppercase = true)
-                    val names = if (sendBitName) profile.bitNames else emptyMap()
+                    val names = profile.bitNames
                     val parsed = NacPageState.parseRecv(
                         hex = hex,
                         specs = parserSpecs,
@@ -471,7 +466,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 }
                 is NacResponderEvent.Response -> {
                     val hex = Hex.encode(event.bytes, uppercase = true)
-                    val names = if (sendBitName) profile.bitNames else emptyMap()
+                    val names = profile.bitNames
                     val structured = NacPageState.parseRecv(
                         hex = hex,
                         specs = parserSpecs,
@@ -617,7 +612,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             // manual paste-and-parse path.
                             val draft = recvDraftHex.trim()
                             if (draft.isNotEmpty()) {
-                                val names = if (sendBitName) profile.bitNames else emptyMap()
+                                val names = profile.bitNames
                                 val canonical = draft.uppercase().replace(Regex("\\s+"), "")
                                 NacPageState.parseRecv(
                                     hex = draft,
@@ -728,16 +723,6 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             onLog(LogLevel.INFO, "Nac Auto = $sendAuto")
                         },
                         pack = sendPack, onPackToggle = { sendPack = !sendPack },
-                        bitName = sendBitName,
-                        onBitNameToggle = {
-                            sendBitName = !sendBitName
-                            persistSingle(NacPageParam.Key.BIT_NAME, if (sendBitName) "1" else "0")
-                        },
-                        saveLog = sendSaveLog,
-                        onSaveLogToggle = {
-                            sendSaveLog = !sendSaveLog
-                            persistSingle(NacPageParam.Key.SAVE_LOG, if (sendSaveLog) "1" else "0")
-                        },
                         plugin = sendPlugin,
                         onPluginToggle = {
                             sendPlugin = !sendPlugin
@@ -1657,8 +1642,6 @@ private fun RecvHeaderRow(
 private fun SendHeaderRow(
     auto: Boolean, onAutoToggle: () -> Unit,
     pack: Boolean, onPackToggle: () -> Unit,
-    bitName: Boolean, onBitNameToggle: () -> Unit,
-    saveLog: Boolean, onSaveLogToggle: () -> Unit,
     plugin: Boolean, onPluginToggle: () -> Unit,
     arqc: Boolean, onArqcToggle: () -> Unit,
     diag: Boolean, onDiagToggle: () -> Unit,
@@ -1698,7 +1681,6 @@ private fun SendHeaderRow(
         VerticalDivider()
         PdaCheckChip("Auto", auto, onAutoToggle)
         PdaCheckChip("Pack", pack, onPackToggle)
-        PdaCheckChip("BitName", bitName, onBitNameToggle)
         VerticalDivider()
         Text("Delay", fontSize = 11.sp, color = c.ink3, fontWeight = FontWeight.Medium)
         PdaTextField(
@@ -1717,7 +1699,6 @@ private fun SendHeaderRow(
             height = 24.dp,
         )
         VerticalDivider()
-        PdaCheckChip("SaveLog", saveLog, onSaveLogToggle)
         PdaCheckChip("Plugin", plugin, onPluginToggle)
         PdaCheckChip("ARQC", arqc, onArqcToggle)
         PdaCheckChip("Diag", diag, onDiagToggle)

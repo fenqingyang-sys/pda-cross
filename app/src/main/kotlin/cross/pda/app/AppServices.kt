@@ -39,7 +39,7 @@ class AppServices(val database: Database) : AutoCloseable {
     val pluginDao: PluginDao get() = PluginDao(database)
     /**
      * Persists Nac page UI state (Recv length mode, header, delay/idle,
-     * SaveLog/Plugin/Arqc) per profile in `t_paramitem` (page=4).
+     * Plugin/Arqc, transport) per profile in `t_paramitem` (page=4).
      * Lives at this layer so unit tests can swap the underlying [Database].
      */
     val nacPageParamDao: NacPageParamDao get() = NacPageParamDao(pageParamDao, database)

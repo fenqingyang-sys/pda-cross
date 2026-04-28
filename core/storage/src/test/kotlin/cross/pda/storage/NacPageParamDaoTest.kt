@@ -33,10 +33,8 @@ class NacPageParamDaoTest : StringSpec({
                 infoHeader = "60010001",
                 delaySeconds = 5,
                 idleSeconds = 240,
-                saveLog = true,
                 usePlugin = true,
                 enableArqc = true,
-                bitName = true,
                 clientAuth = true,
                 closeAfterSend = true,
                 commType = "RS232",
@@ -51,7 +49,7 @@ class NacPageParamDaoTest : StringSpec({
         }
     }
 
-    "setSingle SaveLog leaves the other keys untouched" {
+    "setSingle EnableARQC leaves the other keys untouched" {
         Database.inMemory().use { db ->
             val dao = NacPageParamDao(PageParamDao(db), db)
             val initial = NacPageParam.Snapshot(
@@ -60,14 +58,13 @@ class NacPageParamDaoTest : StringSpec({
                 infoHeader = "TPDU",
                 delaySeconds = 3,
                 idleSeconds = 90,
-                saveLog = false,
                 usePlugin = false,
                 enableArqc = false,
             )
             dao.save(paramId = 11, snap = initial)
-            dao.setSingle(paramId = 11, name = "SaveLog", value = "1")
+            dao.setSingle(paramId = 11, name = "EnableARQC", value = "1")
             val loaded = dao.load(paramId = 11)
-            loaded.saveLog shouldBe true
+            loaded.enableArqc shouldBe true
             // Everything else preserved.
             loaded.recvLengthMode shouldBe "ASCII"
             loaded.hexLlVarBits shouldBe true
@@ -75,7 +72,6 @@ class NacPageParamDaoTest : StringSpec({
             loaded.delaySeconds shouldBe 3
             loaded.idleSeconds shouldBe 90
             loaded.usePlugin shouldBe false
-            loaded.enableArqc shouldBe false
         }
     }
 
@@ -208,7 +204,7 @@ class NacPageParamDaoTest : StringSpec({
                 NacPageParam.Snapshot(
                     recvLengthMode = "ASCII",
                     hexLlVarBits = true,
-                    saveLog = true,
+                    enableArqc = true,
                     idleSeconds = 90,
                     infoHeader = "TPDU",
                 ),
@@ -217,7 +213,7 @@ class NacPageParamDaoTest : StringSpec({
             val loaded = dao.load(7)
             loaded.recvLengthMode shouldBe "BINARY"
             loaded.hexLlVarBits shouldBe true
-            loaded.saveLog shouldBe true
+            loaded.enableArqc shouldBe true
             loaded.idleSeconds shouldBe 90
             loaded.infoHeader shouldBe "TPDU"
         }
@@ -229,7 +225,6 @@ class NacPageParamDaoTest : StringSpec({
 
     "Snapshot defaults match the BMI.dmp baseline (TCP, port 0, RS232 unset)" {
         val s = NacPageParam.Snapshot()
-        s.bitName shouldBe false
         s.clientAuth shouldBe false
         s.closeAfterSend shouldBe false
         s.commType shouldBe "TCP"

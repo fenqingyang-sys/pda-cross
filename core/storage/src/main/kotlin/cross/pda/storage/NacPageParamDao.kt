@@ -39,14 +39,10 @@ class NacPageParamDao(
                 ?: defaults.delaySeconds,
             idleSeconds = readInt(paramId, NacPageParam.Key.IDLE_TIME)
                 ?: defaults.idleSeconds,
-            saveLog = readBool(paramId, NacPageParam.Key.SAVE_LOG)
-                ?: defaults.saveLog,
             usePlugin = readBool(paramId, NacPageParam.Key.USE_PLUGIN)
                 ?: defaults.usePlugin,
             enableArqc = readBool(paramId, NacPageParam.Key.ENABLE_ARQC)
                 ?: defaults.enableArqc,
-            bitName = readBool(paramId, NacPageParam.Key.BIT_NAME)
-                ?: defaults.bitName,
             clientAuth = readBool(paramId, NacPageParam.Key.CLIENT_AUTH)
                 ?: defaults.clientAuth,
             closeAfterSend = readBool(paramId, NacPageParam.Key.CLOSE_AFTER_SEND)
@@ -77,10 +73,8 @@ class NacPageParamDao(
             putString(paramId, NacPageParam.Key.INFO_HEADER, snap.infoHeader)
             putInt(paramId, NacPageParam.Key.DELAY_TIME, snap.delaySeconds)
             putInt(paramId, NacPageParam.Key.IDLE_TIME, snap.idleSeconds)
-            putBool(paramId, NacPageParam.Key.SAVE_LOG, snap.saveLog)
             putBool(paramId, NacPageParam.Key.USE_PLUGIN, snap.usePlugin)
             putBool(paramId, NacPageParam.Key.ENABLE_ARQC, snap.enableArqc)
-            putBool(paramId, NacPageParam.Key.BIT_NAME, snap.bitName)
             putBool(paramId, NacPageParam.Key.CLIENT_AUTH, snap.clientAuth)
             putBool(paramId, NacPageParam.Key.CLOSE_AFTER_SEND, snap.closeAfterSend)
             putInt(paramId, NacPageParam.Key.COMM_TYPE, encodeCommType(snap.commType))

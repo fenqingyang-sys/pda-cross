@@ -40,14 +40,10 @@ object NacPageParam {
         val delaySeconds: Int = 0,
         /** Listen idle timeout in seconds. Defaults to 120 (PDA default). */
         val idleSeconds: Int = 120,
-        /** Persist a binary log of Request/Response wire bytes during Listen. */
-        val saveLog: Boolean = false,
         /** Forward Request bytes to a plugin SPI before responding. */
         val usePlugin: Boolean = false,
         /** Compute / inject ARQC into bit 55 on auto-response. */
         val enableArqc: Boolean = false,
-        /** Render `Bit nn FieldName = value` instead of `Bit nn = value`. */
-        val bitName: Boolean = false,
         /** Require client certificate during the SSL handshake. */
         val clientAuth: Boolean = false,
         /** Drop the work socket after sending one response (PDA "One Txn"). */
@@ -84,15 +80,12 @@ object NacPageParam {
         const val INFO_HEADER = "InfoHeader"
         const val DELAY_TIME = "DelayTime"
         const val IDLE_TIME = "IdleTime"
-        const val SAVE_LOG = "SaveLog"
         const val USE_PLUGIN = "UsePlugin"
         const val ENABLE_ARQC = "EnableARQC"
 
-        // 9 keys added by handoff §2 θ.2 — fully covers the 19 distinct
-        // names the shipped BMI.dmp uses on page=4. CommType encodes as
-        // an int (0=RS232, 1=TCP) on disk; the DAO maps to/from the
-        // Snapshot's String form.
-        const val BIT_NAME = "BitName"
+        // 8 keys added by handoff §2 θ.2 — covers the BMI.dmp page=4
+        // layout. CommType encodes as an int (0=RS232, 1=TCP) on disk;
+        // the DAO maps to/from the Snapshot's String form.
         const val CLIENT_AUTH = "ClientAuth"
         const val CLOSE_AFTER_SEND = "CloseAfterSend"
         const val COMM_TYPE = "CommType"
