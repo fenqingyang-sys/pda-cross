@@ -600,6 +600,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             recvEntries.clear()
                             recvDraftHex = ""
                             recvSelectedSeq = null
+                            recvNextSeq = 1
                         },
                         onIso8583 = { iso8583ModalOpen = true },
                         onUnPack = {
@@ -838,6 +839,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             sendEntries.clear()
                             sendDraftStructured = ""
                             sendSelectedSeq = null
+                            sendNextSeq = 1
                         },
                         onCopy = {
                             // Symmetric with the Recv-pane Copy: pull the
