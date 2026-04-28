@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +15,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -1889,6 +1893,118 @@ private fun EntryHistoryColumn(
         }
     }
 }
+
+/**
+ * Unified card-stack layout for the Recv / Send panes: every completed
+ * entry renders as a read-only card, with a permanent editable "#new"
+ * card pinned at the bottom. UnPack / Pack consume the draft slot and
+ * append a fresh card above; TCP receive (Recv) and auto-response (Send)
+ * push their cards above the draft slot too.
+ *
+ * Auto-scroll rule: when [entries] grows, if the operator was already
+ * looking at the bottom (the `#new` card was visible) the list smooth-
+ * scrolls to keep `#new` in view; otherwise the scroll position is left
+ * alone so somebody browsing history is not yanked back to the bottom.
+ *
+ * Replaces [EntryHistoryColumn]. Both shapes coexist while Recv and
+ * Send migrate, after which [EntryHistoryColumn] is deleted.
+ */
+@Composable
+private fun EntryStack(
+    entries: List<HistoryCard>,
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    draftPlaceholder: String,
+    selectedSeq: Int?,
+    onSelect: (Int?) -> Unit,
+) {
+    val c = pdaColors()
+    val mono = pdaFonts().mono
+    val listState = rememberLazyListState()
+
+    // Snap to the `#new` card whenever a new entry is appended AND the
+    // user was already pinned to the bottom. Keying on the latest seq
+    // (rather than entries.size) makes this also fire on FIFO eviction
+    // — when capacity is reached, size stays at HISTORY_MAX but the
+    // last seq still bumps, so the scroll behavior is consistent.
+    LaunchedEffect(entries.lastOrNull()?.seq) {
+        if (entries.isEmpty()) return@LaunchedEffect
+        val draftVisible = listState.layoutInfo.visibleItemsInfo
+            .any { it.key == DRAFT_CARD_KEY }
+        if (draftVisible) {
+            // Index of the #new card == entries.size (after the
+            // completed cards, which occupy 0..entries.size-1).
+            listState.animateScrollToItem(entries.size)
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().background(c.surface),
+    ) {
+        items(items = entries, key = { it.seq }) { card ->
+            val isSelected = card.seq == selectedSeq
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(if (isSelected) c.accentSoft else c.surface)
+                    .clickable { onSelect(card.seq) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    card.title,
+                    fontSize = 11.sp,
+                    color = if (isSelected) c.accentText else c.ink3,
+                    fontWeight = FontWeight.Medium,
+                )
+                SelectionContainer {
+                    Text(
+                        card.body,
+                        modifier = Modifier.padding(top = 4.dp).fillMaxWidth(),
+                        fontSize = 11.sp,
+                        color = c.ink,
+                        fontFamily = mono,
+                        lineHeight = (11 * 1.6f).sp,
+                    )
+                }
+            }
+            HorizontalDivider(color = c.hairline2, thickness = 1.dp)
+        }
+        // The #new card never leaves the list. Keying it with a constant
+        // string keeps its TextArea state (cursor, focus) across appends.
+        item(key = DRAFT_CARD_KEY) {
+            val isSelected = selectedSeq == null
+            val draftBytes = draft.replace(Regex("\\s+"), "").length / 2
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(if (isSelected) c.accentSoft else c.surface)
+                    .clickable { onSelect(null) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    "#new · — · $draftBytes bytes",
+                    fontSize = 11.sp,
+                    color = if (isSelected) c.accentText else c.ink3,
+                    fontWeight = FontWeight.Medium,
+                )
+                PdaTextArea(
+                    value = draft,
+                    onValueChange = onDraftChange,
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 96.dp),
+                    mono = true,
+                    code = false,
+                    placeholder = draftPlaceholder,
+                )
+            }
+        }
+    }
+}
+
+private const val DRAFT_CARD_KEY = "DRAFT"
 
 /**
  * Format a continuous hex string as 16-byte rows separated by spaces.
