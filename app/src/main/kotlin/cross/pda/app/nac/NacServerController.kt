@@ -164,7 +164,14 @@ class NacServerController(private val services: AppServices) {
             }
         }
         val responder = NacAutoResponder(
-            paramId = config.paramId,
+            // Read the live activeParamId on every request so a UI
+            // profile-switch (delete + re-import, profile picker change)
+            // is picked up without restarting the listener — see
+            // updateParamId for the hot-swap entrypoint. Without this,
+            // a deleted profile would surface as "no BitSpec supplied for
+            // bit X" because the listener's cached paramId no longer has
+            // any t_iso8583 rows.
+            paramId = { this.activeParamId },
             fieldDao = services.iso8583FieldDao,
             rspRuleDao = services.rspRuleDao,
             bitDataDao = services.bitDataDao,
@@ -292,6 +299,17 @@ class NacServerController(private val services: AppServices) {
     ) {
         this.autoEnabled = autoEnabled
         this.arqcEnabled = arqcEnabled
+    }
+
+    /**
+     * Hot-swap the active profile id used by the running responder.
+     * Called by the UI's `activateProfile` after a profile picker change
+     * or delete-and-reimport flow so the next request resolves to the
+     * new paramId without dropping the TCP connection. No-op if the
+     * server isn't running.
+     */
+    fun updateParamId(newParamId: Int) {
+        this.activeParamId = newParamId
     }
 
     private fun dispatch(event: NacResponderEvent) {

@@ -71,7 +71,14 @@ import cross.pda.storage.RspRuleDao
  * class — the DAO interfaces stay identical.
  */
 class NacAutoResponder(
-    private val paramId: Int,
+    /**
+     * Resolved on every [respond] call so the UI can hot-swap the active
+     * profile (delete + re-import, profile-picker change) without
+     * tearing down the listener. Capture the value once at the top of
+     * `respond` so a single transaction sees a consistent paramId even
+     * if the lambda changes mid-call.
+     */
+    private val paramId: () -> Int,
     private val fieldDao: Iso8583FieldDao,
     rspRuleDao: RspRuleDao,
     private val bitDataDao: BitDataDao,
@@ -106,6 +113,10 @@ class NacAutoResponder(
     private val matcher: RspRuleMatcher = RspRuleMatcher(rspRuleDao)
 
     override fun respond(request: ByteArray): ByteArray {
+        // Capture paramId once per request so a single transaction sees a
+        // consistent value even if the UI hot-swaps the active profile
+        // mid-call. Subsequent reads in this scope use `pid`.
+        val pid = paramId()
         // Wire framing reaching us is `[TPDU?][ISO 8583]`. NacTcpServer's
         // BINARY auto-strip only fires when the wire skipped the length
         // prefix entirely (`buf[0] == 0x60`); for `[length][TPDU][8583]`
@@ -115,7 +126,7 @@ class NacAutoResponder(
         val (requestTpdu, effective) = stripLegacyTpdu(request)
         NacDiag.log(
             "Responder",
-            "ENTER paramId=$paramId rawSize=${request.size} effSize=${effective.size} " +
+            "ENTER paramId=$pid rawSize=${request.size} effSize=${effective.size} " +
                 "tpdu=${requestTpdu?.let { NacDiag.hex(it) } ?: "<none>"} " +
                 "hex=${NacDiag.hex(effective)}",
         )
@@ -130,7 +141,7 @@ class NacAutoResponder(
 
         // Hot-reload: pick up any in-flight `t_iso8583` edits made by the
         // UI between requests. See class KDoc "Profile hot-reload".
-        val profile: Iso8583FieldProfile = fieldDao.loadProfile(paramId)
+        val profile: Iso8583FieldProfile = fieldDao.loadProfile(pid)
         val generator = BitDataGenerator(bitDataDao, macProvider, fieldProfile = profile)
 
         val parsed = try {
@@ -148,7 +159,7 @@ class NacAutoResponder(
             "PARSED mti=${parsed.mti} bit3.hex=$bit3Hex bit3.ascii='$bit3Ascii' bitsPresent=${parsed.fields.keys.sorted()}",
         )
 
-        val match: MatchResult = matcher.match(MatchInput(parsed, paramId))
+        val match: MatchResult = matcher.match(MatchInput(parsed, pid))
             ?: run {
                 NacDiag.log("Responder", "NO-MATCH mti=${parsed.mti}")
                 val ex = NoMatchException(parsed.mti)
@@ -162,7 +173,7 @@ class NacAutoResponder(
         emit(NacResponderEvent.MatchedRule(parsed, match))
 
         val response: Iso8583Message = try {
-            generator.generate(parsed, paramId, match.rule.dataId)
+            generator.generate(parsed, pid, match.rule.dataId)
         } catch (t: Exception) {
             NacDiag.log("Responder", "GEN-FAIL dataId=${match.rule.dataId} ${t.javaClass.simpleName}: ${t.message}")
             val ex = NacResponderException(

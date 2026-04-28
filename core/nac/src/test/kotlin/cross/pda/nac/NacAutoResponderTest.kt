@@ -98,7 +98,7 @@ class NacAutoResponderTest : StringSpec({
         Database.inMemory().use { db ->
             seed(db)
             val responder = NacAutoResponder(
-                paramId = PARAM,
+                paramId = { PARAM },
                 fieldDao = Iso8583FieldDao(db),
                 rspRuleDao = RspRuleDao(db),
                 bitDataDao = BitDataDao(db),
@@ -118,7 +118,7 @@ class NacAutoResponderTest : StringSpec({
             // Profile only — no rules at all. The matcher returns null.
             Iso8583FieldDao(db).saveProfile(PARAM, profile)
             val responder = NacAutoResponder(
-                paramId = PARAM,
+                paramId = { PARAM },
                 fieldDao = Iso8583FieldDao(db),
                 rspRuleDao = RspRuleDao(db),
                 bitDataDao = BitDataDao(db),
@@ -138,7 +138,7 @@ class NacAutoResponderTest : StringSpec({
             seed(db)
             val events = mutableListOf<NacResponderEvent>()
             val responder = NacAutoResponder(
-                paramId = PARAM,
+                paramId = { PARAM },
                 fieldDao = Iso8583FieldDao(db),
                 rspRuleDao = RspRuleDao(db),
                 bitDataDao = BitDataDao(db),
@@ -160,7 +160,7 @@ class NacAutoResponderTest : StringSpec({
             Iso8583FieldDao(db).saveProfile(PARAM, profile)
             val events = mutableListOf<NacResponderEvent>()
             val responder = NacAutoResponder(
-                paramId = PARAM,
+                paramId = { PARAM },
                 fieldDao = Iso8583FieldDao(db),
                 rspRuleDao = RspRuleDao(db),
                 bitDataDao = BitDataDao(db),
@@ -184,7 +184,7 @@ class NacAutoResponderTest : StringSpec({
             seed(db)
             val events = mutableListOf<NacResponderEvent>()
             val responder = NacAutoResponder(
-                paramId = PARAM,
+                paramId = { PARAM },
                 fieldDao = Iso8583FieldDao(db),
                 rspRuleDao = RspRuleDao(db),
                 bitDataDao = BitDataDao(db),
@@ -204,7 +204,7 @@ class NacAutoResponderTest : StringSpec({
             seed(db)
             val sleepCalls = mutableListOf<Long>()
             val responder = NacAutoResponder(
-                paramId = PARAM,
+                paramId = { PARAM },
                 fieldDao = Iso8583FieldDao(db),
                 rspRuleDao = RspRuleDao(db),
                 bitDataDao = BitDataDao(db),
@@ -224,7 +224,7 @@ class NacAutoResponderTest : StringSpec({
             seed(db)
             val sleepCalls = mutableListOf<Long>()
             val responder = NacAutoResponder(
-                paramId = PARAM,
+                paramId = { PARAM },
                 fieldDao = Iso8583FieldDao(db),
                 rspRuleDao = RspRuleDao(db),
                 bitDataDao = BitDataDao(db),
@@ -244,7 +244,7 @@ class NacAutoResponderTest : StringSpec({
         Database.inMemory().use { db ->
             seed(db)
             val responder = NacAutoResponder(
-                paramId = PARAM,
+                paramId = { PARAM },
                 fieldDao = Iso8583FieldDao(db),
                 rspRuleDao = RspRuleDao(db),
                 bitDataDao = BitDataDao(db),
@@ -303,7 +303,7 @@ class NacAutoResponderTest : StringSpec({
             seed(db)
             val sleepCalls = mutableListOf<Long>()
             val responder = NacAutoResponder(
-                paramId = PARAM,
+                paramId = { PARAM },
                 fieldDao = Iso8583FieldDao(db),
                 rspRuleDao = RspRuleDao(db),
                 bitDataDao = BitDataDao(db),
@@ -327,7 +327,7 @@ class NacAutoResponderTest : StringSpec({
         Database.inMemory().use { db ->
             seed(db)
             val responder = NacAutoResponder(
-                paramId = PARAM,
+                paramId = { PARAM },
                 fieldDao = Iso8583FieldDao(db),
                 rspRuleDao = RspRuleDao(db),
                 bitDataDao = BitDataDao(db),
@@ -360,7 +360,7 @@ class NacAutoResponderTest : StringSpec({
             seed(db)
             val events = mutableListOf<NacResponderEvent>()
             val responder = NacAutoResponder(
-                paramId = PARAM,
+                paramId = { PARAM },
                 fieldDao = Iso8583FieldDao(db),
                 rspRuleDao = RspRuleDao(db),
                 bitDataDao = BitDataDao(db),
@@ -382,7 +382,7 @@ class NacAutoResponderTest : StringSpec({
             seed(db)
             val events = mutableListOf<NacResponderEvent>()
             val responder = NacAutoResponder(
-                paramId = PARAM,
+                paramId = { PARAM },
                 fieldDao = Iso8583FieldDao(db),
                 rspRuleDao = RspRuleDao(db),
                 bitDataDao = BitDataDao(db),
@@ -400,6 +400,78 @@ class NacAutoResponderTest : StringSpec({
             events[1].shouldBeInstanceOf<NacResponderEvent.Skipped>()
             (events[1] as NacResponderEvent.Skipped).reason shouldBe
                 NacResponderEvent.Skipped.SkipReason.AUTO_DISABLED
+        }
+    }
+
+    // The paramId is delivered as a lambda so the UI can hot-swap profiles
+    // (delete-and-reimport, profile-picker change) without tearing down
+    // the listener — the running responder reads the latest active paramId
+    // on every request. Without this, the stale paramId leaks empty
+    // field/rule lookups and the unpacker throws "no BitSpec supplied
+    // for bit X (present in bitmap)" on the next request.
+    "respond reads the paramId lambda on each call (hot-swap of active profile)" {
+        Database.inMemory().use { db ->
+            seed(db)
+
+            // Mirror profile 1 onto a second paramId. The fixture matches
+            // every 0100 (no proc-code gate, no bit predicate); the only
+            // difference between paramId=1 and paramId=2 is the rule's
+            // bit-3 echo bitdata, so we can tell them apart from the wire.
+            val PARAM2 = 2
+            Iso8583FieldDao(db).saveProfile(PARAM2, profile)
+            RspRuleDao(db).upsert(
+                RspRule(
+                    paramId = PARAM2,
+                    msgCode = MTI_REQ,
+                    procCode = "",
+                    bitNo = 0,
+                    offset = 0,
+                    length = 0,
+                    criteria = Criteria.BITMAP.code,
+                    value = "",
+                    dataId = DATA,
+                ),
+            )
+            RuleDataDao(db).upsert(RuleData(paramId = PARAM2, id = DATA, name = "echo2"))
+            BitDataDao(db).saveDataset(
+                PARAM2,
+                DATA,
+                listOf(
+                    BitDataRow(PARAM2, DATA, 0, BitDataType.INCREASE.code, "2|1"),
+                    // FIXED 999999 instead of ECHO so paramId=2 is
+                    // distinguishable from paramId=1 in the response.
+                    BitDataRow(PARAM2, DATA, 3, BitDataType.FIXED.code, "999999"),
+                ),
+            )
+
+            var activeParam = PARAM
+            val responder = NacAutoResponder(
+                paramId = { activeParam },
+                fieldDao = Iso8583FieldDao(db),
+                rspRuleDao = RspRuleDao(db),
+                bitDataDao = BitDataDao(db),
+                macProvider = MacProvider { ByteArray(8) },
+            )
+
+            // First call resolves to paramId=1 (echo bit 3).
+            val reply1 = Iso8583Unpacker.unpack(
+                responder.respond(packRequest()),
+                specs,
+                mtiEncoding = Encoding.BCD,
+            )
+            reply1.fields[3] shouldBe "010000".toByteArray(Charsets.US_ASCII)
+
+            // Hot-swap: UI calls activateProfile(2) → controller mutates
+            // its volatile activeParamId → next request lands on paramId=2
+            // without restarting the listener.
+            activeParam = PARAM2
+
+            val reply2 = Iso8583Unpacker.unpack(
+                responder.respond(packRequest()),
+                specs,
+                mtiEncoding = Encoding.BCD,
+            )
+            reply2.fields[3] shouldBe "999999".toByteArray(Charsets.US_ASCII)
         }
     }
 })

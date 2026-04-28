@@ -322,6 +322,21 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
         }
         runCatching { services.setActiveProfileId(newId) }
             .onFailure { onLog(LogLevel.WARN, "Persist active profile failed: ${it.message}") }
+        // Hot-swap the running listener's paramId so a profile change
+        // (picker, delete + re-import, Load Default) is picked up on the
+        // next incoming request without forcing the operator to Stop and
+        // Listen again. The lookup is wrapped in a runCatching because
+        // activateProfile is called during initial composition before
+        // services.nacServerController is reachable in some test harnesses.
+        if (newId != null) {
+            runCatching {
+                val controller = services.nacServerController
+                if (controller.isRunning) {
+                    controller.updateParamId(newId)
+                    onLog(LogLevel.INFO, "Nac: listener rebound to profile $newId")
+                }
+            }
+        }
     }
 
     // --- Modal state ----------------------------------------------------
