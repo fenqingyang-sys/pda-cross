@@ -165,6 +165,25 @@ private enum class SendSource { AUTO, MANUAL }
  */
 private const val HISTORY_MAX = 80
 
+/** `HH:mm:ss` formatter used in the Recv / Send card headers. */
+private val ENTRY_TIME_FMT: java.time.format.DateTimeFormatter =
+    java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")
+
+private fun formatEntryTime(epochMillis: Long): String =
+    java.time.Instant.ofEpochMilli(epochMillis)
+        .atZone(java.time.ZoneId.systemDefault())
+        .format(ENTRY_TIME_FMT)
+
+private fun RecvSource.tag(): String = when (this) {
+    RecvSource.RECV -> "recv"
+    RecvSource.MANUAL -> "manual"
+}
+
+private fun SendSource.tag(): String = when (this) {
+    SendSource.AUTO -> "auto"
+    SendSource.MANUAL -> "manual"
+}
+
 private fun parseRecvLengthMode(stored: String): RecvLengthMode =
     runCatching { RecvLengthMode.valueOf(stored) }.getOrDefault(RecvLengthMode.BINARY)
 
@@ -632,8 +651,10 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         },
                     )
                     Row(Modifier.fillMaxWidth().weight(1f)) {
-                        // Raw bytes — left half. Shows the manual draft
-                        // input on top and the accumulated history below.
+                        // Raw bytes — left half. Single scrollable card
+                        // stack: completed RecvEntries (TCP receives +
+                        // manual UnPacks) above an editable `#new` card
+                        // pinned at the bottom for paste-and-parse.
                         Column(
                             Modifier
                                 .weight(1f)
@@ -648,14 +669,15 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                                 trailing = null,
                                 background = c.surface2,
                             )
-                            EntryHistoryColumn(
+                            EntryStack(
                                 draft = recvDraftHex,
                                 onDraftChange = { recvDraftHex = it },
                                 draftPlaceholder = "Paste 8583 wire hex bytes — UnPack appends as a new entry",
                                 entries = recvEntries.map { e ->
                                     HistoryCard(
                                         seq = e.seq,
-                                        title = "#${e.seq} · ${e.hex.length / 2} bytes",
+                                        title = "#${e.seq} · ${e.source.tag()} · " +
+                                            "${formatEntryTime(e.timestamp)} · ${e.hex.length / 2}B",
                                         body = formatHexBlock(e.hex),
                                     )
                                 },
