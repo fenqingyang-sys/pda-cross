@@ -29,4 +29,25 @@ class HexBytesTest : StringSpec({
     "rejects non-hex characters" {
         shouldThrow<MatchException> { parseHexToBytes("12ZZ") }
     }
+
+    // Mirrors the BitDataGenerator.HexBytes fix: dmp files (e.g.
+    // BITMAP-criteria rules importable from legacy Windows PDA) may
+    // store hex literals with whitespace separators. The matcher must
+    // tolerate them too — the strict parser used to throw MatchException
+    // and short-circuit the rule scan.
+    "tolerates whitespace in hex literal" {
+        parseHexToBytes("12 34 AB CD") shouldBe byteArrayOf(0x12, 0x34, 0xAB.toByte(), 0xCD.toByte())
+    }
+
+    "tolerates leading and trailing whitespace" {
+        parseHexToBytes("  12 34  ") shouldBe byteArrayOf(0x12, 0x34)
+    }
+
+    "still rejects odd-length input after whitespace strip" {
+        shouldThrow<MatchException> { parseHexToBytes("1 2 3") }
+    }
+
+    "still rejects non-hex chars after whitespace strip" {
+        shouldThrow<MatchException> { parseHexToBytes("12 ZZ") }
+    }
 })
