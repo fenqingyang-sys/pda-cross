@@ -36,19 +36,40 @@ object Iso8583Unpacker {
         // ---- Fields (ascending bit order) ---------------------------------
         // `bitmap.bits` is already a TreeSet, so iteration is ascending.
         val fields = LinkedHashMap<Int, ByteArray>(bitmap.bits.size)
+        // Lenient fallback: if the wire bitmap claims a bit we have no
+        // BitSpec for, the legacy PDA tool drops the unknown bit and any
+        // bits that follow (without a spec we can't tell how many bytes the
+        // payload occupies, so the byte cursor is unrecoverable for later
+        // bits). Whatever was parsed successfully before the unknown bit is
+        // kept. Mirrors the graceful-fallback style used in
+        // `decodeNzBcdPayload` for non-decimal nibbles. See bug context:
+        // strict throw here was aborting whole transactions when a POS sent
+        // a bit the active profile didn't define.
+        var skippedUnknownBit = false
         for (bit in bitmap.bits) {
             val spec = specs[bit]
-                ?: throw IllegalArgumentException(
-                    "no BitSpec supplied for bit $bit (present in bitmap)"
+            if (spec == null) {
+                System.err.println(
+                    "[ISO8583-WARN] no BitSpec for bit $bit (present in bitmap); " +
+                        "dropping it and skipping any further bits in this message"
                 )
+                skippedUnknownBit = true
+                break
+            }
             val (payload, consumed) = decodeField(bytes, offset, bit, spec)
             fields[bit] = payload
             offset += consumed
         }
 
         // ---- Trailing-byte guard ------------------------------------------
-        require(offset == bytes.size) {
-            "trailing bytes after last field: ${bytes.size - offset} bytes leftover"
+        // Skip the strict guard only when we bailed out on an unknown bit,
+        // because the wire still contains the unparsed remainder of the
+        // message. Genuinely truncated / malformed payloads above continue
+        // to throw (require()) before we reach this point.
+        if (!skippedUnknownBit) {
+            require(offset == bytes.size) {
+                "trailing bytes after last field: ${bytes.size - offset} bytes leftover"
+            }
         }
 
         return Iso8583Message(mti = mti, fields = fields)

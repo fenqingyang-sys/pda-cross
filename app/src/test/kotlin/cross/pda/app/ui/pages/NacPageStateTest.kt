@@ -221,11 +221,17 @@ class NacPageStateTest : StringSpec({
         result.exceptionOrNull()!!.message!!.lowercase() should contain("hex")
     }
 
-    "parseRecv with a bit present in the bitmap but missing a spec returns Failure naming that bit" {
+    "parseRecv tolerates a bit present in the bitmap but missing a spec (legacy PDA leniency)" {
+        // Legacy PDA behavior: drop the unknown bit (and any later bits) and
+        // keep whatever was successfully parsed. Bit 41 has no spec here, so
+        // bits 3/12/13/24 must still come through and bit 41 must be absent.
         val incomplete = screenshotSpecs - 41
-        val result = NacPageState.parseRecv(screenshotHex, incomplete)
-        result.isFailure shouldBe true
-        result.exceptionOrNull()!!.message!! should contain("41")
+        val out = NacPageState.parseRecv(screenshotHex, incomplete).getOrThrow()
+        out shouldContain "Bit 3 = 010000"
+        out shouldContain "Bit 12 = 075903"
+        out shouldContain "Bit 13 = 0424"
+        out shouldContain "Bit 24 = 111"
+        out shouldNotContain "Bit 41"
     }
 
     "parseRecv with truncated input returns Failure" {

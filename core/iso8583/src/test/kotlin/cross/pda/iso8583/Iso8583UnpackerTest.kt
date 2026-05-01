@@ -258,14 +258,53 @@ class Iso8583UnpackerTest : StringSpec({
 
     // ---- Error cases ---------------------------------------------------------
 
-    "throws when the bitmap has a bit with no matching spec" {
-        // Wire has bit 3 set (0x2000...) but specs is empty.
-        val wireHex = "08102000000000000000010000"
-        val bytes = Hex.decode(wireHex)
-        val ex = shouldThrow<IllegalArgumentException> {
-            Iso8583Unpacker.unpack(bytes, emptyMap())
+    "drops a bit with no matching spec and stops parsing further bits (legacy PDA leniency)" {
+        // Bitmap has bits 3, 4, 5 set; specs only define 3 and 4.
+        // Bit 3 N FIXED 6 BCD -> 3 bytes "010000"
+        // Bit 4 N FIXED 12 BCD -> 6 bytes "000000010000"
+        // Bit 5 has no spec -> we should drop bit 5 and stop, keeping 3 & 4.
+        // Trailing bytes after bit 5 don't matter — the wire is allowed to
+        // carry whatever the unparsed bits were supposed to occupy.
+        val wireHex = buildString {
+            append("0200")                    // MTI BCD
+            append("3800000000000000")        // bitmap: bits 3, 4, 5 set
+            append("010000")                  // bit 3 payload (3 bytes BCD)
+            append("000000010000")            // bit 4 payload (6 bytes BCD)
+            append("DEADBEEF")                // would be bit 5 + tail; ignored
         }
-        ex.message!! shouldContain "3"
+        val bytes = Hex.decode(wireHex)
+        val specs = mapOf(
+            3 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.BCD),
+            4 to BitSpec(DataType.N, LengthType.FIXED, 12, Encoding.BCD),
+        )
+        val msg = Iso8583Unpacker.unpack(bytes, specs)
+        msg.mti shouldBe "0200"
+        msg.fields.size shouldBe 2
+        msg[3]!!.contentEquals("010000".toByteArray(US_ASCII)) shouldBe true
+        msg[4]!!.contentEquals("000000010000".toByteArray(US_ASCII)) shouldBe true
+        msg[5] shouldBe null
+    }
+
+    "preserves all bits parsed before an unknown bit is encountered" {
+        // bits 3, 12, 24 set; only 3 and 12 have specs. 24 should be dropped
+        // and earlier bits 3 + 12 retained intact.
+        val wireHex = buildString {
+            append("0810")                    // MTI BCD
+            append("2010010000000000")        // bitmap: bits 3, 12, 24
+            append("010000")                  // bit 3 N FIXED 6 BCD = "010000"
+            append("075903")                  // bit 12 N FIXED 6 BCD = "075903"
+            append("0111")                    // would be bit 24; dropped
+        }
+        val bytes = Hex.decode(wireHex)
+        val specs = mapOf(
+            3 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.BCD),
+            12 to BitSpec(DataType.N, LengthType.FIXED, 6, Encoding.BCD),
+        )
+        val msg = Iso8583Unpacker.unpack(bytes, specs)
+        msg.fields.size shouldBe 2
+        msg[3]!!.contentEquals("010000".toByteArray(US_ASCII)) shouldBe true
+        msg[12]!!.contentEquals("075903".toByteArray(US_ASCII)) shouldBe true
+        msg[24] shouldBe null
     }
 
     "throws when there are trailing bytes after the last field" {
