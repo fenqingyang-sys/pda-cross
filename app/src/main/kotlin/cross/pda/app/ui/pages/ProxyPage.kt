@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,7 +34,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cross.pda.app.AppServices
 import cross.pda.app.logs.LogLevel
+import cross.pda.storage.ProxyPageParam
 import cross.pda.app.ui.components.PdaBtn
 import cross.pda.app.ui.components.PdaBtnSize
 import cross.pda.app.ui.components.PdaField
@@ -56,14 +59,57 @@ import cross.pda.app.ui.theme.pdaFonts
  *  * Right column: Wire log header + monospaced log lines (time / level / msg).
  */
 @Composable
-fun ProxyPage(onLog: (LogLevel, String) -> Unit) {
+fun ProxyPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     val c = pdaColors()
+
+    // Active profile id drives the per-profile load on entry. Re-read on
+    // every composition so a profile switch elsewhere in the app (Nac
+    // tab's picker, import) hydrates this page on the next visit.
+    val profileId = remember { services.activeProfileId() }
 
     var listenPort by remember { mutableStateOf("") }
     var forwardTo by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf("tap") }
     var filter by remember { mutableStateOf("all") }
     var activeConn by remember { mutableStateOf(0) }
+
+    // Hydrate Listen on / Forward to from t_paramitem (page=5) on first
+    // composition for this profile. Missing rows fall through the DAO's
+    // Snapshot defaults so a fresh profile shows empty inputs (port 0 is
+    // treated as "unset" — matches NacPage's tcpPort handling).
+    LaunchedEffect(profileId) {
+        profileId?.let { pid ->
+            runCatching { services.proxyPageParamDao.load(pid) }
+                .onSuccess { snap ->
+                    listenPort = if (snap.leftTcpPort > 0) snap.leftTcpPort.toString() else ""
+                    forwardTo = if (snap.rightServerPort > 0) snap.rightServerPort.toString() else ""
+                }
+                .onFailure {
+                    onLog(LogLevel.WARN, "Proxy load page state failed: ${it.message}")
+                }
+        }
+    }
+
+    // Single-key persistence helper. Mirrors NacPage.persistSingle so a
+    // single edit writes only one row. Failures degrade to a WARN log so
+    // a transient DB hiccup doesn't drop the in-memory state — the next
+    // save overwrites whatever stale row remains.
+    fun persistSingle(name: String, value: String) {
+        profileId?.let { pid ->
+            runCatching { services.proxyPageParamDao.setSingle(pid, name, value) }
+                .onFailure { onLog(LogLevel.WARN, "Proxy persist $name failed: ${it.message}") }
+        }
+    }
+
+    // Coerce a free-form text input into the on-disk int form. Empty /
+    // non-numeric inputs persist as `"0"` (the "unconfigured" sentinel
+    // shared with [NacPageParam.Snapshot.tcpPort]). Negative values
+    // collapse to `0` too — port 0 is the only meaningful "unset" value
+    // here; the RS232 -1 convention belongs to a different field.
+    fun persistPort(name: String, raw: String) {
+        val n = raw.trim().toIntOrNull()?.takeIf { it >= 0 } ?: 0
+        persistSingle(name, n.toString())
+    }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         PdaToolbar(
@@ -91,7 +137,10 @@ fun ProxyPage(onLog: (LogLevel, String) -> Unit) {
                     PdaInputPrefix(
                         prefix = "0.0.0.0",
                         value = listenPort,
-                        onValueChange = { listenPort = it },
+                        onValueChange = {
+                            listenPort = it
+                            persistPort(ProxyPageParam.Key.LEFT_TCP_PORT, it)
+                        },
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -99,7 +148,10 @@ fun ProxyPage(onLog: (LogLevel, String) -> Unit) {
                     PdaInputPrefix(
                         prefix = "tcp://",
                         value = forwardTo,
-                        onValueChange = { forwardTo = it },
+                        onValueChange = {
+                            forwardTo = it
+                            persistPort(ProxyPageParam.Key.RIGHT_SERVER_PORT, it)
+                        },
                     )
                 }
                 Spacer(Modifier.height(14.dp))

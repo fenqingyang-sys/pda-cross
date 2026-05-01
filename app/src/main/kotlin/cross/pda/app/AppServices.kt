@@ -11,6 +11,7 @@ import cross.pda.storage.Iso8583FieldDao
 import cross.pda.storage.NacPageParamDao
 import cross.pda.storage.PageParamDao
 import cross.pda.storage.PluginDao
+import cross.pda.storage.ProxyPageParamDao
 import cross.pda.storage.RspRuleDao
 import cross.pda.storage.RuleDataDao
 import cross.pda.storage.SysParamDao
@@ -44,6 +45,13 @@ class AppServices(val database: Database) : AutoCloseable {
      * Lives at this layer so unit tests can swap the underlying [Database].
      */
     val nacPageParamDao: NacPageParamDao get() = NacPageParamDao(pageParamDao, database)
+
+    /**
+     * Persists Proxy page UI state (left listener + right forwarder
+     * transport / port / resend) per profile in `t_paramitem` (page=5).
+     * Lives at this layer so unit tests can swap the underlying [Database].
+     */
+    val proxyPageParamDao: ProxyPageParamDao get() = ProxyPageParamDao(pageParamDao, database)
 
     /**
      * Persists Icc page UI state (CommPort, Slot, EnablePBOC, AutoGetResponse)

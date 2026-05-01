@@ -33,7 +33,7 @@ fun TabContent(
         Tab.Mac -> MacPage(onLog)
         Tab.Xor -> XorPage(onLog)
         Tab.Nac -> NacPage(services, onLog)
-        Tab.Proxy -> ProxyPage(onLog)
+        Tab.Proxy -> ProxyPage(services, onLog)
         Tab.Socket -> SocketPage(onLog)
         Tab.Bitmap -> BitmapPage(onLog)
         Tab.Icc -> IccPage(services, onLog)
