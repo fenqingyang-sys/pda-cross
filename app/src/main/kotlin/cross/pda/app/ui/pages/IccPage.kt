@@ -32,6 +32,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cross.pda.app.AppServices
 import cross.pda.app.logs.LogLevel
 import cross.pda.app.ui.components.PdaBtn
 import cross.pda.app.ui.components.PdaBtnSize
@@ -55,6 +57,7 @@ import cross.pda.app.ui.components.PdaTextField
 import cross.pda.app.ui.components.PdaToolbar
 import cross.pda.app.ui.theme.pdaColors
 import cross.pda.app.ui.theme.pdaFonts
+import cross.pda.storage.IccPageParam
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
@@ -74,8 +77,13 @@ import java.time.format.DateTimeFormatter
  * `tmp/PDA_V10_outputs/reports/22_icc_tab_function_reverse.md`.
  */
 @Composable
-fun IccPage(onLog: (LogLevel, String) -> Unit) {
+fun IccPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     val c = pdaColors()
+
+    // Active profile — Icc state in t_paramitem (page=8) is keyed by paramId.
+    // Mirrors the NacPage hydration pattern so a profile import / switch
+    // re-hydrates the user-visible chips/fields.
+    val profileId = remember { services.activeProfileId() }
 
     var pboc by remember { mutableStateOf(true) }
     var autoGet by remember { mutableStateOf(true) }
@@ -88,6 +96,36 @@ fun IccPage(onLog: (LogLevel, String) -> Unit) {
     var port by remember { mutableStateOf("-1") }
     var reader by remember { mutableStateOf("00") }
     var setupOpen by remember { mutableStateOf(false) }
+
+    // Single-key persistence helper. Called from each chip / TextField
+    // onChange so a single edit writes only one row. Failures degrade to
+    // a WARN log so a transient DB hiccup doesn't drop the in-memory
+    // state — the next save overwrites whatever stale row remains.
+    fun persistSingle(name: String, value: String) {
+        profileId?.let { pid ->
+            runCatching { services.iccPageParamDao.setSingle(pid, name, value) }
+                .onFailure { onLog(LogLevel.WARN, "Icc persist $name failed: ${it.message}") }
+        }
+    }
+
+    // On profile change, pull the persisted snapshot for that paramId
+    // from t_paramitem (page=8) and inject it into the UI state. New
+    // profiles (no rows yet) get the Snapshot defaults so the initial
+    // chip layout matches the previous hard-coded baseline.
+    LaunchedEffect(profileId) {
+        profileId?.let { pid ->
+            runCatching { services.iccPageParamDao.load(pid) }
+                .onSuccess { snap ->
+                    port = snap.commPort
+                    reader = "%02X".format(snap.slot and 0xFF)
+                    pboc = snap.enablePboc
+                    autoGet = snap.autoGetResponse
+                }
+                .onFailure {
+                    onLog(LogLevel.WARN, "Icc load page state failed: ${it.message}")
+                }
+        }
+    }
 
     val type = if (pboc) IccPageState.CatalogueType.Pboc else IccPageState.CatalogueType.Emv
     val filteredCommands = remember(pboc) { IccPageState.commandsFor(type) }
@@ -143,7 +181,14 @@ fun IccPage(onLog: (LogLevel, String) -> Unit) {
                         onPick = { picked -> command = picked.command },
                     )
                 }
-                IccCheckRow(label = "PBOC", checked = pboc, onCheckedChange = { pboc = it })
+                IccCheckRow(
+                    label = "PBOC",
+                    checked = pboc,
+                    onCheckedChange = {
+                        pboc = it
+                        persistSingle(IccPageParam.Key.ENABLE_PBOC, if (it) "1" else "0")
+                    },
+                )
                 Spacer(Modifier.weight(1f))
                 IccLabel("Le:", minWidth = 0.dp)
                 Box(Modifier.width(48.dp)) {
@@ -187,7 +232,14 @@ fun IccPage(onLog: (LogLevel, String) -> Unit) {
                 Box(Modifier.width(64.dp)) {
                     PdaTextField(value = outLen, onValueChange = {}, mono = true, readOnly = true)
                 }
-                IccCheckRow(label = "Auto get response", checked = autoGet, onCheckedChange = { autoGet = it })
+                IccCheckRow(
+                    label = "Auto get response",
+                    checked = autoGet,
+                    onCheckedChange = {
+                        autoGet = it
+                        persistSingle(IccPageParam.Key.AUTO_GET_RESPONSE, if (it) "1" else "0")
+                    },
+                )
                 Spacer(Modifier.weight(1f))
                 PdaBtn(
                     label = "Setup",
@@ -264,12 +316,29 @@ fun IccPage(onLog: (LogLevel, String) -> Unit) {
                 Spacer(Modifier.weight(1f))
                 IccLabel("Port:", minWidth = 0.dp)
                 Box(Modifier.width(200.dp)) {
-                    PortDropdown(value = port, onChange = { port = it })
+                    PortDropdown(
+                        value = port,
+                        onChange = {
+                            port = it
+                            persistSingle(IccPageParam.Key.COMM_PORT, it)
+                        },
+                    )
                 }
                 Spacer(Modifier.width(6.dp))
                 IccLabel("Reader:", minWidth = 0.dp)
                 Box(Modifier.width(56.dp)) {
-                    PdaTextField(value = reader, onValueChange = { reader = it.uppercase().take(2) }, mono = true)
+                    PdaTextField(
+                        value = reader,
+                        onValueChange = {
+                            val next = it.uppercase().take(2)
+                            reader = next
+                            // Slot is stored as an int; persist the parsed
+                            // hex value (default 0 on blank/invalid input).
+                            val slot = next.ifBlank { "0" }.toIntOrNull(16) ?: 0
+                            persistSingle(IccPageParam.Key.SLOT, (slot and 0xFF).toString())
+                        },
+                        mono = true,
+                    )
                 }
             }
 

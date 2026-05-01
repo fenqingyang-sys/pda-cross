@@ -36,7 +36,7 @@ fun TabContent(
         Tab.Proxy -> ProxyPage(onLog)
         Tab.Socket -> SocketPage(onLog)
         Tab.Bitmap -> BitmapPage(onLog)
-        Tab.Icc -> IccPage(onLog)
+        Tab.Icc -> IccPage(services, onLog)
         Tab.File -> FilePage(onLog)
         Tab.SerMon -> SerMonPage(onLog)
         Tab.EmvFlow -> EmvFlowPage(onLog)

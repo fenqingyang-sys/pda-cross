@@ -6,6 +6,7 @@ import cross.pda.storage.AppSettingDao
 import cross.pda.storage.ArqcFactorDao
 import cross.pda.storage.BitDataDao
 import cross.pda.storage.Database
+import cross.pda.storage.IccPageParamDao
 import cross.pda.storage.Iso8583FieldDao
 import cross.pda.storage.NacPageParamDao
 import cross.pda.storage.PageParamDao
@@ -43,6 +44,13 @@ class AppServices(val database: Database) : AutoCloseable {
      * Lives at this layer so unit tests can swap the underlying [Database].
      */
     val nacPageParamDao: NacPageParamDao get() = NacPageParamDao(pageParamDao, database)
+
+    /**
+     * Persists Icc page UI state (CommPort, Slot, EnablePBOC, AutoGetResponse)
+     * per profile in `t_paramitem` (page=8). Lives at this layer so unit
+     * tests can swap the underlying [Database].
+     */
+    val iccPageParamDao: IccPageParamDao get() = IccPageParamDao(pageParamDao, database)
 
     /**
      * Single shared NAC `Listen` server controller for the UI lifetime.
