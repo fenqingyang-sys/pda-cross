@@ -1465,6 +1465,22 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 },
                 onDelete = { id ->
                     runCatching {
+                        // If the operator deletes the profile that the listener is
+                        // actively bound to, stop the listener first. Otherwise there's
+                        // a race window where requests arriving between the table wipes
+                        // and the activateProfile() rebind would parse against an empty
+                        // profile and crash. The hot-reload in commit 5fbeb3a recovers
+                        // after the dust settles, but stopping cleanly is better UX.
+                        if (nacController.isRunning && profileId == id) {
+                            runCatching { nacController.stop() }
+                                .onSuccess {
+                                    listening = false
+                                    onLog(LogLevel.INFO, "Nac: stopped listener before deleting active profile $id")
+                                }
+                                .onFailure {
+                                    onLog(LogLevel.WARN, "Nac: stop before delete failed: ${it.message}")
+                                }
+                        }
                         // Delete every table that keys on `paramid` so we
                         // never leave dangling rows after t_sysparam.delete.
                         services.iso8583FieldDao.deleteProfile(id)
