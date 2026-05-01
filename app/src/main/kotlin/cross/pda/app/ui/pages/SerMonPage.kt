@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,7 +37,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cross.pda.app.AppServices
 import cross.pda.app.logs.LogLevel
+import cross.pda.storage.SerMonPageParam
 import cross.pda.app.ui.components.PdaBtn
 import cross.pda.app.ui.components.PdaBtnSize
 import cross.pda.app.ui.components.PdaField
@@ -61,8 +64,13 @@ import cross.pda.app.ui.theme.pdaFonts
  *  * Main hex stream column rendering offset / bytes / ascii rows.
  */
 @Composable
-fun SerMonPage(onLog: (LogLevel, String) -> Unit) {
+fun SerMonPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     val c = pdaColors()
+
+    // Active profile drives per-profile persistence in t_paramitem (page=13).
+    // SerMon has no profile picker on this tab, so we just snapshot the
+    // active id at composition.
+    val profileId = remember { services.activeProfileId() }
 
     var display by remember { mutableStateOf("hex") }
     var port by remember { mutableStateOf("") }
@@ -74,6 +82,42 @@ fun SerMonPage(onLog: (LogLevel, String) -> Unit) {
     var trgFrame by remember { mutableStateOf(true) }
     var trgLrc by remember { mutableStateOf(true) }
     var trgLog by remember { mutableStateOf(false) }
+    // Opaque PDA SermonOptions value. Loaded from t_paramitem and
+    // round-tripped on save; UI does not edit it because the bit layout
+    // isn't documented (BMI.dmp ships "127" which looks like 0x7F but no
+    // formal mapping exists). Held in state so the next save preserves
+    // whatever the EXE wrote.
+    var sermonOptions by remember { mutableStateOf("") }
+
+    // Per-control persistence helper. Failures degrade to a WARN log so a
+    // transient DB hiccup doesn't drop the in-memory state — the next
+    // save overwrites whatever stale row remains. Mirrors NacPage's
+    // persistSingle pattern.
+    fun persistSingle(name: String, value: String) {
+        profileId?.let { pid ->
+            runCatching { services.serMonPageParamDao.setSingle(pid, name, value) }
+                .onFailure { onLog(LogLevel.WARN, "SerMon persist $name failed: ${it.message}") }
+        }
+    }
+
+    // On profile change, hydrate the UI from t_paramitem (page=13). New
+    // profiles (no rows yet) get the Snapshot defaults so the initial UI
+    // matches the previous hard-coded baseline. Display segment maps
+    // AsciiMode (true) -> "ascii"; falsy values keep "hex" — "mixed" has
+    // no PDA equivalent, so it never round-trips.
+    LaunchedEffect(profileId) {
+        profileId?.let { pid ->
+            runCatching { services.serMonPageParamDao.load(pid) }
+                .onSuccess { snap ->
+                    display = if (snap.asciiMode) "ascii" else "hex"
+                    port = if (snap.rs232Port >= 0) snap.rs232Port.toString() else ""
+                    sermonOptions = snap.sermonOptions
+                }
+                .onFailure {
+                    onLog(LogLevel.WARN, "SerMon load page state failed: ${it.message}")
+                }
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         PdaToolbar(
@@ -82,7 +126,14 @@ fun SerMonPage(onLog: (LogLevel, String) -> Unit) {
                 PdaSeg(
                     selected = display,
                     options = segOptions("hex", "ascii", "mixed"),
-                    onSelect = { display = it },
+                    onSelect = {
+                        display = it
+                        // Only "ascii" maps to PDA's AsciiMode=1; "hex" /
+                        // "mixed" both persist as 0 (PDA has no "mixed"
+                        // concept; the cross-port shows it but does not
+                        // round-trip).
+                        persistSingle(SerMonPageParam.Key.ASCII_MODE, if (it == "ascii") "1" else "0")
+                    },
                 )
             },
             trailing = {

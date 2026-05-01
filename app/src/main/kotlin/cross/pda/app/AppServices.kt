@@ -14,6 +14,7 @@ import cross.pda.storage.PluginDao
 import cross.pda.storage.ProxyPageParamDao
 import cross.pda.storage.RspRuleDao
 import cross.pda.storage.RuleDataDao
+import cross.pda.storage.SerMonPageParamDao
 import cross.pda.storage.SysParamDao
 
 /**
@@ -59,6 +60,14 @@ class AppServices(val database: Database) : AutoCloseable {
      * tests can swap the underlying [Database].
      */
     val iccPageParamDao: IccPageParamDao get() = IccPageParamDao(pageParamDao, database)
+
+    /**
+     * Persists SerMon (Serial Monitor) page UI state (AsciiMode, RS232
+     * port, opaque SermonOptions flag string) per profile in
+     * `t_paramitem` (page=13). Mirrors [nacPageParamDao]'s wiring style
+     * so unit tests can swap the underlying [Database].
+     */
+    val serMonPageParamDao: SerMonPageParamDao get() = SerMonPageParamDao(pageParamDao, database)
 
     /**
      * Single shared NAC `Listen` server controller for the UI lifetime.

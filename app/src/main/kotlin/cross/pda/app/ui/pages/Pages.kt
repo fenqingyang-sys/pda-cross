@@ -38,7 +38,7 @@ fun TabContent(
         Tab.Bitmap -> BitmapPage(onLog)
         Tab.Icc -> IccPage(services, onLog)
         Tab.File -> FilePage(onLog)
-        Tab.SerMon -> SerMonPage(onLog)
+        Tab.SerMon -> SerMonPage(services, onLog)
         Tab.EmvFlow -> EmvFlowPage(onLog)
         Tab.EmvTLV -> EmvTlvPage(onLog)
     }
