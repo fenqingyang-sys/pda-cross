@@ -23,7 +23,6 @@ import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GridOn
-import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.Public
@@ -180,7 +179,6 @@ private fun Tab.icon(): ImageVector = when (this) {
     Tab.Socket -> Icons.Outlined.Cable
     Tab.Bitmap -> Icons.Outlined.GridOn
     Tab.Icc -> Icons.Outlined.CreditCard
-    Tab.File -> Icons.Outlined.InsertDriveFile
     Tab.SerMon -> Icons.Outlined.Terminal
     Tab.EmvFlow -> Icons.Outlined.Tune
     Tab.EmvTLV -> Icons.Outlined.AccountTree
@@ -200,7 +198,6 @@ fun Tab.hint(): String = when (this) {
     Tab.Socket -> "TCP / UDP debugger"
     Tab.Bitmap -> "ISO 8583 bitmap"
     Tab.Icc -> "Smart card APDU"
-    Tab.File -> "File / encoding tools"
     Tab.SerMon -> "Serial port monitor"
     Tab.EmvFlow -> "EMV transaction flow"
     Tab.EmvTLV -> "BER-TLV parser"

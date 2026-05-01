@@ -6,15 +6,15 @@ import io.kotest.matchers.shouldBe
 
 class TabSpec : StringSpec({
 
-    "has exactly 12 tabs in the agreed order" {
+    "has exactly 11 tabs in the agreed order" {
         Tab.entries.map { it.label } shouldContainExactly listOf(
             "Des", "Mac", "Xor", "Nac", "Proxy", "Socket",
-            "Bitmap", "Icc", "File", "SerMon", "EmvFlow", "EmvTLV",
+            "Bitmap", "Icc", "SerMon", "EmvFlow", "EmvTLV",
         )
     }
 
-    "size is 12" {
-        Tab.entries.size shouldBe 12
+    "size is 11" {
+        Tab.entries.size shouldBe 11
     }
 
     "does not include Register or About" {
