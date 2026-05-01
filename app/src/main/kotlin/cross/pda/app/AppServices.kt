@@ -15,6 +15,7 @@ import cross.pda.storage.ProxyPageParamDao
 import cross.pda.storage.RspRuleDao
 import cross.pda.storage.RuleDataDao
 import cross.pda.storage.SerMonPageParamDao
+import cross.pda.storage.SocketPageParamDao
 import cross.pda.storage.SysParamDao
 
 /**
@@ -68,6 +69,16 @@ class AppServices(val database: Database) : AutoCloseable {
      * so unit tests can swap the underlying [Database].
      */
     val serMonPageParamDao: SerMonPageParamDao get() = SerMonPageParamDao(pageParamDao, database)
+
+    /**
+     * Persists Socket page UI state (ServerIP / ServerPort plus the
+     * Compose-only protocol / length-prefix / auto-reply selectors) per
+     * profile in `t_paramitem` (page=6). The two legacy keys round-trip
+     * with PDA `BMI.dmp` byte-for-byte; the rest are pda-cross
+     * extensions. Lives at this layer so unit tests can swap the
+     * underlying [Database].
+     */
+    val socketPageParamDao: SocketPageParamDao get() = SocketPageParamDao(pageParamDao, database)
 
     /**
      * Single shared NAC `Listen` server controller for the UI lifetime.

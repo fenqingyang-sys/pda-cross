@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,7 +35,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cross.pda.app.AppServices
 import cross.pda.app.logs.LogLevel
+import cross.pda.storage.SocketPageParam
 import cross.pda.app.ui.components.PdaBtn
 import cross.pda.app.ui.components.PdaBtnSize
 import cross.pda.app.ui.components.PdaBtnVariant
@@ -58,8 +61,15 @@ import cross.pda.app.ui.theme.pdaFonts
  *  * 320dp details column (Stats KV, Frame note).
  */
 @Composable
-fun SocketPage(onLog: (LogLevel, String) -> Unit) {
+fun SocketPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     val c = pdaColors()
+
+    // Active profile drives per-paramId persistence in t_paramitem (page=6).
+    // Mirrors NacPage / IccPage hydration so a profile import / switch
+    // re-hydrates the user-visible chips/fields. Snapshot defaults
+    // ("tcp" / "" / "" / "2b" / "off") match the previous hard-coded
+    // baseline so first-launch behaviour is unchanged.
+    val profileId = remember { services.activeProfileId() }
 
     var protocol by remember { mutableStateOf("tcp") }
     var host by remember { mutableStateOf("") }
@@ -67,6 +77,37 @@ fun SocketPage(onLog: (LogLevel, String) -> Unit) {
     var lenPrefix by remember { mutableStateOf("2b") }
     var autoReply by remember { mutableStateOf("off") }
     var draft by remember { mutableStateOf("") }
+
+    // Single-key persistence helper. Called from each chip / TextField
+    // onChange so a single edit writes only one row. Failures degrade
+    // to a WARN log so a transient DB hiccup doesn't drop the in-memory
+    // state — the next save overwrites whatever stale row remains.
+    fun persistSingle(name: String, value: String) {
+        profileId?.let { pid ->
+            runCatching { services.socketPageParamDao.setSingle(pid, name, value) }
+                .onFailure { onLog(LogLevel.WARN, "Socket persist $name failed: ${it.message}") }
+        }
+    }
+
+    // On profile change, pull the persisted snapshot for that paramId
+    // from t_paramitem (page=6) and inject it into the UI state. New
+    // profiles (no rows yet) get the Snapshot defaults so the initial
+    // chip layout matches the previous hard-coded baseline.
+    LaunchedEffect(profileId) {
+        profileId?.let { pid ->
+            runCatching { services.socketPageParamDao.load(pid) }
+                .onSuccess { snap ->
+                    protocol = snap.protocol
+                    host = snap.serverIp
+                    port = if (snap.serverPort > 0) snap.serverPort.toString() else ""
+                    lenPrefix = snap.lengthPrefix
+                    autoReply = snap.autoReply
+                }
+                .onFailure {
+                    onLog(LogLevel.WARN, "Socket load page state failed: ${it.message}")
+                }
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         PdaToolbar(
@@ -76,7 +117,10 @@ fun SocketPage(onLog: (LogLevel, String) -> Unit) {
                 PdaSeg(
                     selected = protocol,
                     options = segOptions("tcp", "udp", "tls"),
-                    onSelect = { protocol = it },
+                    onSelect = {
+                        protocol = it
+                        persistSingle(SocketPageParam.Key.PROTOCOL, it)
+                    },
                 )
             },
             trailing = {
@@ -102,10 +146,32 @@ fun SocketPage(onLog: (LogLevel, String) -> Unit) {
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PdaField(label = "Host", modifier = Modifier.weight(1f)) {
-                        PdaTextField(value = host, onValueChange = { host = it }, mono = true)
+                        PdaTextField(
+                            value = host,
+                            onValueChange = {
+                                host = it
+                                persistSingle(SocketPageParam.Key.SERVER_IP, it)
+                            },
+                            mono = true,
+                        )
                     }
                     PdaField(label = "Port", modifier = Modifier.width(96.dp)) {
-                        PdaTextField(value = port, onValueChange = { port = it }, mono = true)
+                        PdaTextField(
+                            value = port,
+                            onValueChange = {
+                                port = it
+                                // Blank persists as 0 (Snapshot's "unconfigured" sentinel);
+                                // unparseable values do not touch the row so a transient
+                                // half-typed string can't poison the on-disk port.
+                                val parsed = it.trim().toIntOrNull()
+                                if (it.isBlank()) {
+                                    persistSingle(SocketPageParam.Key.SERVER_PORT, "0")
+                                } else if (parsed != null) {
+                                    persistSingle(SocketPageParam.Key.SERVER_PORT, parsed.toString())
+                                }
+                            },
+                            mono = true,
+                        )
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -118,7 +184,10 @@ fun SocketPage(onLog: (LogLevel, String) -> Unit) {
                             PdaSegOption.of("4b", "4 BE"),
                             PdaSegOption.of("asc", "ASCII"),
                         ),
-                        onSelect = { lenPrefix = it },
+                        onSelect = {
+                            lenPrefix = it
+                            persistSingle(SocketPageParam.Key.LENGTH_PREFIX, it)
+                        },
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -126,7 +195,10 @@ fun SocketPage(onLog: (LogLevel, String) -> Unit) {
                     PdaSeg(
                         selected = autoReply,
                         options = segOptions("off", "echo", "script"),
-                        onSelect = { autoReply = it },
+                        onSelect = {
+                            autoReply = it
+                            persistSingle(SocketPageParam.Key.AUTO_REPLY, it)
+                        },
                     )
                 }
                 Spacer(Modifier.height(18.dp))

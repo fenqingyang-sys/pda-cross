@@ -34,7 +34,7 @@ fun TabContent(
         Tab.Xor -> XorPage(onLog)
         Tab.Nac -> NacPage(services, onLog)
         Tab.Proxy -> ProxyPage(services, onLog)
-        Tab.Socket -> SocketPage(onLog)
+        Tab.Socket -> SocketPage(services, onLog)
         Tab.Bitmap -> BitmapPage(onLog)
         Tab.Icc -> IccPage(services, onLog)
         Tab.File -> FilePage(onLog)
