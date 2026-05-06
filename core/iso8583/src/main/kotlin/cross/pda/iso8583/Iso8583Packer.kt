@@ -63,6 +63,9 @@ object Iso8583Packer {
         Encoding.BINARY -> throw IllegalArgumentException(
             "mtiEncoding=BINARY is not valid; use BCD or ASCII"
         )
+        Encoding.ASCII_HEX -> throw IllegalArgumentException(
+            "mtiEncoding=ASCII_HEX is not valid; use BCD or ASCII"
+        )
     }
 
     // ------------------------------------------------------------------------
@@ -175,6 +178,7 @@ object Iso8583Packer {
                         }
                     }
                     Encoding.BINARY -> error("unreachable: BINARY ruled out above")
+                    Encoding.ASCII_HEX -> error("unreachable: ASCII_HEX ruled out by BitSpec.init")
                 }
             }
             DataType.A, DataType.AN, DataType.ANS -> {
@@ -234,6 +238,7 @@ object Iso8583Packer {
                 }
                 value.copyOf()
             }
+            Encoding.ASCII_HEX -> error("unreachable: ASCII_HEX ruled out by BitSpec.init")
         }
     }
 
@@ -259,11 +264,23 @@ object Iso8583Packer {
      *   - LLLLLVAR -> 3 bytes (0..16777215)
      * The 2-byte case covers both LLLVAR (max 999) and LLLLVAR (max 9999)
      * with margin; the 3-byte LLLLLVAR case covers max 99999.
+     *
+     * ASCII_HEX prefixes (PDA NacFmt mode 1, "Hex Var Bits=1") render the
+     * length as `width` uppercase ASCII hex characters, one character per
+     * nibble. e.g. width=2 length=12 -> "0C", width=3 length=255 -> "0FF",
+     * width=4 length=4660 -> "1234", width=5 length=65535 -> "0FFFF".
      */
     private fun encodeLengthPrefix(length: Int, width: Int, encoding: Encoding): ByteArray {
         val digitString = length.toString().padStart(width, '0')
         return when (encoding) {
             Encoding.ASCII -> Ascii.encode(digitString)
+            Encoding.ASCII_HEX -> {
+                val hex = "%0${width}X".format(length)
+                require(hex.length == width) {
+                    "ASCII_HEX prefix overflow: length $length needs more than $width hex chars"
+                }
+                hex.toByteArray(Charsets.US_ASCII)
+            }
             Encoding.BCD -> {
                 // For LLVAR (width=2) BCD packs into 1 byte directly.
                 // For LLLVAR (width=3) we left-pad to 4 digits so the output

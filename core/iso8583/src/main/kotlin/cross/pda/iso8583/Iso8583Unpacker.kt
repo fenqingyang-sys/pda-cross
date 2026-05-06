@@ -110,6 +110,9 @@ object Iso8583Unpacker {
             Encoding.BINARY -> throw IllegalArgumentException(
                 "MTI encoding BINARY is not supported; use BCD or ASCII"
             )
+            Encoding.ASCII_HEX -> throw IllegalArgumentException(
+                "MTI encoding ASCII_HEX is not supported; use BCD or ASCII"
+            )
         }
 
     // --------------------------------------------------------------------
@@ -166,24 +169,28 @@ object Iso8583Unpacker {
         Encoding.BCD -> 1      // 2 BCD digits in 1 byte
         Encoding.ASCII -> 2    // 2 ASCII digits in 2 bytes
         Encoding.BINARY -> 1   // 1 raw byte, 0..255
+        Encoding.ASCII_HEX -> 2 // 2 ASCII hex chars (1 byte per nibble), 0..0xFF
     }
 
     private fun lllvarWireBytes(enc: Encoding): Int = when (enc) {
         Encoding.BCD -> 2      // 4 BCD digits in 2 bytes (leading zero)
         Encoding.ASCII -> 3    // 3 ASCII digits in 3 bytes
         Encoding.BINARY -> 2   // 2 raw bytes big-endian, 0..65535
+        Encoding.ASCII_HEX -> 3 // 3 ASCII hex chars, 0..0xFFF
     }
 
     private fun llllvarWireBytes(enc: Encoding): Int = when (enc) {
         Encoding.BCD -> 2      // 4 BCD digits in 2 bytes (digit string is already even-width; no nibble padding)
         Encoding.ASCII -> 4    // 4 ASCII digits in 4 bytes
         Encoding.BINARY -> 2   // 2 raw bytes big-endian, 0..65535 (covers 9999 max with margin)
+        Encoding.ASCII_HEX -> 4 // 4 ASCII hex chars, 0..0xFFFF
     }
 
     private fun lllllvarWireBytes(enc: Encoding): Int = when (enc) {
         Encoding.BCD -> 3      // 6 BCD digits in 3 bytes (leading zero nibble)
         Encoding.ASCII -> 5    // 5 ASCII digits in 5 bytes
         Encoding.BINARY -> 3   // 3 raw bytes big-endian, 0..16777215 (covers 99999 max with margin)
+        Encoding.ASCII_HEX -> 5 // 5 ASCII hex chars, 0..0xFFFFF
     }
 
     /**
@@ -232,6 +239,20 @@ object Iso8583Unpacker {
                     v = (v shl 8) or (slice[i].toInt() and 0xFF)
                 }
                 v.toString()
+            }
+            Encoding.ASCII_HEX -> {
+                // PDA NacFmt mode 1: `wireBytes` ASCII hex characters,
+                // one character per nibble. Accept upper- or lower-case.
+                val chars = CharArray(wireBytes)
+                for (i in 0 until wireBytes) {
+                    val v = slice[i].toInt() and 0xFF
+                    val isHex = v in 0x30..0x39 || v in 0x41..0x46 || v in 0x61..0x66
+                    require(isHex) {
+                        "bit $bit: ASCII_HEX length byte at index $i is not a hex digit: 0x%02X".format(v)
+                    }
+                    chars[i] = v.toChar()
+                }
+                Integer.parseInt(String(chars), 16).toString()
             }
         }
         val value = lengthStr.toInt()
@@ -295,6 +316,7 @@ object Iso8583Unpacker {
                 Encoding.BINARY -> throw IllegalArgumentException(
                     "bit $bit: BINARY data encoding is invalid for ${spec.dataType}"
                 )
+                Encoding.ASCII_HEX -> error("unreachable: ASCII_HEX ruled out by BitSpec.init")
             }
 
             DataType.A, DataType.AN, DataType.ANS -> when (spec.dataEncoding) {
@@ -307,6 +329,7 @@ object Iso8583Unpacker {
                 Encoding.BCD, Encoding.BINARY -> throw IllegalArgumentException(
                     "bit $bit: data encoding ${spec.dataEncoding} is invalid for ${spec.dataType}"
                 )
+                Encoding.ASCII_HEX -> error("unreachable: ASCII_HEX ruled out by BitSpec.init")
             }
 
             DataType.B -> when (spec.dataEncoding) {

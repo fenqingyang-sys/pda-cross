@@ -54,9 +54,15 @@ enum class Alignment { AUTO, LEFT, RIGHT }
  * prefix (for LLVAR/LLLVAR).
  *
  * `BCD` packs two decimal digits per byte; `ASCII` is one character
- * per byte; `BINARY` is raw bytes.
+ * per byte; `BINARY` is raw bytes; `ASCII_HEX` renders a value as
+ * uppercase ASCII hex characters, one nibble per character.
+ *
+ * `ASCII_HEX` is only valid as a `lengthEncoding` (it mirrors PDA's
+ * `NacFmt mode 1` length-prefix layout — e.g. LLVAR=2 chars, LLLVAR=3
+ * chars, LLLLVAR=4 chars, LLLLLVAR=5 chars). Using it as a
+ * `dataEncoding` is rejected by [BitSpec].
  */
-enum class Encoding { ASCII, BCD, BINARY }
+enum class Encoding { ASCII, BCD, BINARY, ASCII_HEX }
 
 /**
  * Per-bit encoding spec.
@@ -94,6 +100,12 @@ data class BitSpec(
             require(dataType == DataType.B) {
                 "BINARY encoding only valid for DataType.B, got $dataType"
             }
+        }
+        // ASCII_HEX is a length-prefix-only encoding (PDA NacFmt mode 1);
+        // it is never a payload encoding because the natural payload form
+        // for every DataType already has a defined wire encoding.
+        require(dataEncoding != Encoding.ASCII_HEX) {
+            "ASCII_HEX is only valid as a lengthEncoding, not a dataEncoding"
         }
         // BINARY length encoding widths (big-endian raw bytes):
         //   LLVAR    -> 1 byte  (0..255)
