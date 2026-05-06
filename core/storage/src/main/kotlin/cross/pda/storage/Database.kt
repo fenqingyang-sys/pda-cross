@@ -60,6 +60,7 @@ class Database internal constructor(val connection: Connection) : AutoCloseable 
         fun open(path: Path): Database {
             val url = "jdbc:sqlite:${path.toAbsolutePath()}"
             val conn = DriverManager.getConnection(url)
+            enableForeignKeys(conn)
             Schema.bootstrap(conn)
             return Database(conn)
         }
@@ -67,8 +68,23 @@ class Database internal constructor(val connection: Connection) : AutoCloseable 
         /** Open a fresh in-memory SQLite DB. Useful for tests. */
         fun inMemory(): Database {
             val conn = DriverManager.getConnection("jdbc:sqlite::memory:")
+            enableForeignKeys(conn)
             Schema.bootstrap(conn)
             return Database(conn)
+        }
+
+        /**
+         * SQLite ships with `foreign_keys` OFF by default and requires
+         * the `PRAGMA foreign_keys = ON` per connection (the setting is
+         * not persisted in the file). The V11 template tables declare
+         * `FOREIGN KEY (func_id) REFERENCES t_template_func ON DELETE
+         * CASCADE`; without this PRAGMA, deleting a `t_template_func`
+         * row would orphan its `t_template_param` rows. PRAGMA must run
+         * before [Schema.bootstrap] so the bootstrap-side DDL still
+         * sees an unenforced FK during the IF NOT EXISTS check.
+         */
+        private fun enableForeignKeys(conn: java.sql.Connection) {
+            conn.createStatement().use { it.execute("PRAGMA foreign_keys = ON") }
         }
     }
 }
