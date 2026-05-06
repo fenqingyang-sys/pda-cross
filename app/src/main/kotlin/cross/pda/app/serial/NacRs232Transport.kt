@@ -107,7 +107,13 @@ class NacRs232Transport(
 
     private suspend fun drainFrames(buffer: ArrayDeque<Byte>) {
         while (true) {
-            val expected = peekFrameLength(buffer) ?: return
+            val expected = peekFrameLength(buffer)
+            // PEEK_RESYNC means a noise byte was dropped; loop again so
+            // the framer re-evaluates the now-shorter buffer.
+            if (expected == PEEK_RESYNC) continue
+            // null means the buffer hasn't received enough bytes yet to
+            // even know how big the next frame is.
+            if (expected == null) return
             if (buffer.size < expected) return
             val frameBytes = ByteArray(expected) { buffer.removeFirst() }
             val payload = try {
@@ -173,19 +179,31 @@ class NacRs232Transport(
 
     /**
      * Drop a single noise byte from the front of [buffer] and report
-     * the resync to the caller. Returns `null` so the outer loop
-     * re-evaluates the (now shorter) buffer on the next iteration.
+     * the resync to the caller. Returns [PEEK_RESYNC] so the outer
+     * loop re-evaluates the (now shorter) buffer on the next iteration
+     * instead of waiting for more bytes (which would never come for a
+     * sequence of all-noise input — `null` means "need more bytes",
+     * but here we want "retry immediately").
      *
      * Only used for BCD/ASCII length prefixes — BINARY can encode any
      * byte pattern as a valid length, so noise resync is not possible
      * there.
      */
-    private fun resyncOnNoise(buffer: ArrayDeque<Byte>): Int? {
+    private fun resyncOnNoise(buffer: ArrayDeque<Byte>): Int {
         if (buffer.isNotEmpty()) {
             val dropped = buffer.removeFirst()
             onError("RS232 resync: dropped noise byte 0x${"%02X".format(dropped)}")
         }
-        return null
+        return PEEK_RESYNC
+    }
+
+    private companion object {
+        /**
+         * Sentinel returned from [peekFrameLength] when a noise byte
+         * was just dropped — distinguishes "retry the loop now" from
+         * the `null` case ("need more bytes from the wire").
+         */
+        const val PEEK_RESYNC = -1
     }
 
     private fun bcdLen(b0: Int, b1: Int): Int? {
@@ -210,7 +228,9 @@ class NacRs232Transport(
             bytes.forEach { b -> it.addLast(b) }
         }
         while (true) {
-            val expected = peekFrameLength(buffer) ?: return
+            val expected = peekFrameLength(buffer)
+            if (expected == PEEK_RESYNC) continue
+            if (expected == null) return
             if (buffer.size < expected) return
             val frameBytes = ByteArray(expected) { buffer.removeFirst() }
             val payload = try {
