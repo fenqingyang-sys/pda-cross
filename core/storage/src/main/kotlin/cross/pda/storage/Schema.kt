@@ -6,11 +6,14 @@ import java.sql.Connection
  * SQLite schema for the PDA-compatible backing store.
  *
  * Column names come from the decrypted Windows PDA `pda.db`
- * (24 user tables, 32k rows). Types are intentionally
- * unconstrained — `INTEGER` / `TEXT`, no primary keys, no
- * NOT NULLs — so that raw `.dmp` imports cannot fail from
- * schema mismatches. Editor-level integrity is enforced in
- * the Kotlin DAOs, not the database.
+ * (originally 24 user tables, 32k rows; pda-cross keeps the
+ * subset still in use by V11 plus 2 V11-introduced template
+ * tables). Types are intentionally unconstrained — `INTEGER`
+ * / `TEXT`, no primary keys, no NOT NULLs — so that raw
+ * `.dmp` imports cannot fail from schema mismatches. Editor-
+ * level integrity is enforced in the Kotlin DAOs, not the
+ * database, except for the V11 template tables which use
+ * proper PK / FK constraints (no `.dmp` import path).
  */
 internal object Schema {
 
@@ -219,7 +222,7 @@ internal object Schema {
         )
         """.trimIndent(),
 
-        // ---- additional real-DB user tables (15) -----------------------
+        // ---- additional real-DB user tables ---------------------------
 
         // AC key per PAN.
         """
@@ -231,114 +234,12 @@ internal object Schema {
         )
         """.trimIndent(),
 
-        // AC master derivation key per PAN.
-        """
-        CREATE TABLE IF NOT EXISTS t_acmdk (
-            pan     TEXT,
-            type    INTEGER,
-            mdk     TEXT,
-            comment TEXT
-        )
-        """.trimIndent(),
-
-        // AID dictionary (terminal application configuration).
-        """
-        CREATE TABLE IF NOT EXISTS t_aidinfo (
-            AID             TEXT,
-            AppName         TEXT,
-            SelFlag         INTEGER,
-            Priority        INTEGER,
-            TargetPer       INTEGER,
-            MaxTargetPer    INTEGER,
-            FloorLimitCheck INTEGER,
-            RandTransSel    INTEGER,
-            VelocityCheck   INTEGER,
-            FloorLimit      INTEGER,
-            Threshold       INTEGER,
-            TACDenial       TEXT,
-            TACOnline       TEXT,
-            TACDefault      TEXT,
-            AcquierId       TEXT,
-            dDOL            TEXT,
-            tDOL            TEXT,
-            AppVer          TEXT,
-            RiskManData     TEXT,
-            OnlinePIN       INTEGER
-        )
-        """.trimIndent(),
-
-        // Singleton row of basic terminal info.
-        """
-        CREATE TABLE IF NOT EXISTS t_basicinfo (
-            defparam   INTEGER,
-            license    TEXT,
-            instdate   TEXT,
-            recenttime TEXT,
-            sntphost   TEXT
-        )
-        """.trimIndent(),
-
-        // CA public keys per (rid, keyidx).
-        """
-        CREATE TABLE IF NOT EXISTS t_capkinfo (
-            rid      TEXT,
-            keyidx   TEXT,
-            hashid   TEXT,
-            algoid   TEXT,
-            exponent TEXT,
-            expdate  TEXT,
-            modul    TEXT,
-            checksum TEXT
-        )
-        """.trimIndent(),
-
         // Default ARQC factor template (seed for new profiles).
         """
         CREATE TABLE IF NOT EXISTS t_def_arqc_factor (
             item  TEXT,
             value TEXT,
             type  INTEGER
-        )
-        """.trimIndent(),
-
-        // Default bit-data template (seed for new datasets).
-        """
-        CREATE TABLE IF NOT EXISTS t_defbitdata (
-            bitno   INTEGER,
-            genrule INTEGER,
-            bitdata TEXT
-        )
-        """.trimIndent(),
-
-        // Default ISO8583 field template (seed for new profiles).
-        """
-        CREATE TABLE IF NOT EXISTS t_defiso8583 (
-            paramid  INTEGER,
-            bitno    INTEGER,
-            datatype INTEGER,
-            lenattr  INTEGER,
-            maxlen   INTEGER,
-            name     TEXT
-        )
-        """.trimIndent(),
-
-        // ICC log extension info — multi-row notes per (type, command).
-        """
-        CREATE TABLE IF NOT EXISTS t_iccextinfo (
-            type    INTEGER,
-            command TEXT,
-            sno     INTEGER,
-            info    TEXT
-        )
-        """.trimIndent(),
-
-        // ICC log command dictionary.
-        """
-        CREATE TABLE IF NOT EXISTS t_iccinfo (
-            type    INTEGER,
-            command TEXT,
-            alias   TEXT,
-            name    TEXT
         )
         """.trimIndent(),
 
@@ -352,19 +253,13 @@ internal object Schema {
         )
         """.trimIndent(),
 
-        // ICC SW1/SW2 status code dictionary.
+        // ICC SW1/SW2 status code dictionary. V11 reads via
+        //   SELECT info FROM t_iccstatus WHERE upper(status)=upper(?)
+        // so the descriptive column is `info` (renamed from V10's `comment`).
         """
         CREATE TABLE IF NOT EXISTS t_iccstatus (
-            status  TEXT,
-            comment TEXT
-        )
-        """.trimIndent(),
-
-        // Page id → human label map.
-        """
-        CREATE TABLE IF NOT EXISTS t_pages (
-            id   INTEGER,
-            name TEXT
+            status TEXT,
+            info   TEXT
         )
         """.trimIndent(),
 
@@ -379,13 +274,34 @@ internal object Schema {
         )
         """.trimIndent(),
 
-        // Plugin parameters per (name, param).
+        // Template function registry — V11 introduces a per-paramid template
+        // system that maps to one or more `func_code` entries. DAOs land in
+        // F30/F31; schema must precede them so other agents can build in
+        // parallel without racing on Schema.kt.
         """
-        CREATE TABLE IF NOT EXISTS t_plugin_param (
-            name  TEXT,
-            param TEXT,
-            data  TEXT
+        CREATE TABLE IF NOT EXISTS t_template_func (
+            func_id   INTEGER PRIMARY KEY AUTOINCREMENT,
+            paramid   INTEGER NOT NULL,
+            func_code TEXT    NOT NULL
         )
         """.trimIndent(),
+
+        // Index lookup by paramid (most queries filter by current profile).
+        "CREATE INDEX IF NOT EXISTS idx_template_func_paramid ON t_template_func(paramid)",
+
+        // Per-(paramid, func) named values; FK CASCADE keeps params consistent
+        // when a func row is removed.
+        """
+        CREATE TABLE IF NOT EXISTS t_template_param (
+            paramid   INTEGER NOT NULL,
+            func_id   INTEGER NOT NULL,
+            name      TEXT    NOT NULL,
+            value     TEXT,
+            PRIMARY KEY (paramid, func_id, name),
+            FOREIGN KEY (func_id) REFERENCES t_template_func(func_id) ON DELETE CASCADE
+        )
+        """.trimIndent(),
+
+        "CREATE INDEX IF NOT EXISTS idx_template_param_paramid ON t_template_param(paramid)",
     )
 }

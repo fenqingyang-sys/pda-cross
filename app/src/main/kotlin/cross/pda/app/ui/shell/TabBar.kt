@@ -21,14 +21,12 @@ import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Cable
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -180,7 +178,6 @@ private fun Tab.icon(): ImageVector = when (this) {
     Tab.Bitmap -> Icons.Outlined.GridOn
     Tab.Icc -> Icons.Outlined.CreditCard
     Tab.SerMon -> Icons.Outlined.Terminal
-    Tab.EmvFlow -> Icons.Outlined.Tune
     Tab.EmvTLV -> Icons.Outlined.AccountTree
 }
 
@@ -199,7 +196,6 @@ fun Tab.hint(): String = when (this) {
     Tab.Bitmap -> "ISO 8583 bitmap"
     Tab.Icc -> "Smart card APDU"
     Tab.SerMon -> "Serial port monitor"
-    Tab.EmvFlow -> "EMV transaction flow"
     Tab.EmvTLV -> "BER-TLV parser"
 }
 
