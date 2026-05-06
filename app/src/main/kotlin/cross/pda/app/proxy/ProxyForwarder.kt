@@ -119,8 +119,16 @@ sealed interface ProxyEvent {
  */
 class ProxyForwarder(private val config: ProxyConfig) {
 
+    /**
+     * Small replay buffer (64) so a UI subscriber that attaches a beat
+     * after [start] still sees [ProxyEvent.Listening] / early
+     * [ProxyEvent.ClientConnected]; same trick the integration test
+     * uses to avoid a subscribe-vs-emit race. 64 is one warm minute of
+     * typical wire log volume — beyond that the oldest events drop,
+     * which matches the wire-log "live tail" UX.
+     */
     private val _events = MutableSharedFlow<ProxyEvent>(
-        replay = 0,
+        replay = 64,
         extraBufferCapacity = 256,
     )
 
