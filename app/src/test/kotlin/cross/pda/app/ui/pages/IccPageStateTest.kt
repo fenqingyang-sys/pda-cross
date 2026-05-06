@@ -3,17 +3,12 @@ package cross.pda.app.ui.pages
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 
 /**
  * Pure-logic tests for the Icc tab's state object. No Compose runtime is
  * involved — the Composable simply forwards UI input to [IccPageState] and
  * renders the resulting structures.
- *
- * After the V11 alignment cut (D3) the Icc tab no longer surfaces the APDU
- * Execute/Reset/Close/Load-Reader simulators — V11 keeps a single
- * `commPort` selector and a `Setup → IccLogInfoDialog` trigger. The
- * catalogue + PdaHelper frame builder + hex helpers stay because they are
- * still consumed by the dropdown and by future real-device wiring.
  *
  * The frame-builder vectors below are pinned against the wire bytes the legacy
  * `IccIsoCommand @ PDA.exe 0x0043c550` would produce, as documented in
@@ -77,6 +72,28 @@ class IccPageStateTest : StringSpec({
         IccPageState.lookupCommand("   ", IccPageState.CatalogueType.Pboc) shouldBe null
     }
 
+    // ─── SW1 SW2 lookup ──────────────────────────────────────────────────────
+
+    "9000 maps to success" {
+        IccPageState.statusComment("9000") shouldContain "success"
+    }
+
+    "61xx wildcard expands to byte count" {
+        IccPageState.statusComment("611A") shouldContain "26 bytes still available"
+    }
+
+    "6Cxx wildcard tells exact length" {
+        IccPageState.statusComment("6C20") shouldContain "exact length=20"
+    }
+
+    "63Cx wildcard surfaces auth counter" {
+        IccPageState.statusComment("63C2") shouldContain "counter=2"
+    }
+
+    "blank SW returns empty comment" {
+        IccPageState.statusComment("") shouldBe ""
+    }
+
     // ─── Hex helpers ─────────────────────────────────────────────────────────
 
     "cleanHex strips spaces and uppercases" {
@@ -137,5 +154,123 @@ class IccPageStateTest : StringSpec({
         var expect = 0
         for (i in 1..frame.wire.size - 2) expect = expect xor frame.wire[i].toInt()
         (expect and 0xFF) shouldBe (frame.wire.last().toInt() and 0xFF)
+    }
+
+    // ─── Execute simulator ──────────────────────────────────────────────────
+
+    "simulateExecute rejects 6-char command" {
+        val r = IccPageState.simulateExecute(
+            commandHex = "002000", // 6 chars — 3 bytes, not 4
+            leHex = "00",
+            inDataHex = "",
+            readerHex = "00",
+            autoGet = true,
+        )
+        r.ok shouldBe false
+        r.log shouldContain "Invalid command"
+    }
+
+    "simulateExecute rejects odd in-data" {
+        val r = IccPageState.simulateExecute(
+            commandHex = "00200000",
+            leHex = "00",
+            inDataHex = "ABC",
+            readerHex = "00",
+            autoGet = true,
+        )
+        r.ok shouldBe false
+        r.log shouldContain "Invalid in data"
+    }
+
+    "simulateExecute treats Le=00 as 0x100" {
+        val r = IccPageState.simulateExecute(
+            commandHex = "00200000",
+            leHex = "00",
+            inDataHex = "",
+            readerHex = "00",
+            autoGet = true,
+        )
+        r.ok shouldBe true
+        r.log shouldContain "Le=00"
+    }
+
+    "simulateExecute rejects Le >0x7D0" {
+        val r = IccPageState.simulateExecute(
+            commandHex = "00200000",
+            leHex = "FFFF",
+            inDataHex = "",
+            readerHex = "00",
+            autoGet = true,
+        )
+        r.ok shouldBe false
+        r.log shouldContain "Le too large"
+    }
+
+    "simulateExecute Verify PIN returns 63C2 (counter=2)" {
+        val r = IccPageState.simulateExecute(
+            commandHex = "00200000",
+            leHex = "00",
+            inDataHex = "",
+            readerHex = "00",
+            autoGet = true,
+        )
+        r.ok shouldBe true
+        r.sw shouldBe "63C2"
+        r.outLen shouldBe 0
+    }
+
+    "simulateExecute SELECT returns 9000 with FCI bytes" {
+        val r = IccPageState.simulateExecute(
+            commandHex = "00A40400",
+            leHex = "00",
+            inDataHex = "325041592E5359532E444446303141",
+            readerHex = "00",
+            autoGet = true,
+        )
+        r.ok shouldBe true
+        r.sw shouldBe "9000"
+        r.outLen shouldBe 24
+    }
+
+    // ─── Reset / Close / Load Reader simulators ──────────────────────────────
+
+    "simulateReset fails when port is -1 with the legacy error string" {
+        val r = IccPageState.simulateReset(readerHex = "00", port = "-1", autoGet = true)
+        r.ok shouldBe false
+        r.log shouldContain "RS232 Port Was NOT Set"
+    }
+
+    "simulateReset for ICC slot returns ATR and ICCAUTORESP if autoGet on" {
+        val r = IccPageState.simulateReset(readerHex = "00", port = "COM1", autoGet = true)
+        r.ok shouldBe true
+        r.atrHex shouldContain "3B 6E 00 00"
+        r.log shouldContain "ICCAUTORESP"
+    }
+
+    "simulateReset for PICC slot uses FUNC=0A and reports UID" {
+        val r = IccPageState.simulateReset(readerHex = "FF", port = "USB", autoGet = false)
+        r.ok shouldBe true
+        r.atrHex shouldContain "04 11 22 33"
+        r.log shouldContain "FUNC=0A"
+    }
+
+    "simulateClose for PICC reports PICC module closed" {
+        val r = IccPageState.simulateClose(readerHex = "FF")
+        r.ok shouldBe true
+        r.log shouldContain "PICC module closed!"
+    }
+
+    "simulateClose for ICC slot reports the slot number" {
+        val r = IccPageState.simulateClose(readerHex = "01")
+        r.log shouldContain "ICC in slot #01 closed!"
+    }
+
+    "simulateLoadReader lists the four PdaHelper artefacts" {
+        val r = IccPageState.simulateLoadReader()
+        r.ok shouldBe true
+        r.log shouldContain "PdaHelperPxx.bin"
+        r.log shouldContain "PdaHelperSxx.bin"
+        r.log shouldContain "PdaHelperSxx_sig.bin"
+        r.log shouldContain "PdaHelper.c"
     }
 })
