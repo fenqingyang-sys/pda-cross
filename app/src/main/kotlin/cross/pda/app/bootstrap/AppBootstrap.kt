@@ -7,6 +7,8 @@ import cross.pda.storage.EmvTagDao
 import cross.pda.storage.EmvTagSeed
 import cross.pda.storage.IccLogInfoDao
 import cross.pda.storage.IccLogInfoSeed
+import cross.pda.storage.IccStatusDao
+import cross.pda.storage.IccStatusSeed
 import cross.pda.storage.SysParamDao
 import java.io.InputStream
 import java.nio.file.Files
@@ -126,6 +128,18 @@ class AppBootstrap(
         }
 
         log(LogLevel.INFO, "Bootstrap: seeded $iccLogSeeded ICC log rows into t_iccloginfo.")
+
+        // B5: IccStatus seed — EMV SW1SW2 dictionary (25 rows, idempotent).
+        // Uses [IccStatusSeed.seedIfEmpty]'s built-in count() guard so a
+        // re-run on a populated table is a no-op.
+        val iccStatusSeeded = try {
+            IccStatusSeed.seedIfEmpty(IccStatusDao(database))
+        } catch (t: Throwable) {
+            log(LogLevel.ERROR, "Bootstrap: ICC status seed failed: ${t.message}")
+            return BootstrapResult.ERROR
+        }
+
+        log(LogLevel.INFO, "Bootstrap: seeded $iccStatusSeeded ICC status rows into t_iccstatus.")
         return BootstrapResult.IMPORTED
     }
 

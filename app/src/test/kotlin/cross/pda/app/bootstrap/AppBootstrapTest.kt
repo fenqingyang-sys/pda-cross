@@ -4,6 +4,8 @@ import cross.pda.app.logs.LogLevel
 import cross.pda.storage.Database
 import cross.pda.storage.EmvTagDao
 import cross.pda.storage.IccLogInfoDao
+import cross.pda.storage.IccStatusDao
+import cross.pda.storage.IccStatusSeed
 import cross.pda.storage.SysParamDao
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveAtLeastSize
@@ -37,7 +39,30 @@ class AppBootstrapTest : StringSpec({
             SysParamDao(db).listAll() shouldHaveAtLeastSize 1
             EmvTagDao(db).count() shouldBe 331
             IccLogInfoDao(db).count() shouldBe 35
+            // B5: IccStatus EMV SW1SW2 codes seeded on first launch.
+            IccStatusDao(db).count() shouldBe IccStatusSeed.DEFAULT_ROWS.size
             captured.any { it.first == LogLevel.INFO } shouldBe true
+        }
+    }
+
+    "runIfNeeded is idempotent for IccStatus seed (re-run keeps row count stable)" {
+        Database.inMemory().use { db ->
+            val captured = mutableListOf<Pair<LogLevel, String>>()
+            val bootstrap = AppBootstrap(
+                database = db,
+                dmpResource = { ByteArrayInputStream(readDmpResource()) },
+                log = { lvl, msg -> captured += lvl to msg },
+            )
+
+            // Run twice — IccStatus rows must NOT duplicate on the second pass.
+            bootstrap.runIfNeeded() shouldBe BootstrapResult.IMPORTED
+            val firstCount = IccStatusDao(db).count()
+            firstCount shouldBe IccStatusSeed.DEFAULT_ROWS.size
+
+            // Second invocation hits the SKIPPED branch (sysparam non-empty)
+            // so the seeder does NOT run again — count stays at 25.
+            bootstrap.runIfNeeded() shouldBe BootstrapResult.SKIPPED
+            IccStatusDao(db).count() shouldBe firstCount
         }
     }
 
