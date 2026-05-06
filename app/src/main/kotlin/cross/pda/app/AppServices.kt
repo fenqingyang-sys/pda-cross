@@ -1,5 +1,6 @@
 package cross.pda.app
 
+import cross.pda.app.bootstrap.PdaCliConfig
 import cross.pda.app.nac.NacServerController
 import cross.pda.storage.AcKeyDao
 import cross.pda.storage.AppSettingDao
@@ -29,7 +30,15 @@ import cross.pda.storage.SysParamDao
  * and previews can supply an in-memory [Database] without touching
  * `~/Library/Application Support/pda-cross/pda.db`.
  */
-class AppServices(val database: Database) : AutoCloseable {
+class AppServices(
+    val database: Database,
+    /**
+     * Parsed CLI config from `main(args)`. Defaults to an all-empty
+     * config so existing test factories that pass only a [Database] keep
+     * working unchanged.
+     */
+    val cli: PdaCliConfig = PdaCliConfig(),
+) : AutoCloseable {
 
     val sysParamDao: SysParamDao get() = SysParamDao(database)
     val appSettingDao: AppSettingDao get() = AppSettingDao(database)

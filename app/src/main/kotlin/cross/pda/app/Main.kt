@@ -10,10 +10,32 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import cross.pda.app.bootstrap.AppBootstrap
+import cross.pda.app.bootstrap.PdaCliConfig
 import cross.pda.app.logs.LogLevel
 import cross.pda.storage.Database
+import kotlin.system.exitProcess
 
-fun main() {
+private const val PDA_CROSS_VERSION = "0.1.0"
+
+fun main(args: Array<String>) {
+    // Parse V11-aligned CLI args (-func/-template/-ip/-port/-com/-baudrate/
+    // -start/-help/-version). Unknown flags fail fast with a USAGE banner.
+    val cli: PdaCliConfig = try {
+        PdaCliConfig.parse(args)
+    } catch (ex: IllegalArgumentException) {
+        System.err.println(ex.message)
+        exitProcess(2)
+    }
+
+    if (cli.help) {
+        println(PdaCliConfig.USAGE)
+        exitProcess(0)
+    }
+    if (cli.version) {
+        println("pda-cross $PDA_CROSS_VERSION")
+        exitProcess(0)
+    }
+
     // Open the user-data SQLite DB once and keep it alive for the entire
     // UI lifetime. Bootstrap (first-launch BMI.dmp import + EMV/ICC seed
     // tables) runs against this same connection — see AppBootstrap.
@@ -45,7 +67,7 @@ fun main() {
         println("[ERROR] Bootstrap pre-UI step failed: ${t.message}")
     }
 
-    val services = AppServices(database)
+    val services = AppServices(database, cli)
 
     try {
         application {
