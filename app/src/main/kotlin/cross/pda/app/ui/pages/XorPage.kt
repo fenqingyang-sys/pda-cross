@@ -50,8 +50,15 @@ import cross.pda.app.ui.theme.pdaColors
 import cross.pda.app.ui.theme.pdaFonts
 
 /**
- * Xor / SM2 / RSA / LRC / Not / Base64 / Hash / ASCII↔BCD utilities tab —
- * `xor.jsx :: XorScreen` translated to Compose.
+ * Logic / LRC / ASCII↔BCD utilities tab. Hosts the V11 LogicPage 6-op set
+ * (XOR / AND / OR / NOT / LSHIFT / RSHIFT) plus the legacy LRC helper
+ * - real algorithm wiring lives in [XorPageState] which delegates to
+ *   `:core:codec` ([Logic], [Lrc]).
+ *
+ * The V10 stub ops (SM2 / RSA / Hash / Base64) are removed
+ * (`→ 02_DELETION_CHECKLIST.md §1.2`); their real implementations are
+ * scheduled for the dedicated DesPage / future HashPage / Base64Page
+ * surfaces, not this tab.
  *
  * Layout:
  *  * Toolbar with Hex/ASCII view selector.
@@ -60,11 +67,6 @@ import cross.pda.app.ui.theme.pdaFonts
  *      - Left: stacked Data 1 / Data 2 panes.
  *      - Right: Result (highlighted), then ASCII / arrow row / BCD.
  *  * Footer: Top most + Key value (Hex) + Style + Load Param / Help / Exit.
- *
- * The XOR operation is implemented inline (byte-wise hex XOR); ASCII↔BCD
- * arrows convert character codes. Other ops only stub their result string —
- * real crypto/codec wiring lives in `:core:crypto` / `:core:codec` and will
- * be hooked up in a later pass.
  */
 @Composable
 fun XorPage(onLog: (LogLevel, String) -> Unit) {
@@ -75,59 +77,31 @@ fun XorPage(onLog: (LogLevel, String) -> Unit) {
     var result by remember { mutableStateOf("") }
     var ascii by remember { mutableStateOf("") }
     var bcd by remember { mutableStateOf("") }
-    var op by remember { mutableStateOf("xor") }
+    var op by remember { mutableStateOf(XorPageState.Op.XOR.id) }
     var keyHex by remember { mutableStateOf("") }
     var topMost by remember { mutableStateOf(false) }
     var style by remember { mutableStateOf("Olive") }
     var dataView by remember { mutableStateOf("hex") }
 
-    val ops = listOf(
-        OpDef("sm2", "SM2", "sign / verify · GM/T 0003"),
-        OpDef("rsa", "Rsa", "sign / verify · PKCS#1"),
-        OpDef("lrc", "LRC", "longitudinal redundancy"),
-        OpDef("xor", "Xor", "D1 ⊕ D2"),
-        OpDef("not", "Not", "bitwise complement"),
-        OpDef("b64", "Base64", "encode / decode"),
-        OpDef("hash", "Hash", "SHA-256 · SM3 · MD5"),
-    )
-    val activeOp = ops.firstOrNull { it.id == op } ?: ops.first()
+    val activeOp = XorPageState.lookupOp(op) ?: XorPageState.Op.XOR
 
-    val d1Label = if (op == "sm2" || op == "rsa") "Modul (N)" else "Operand A"
-    val d2Label = if (op == "sm2" || op == "rsa") "Exponent (D/E)" else "Operand B"
+    val d1Label = "Operand A"
+    val d2Label = when (activeOp.needsB) {
+        XorPageState.InputB.HEX -> "Operand B"
+        XorPageState.InputB.SHIFT -> "Shift bits (hex)"
+        XorPageState.InputB.NONE -> "(unused)"
+    }
 
     val onRun = {
-        when (op) {
-            "xor" -> {
-                val r = xorHex(d1, d2)
-                if (r == null) {
-                    onLog(LogLevel.ERROR, "Xor: invalid hex input")
-                } else {
-                    result = r
-                    onLog(LogLevel.INFO, "Xor: ${r.take(80)}")
-                }
+        XorPageState.run(activeOp, d1, d2)
+            .onSuccess { r ->
+                result = r
+                onLog(LogLevel.INFO, "${activeOp.label}: ${r.take(80)}")
             }
-            "not" -> {
-                val r = notHex(d1)
-                if (r == null) {
-                    onLog(LogLevel.ERROR, "Not: invalid hex input")
-                } else {
-                    result = r
-                    onLog(LogLevel.INFO, "Not: ${r.take(80)}")
-                }
+            .onFailure { err ->
+                onLog(LogLevel.ERROR, "${activeOp.label}: ${err.message ?: "computation failed"}")
             }
-            "lrc" -> {
-                val r = lrcHex(d1)
-                if (r == null) {
-                    onLog(LogLevel.ERROR, "LRC: invalid hex input")
-                } else {
-                    result = r
-                    onLog(LogLevel.INFO, "LRC: $r")
-                }
-            }
-            else -> {
-                onLog(LogLevel.INFO, "${activeOp.label} not yet wired — visual stub")
-            }
-        }
+        Unit
     }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
@@ -155,7 +129,7 @@ fun XorPage(onLog: (LogLevel, String) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            ops.forEach { o ->
+            XorPageState.Op.entries.forEach { o ->
                 PdaBtn(
                     label = o.label,
                     onClick = { op = o.id },
@@ -317,8 +291,6 @@ fun XorPage(onLog: (LogLevel, String) -> Unit) {
     }
 }
 
-private data class OpDef(val id: String, val label: String, val desc: String)
-
 @Composable
 private fun DataBlock(
     modifier: Modifier,
@@ -424,44 +396,9 @@ private fun StyleDropdown(value: String, onSelect: (String) -> Unit) {
 }
 
 // ─── Compute helpers ──────────────────────────────────────────────────────
-
-private fun parseHexBytes(s: String): IntArray? {
-    val clean = s.replace(Regex("\\s+"), "")
-    if (clean.length % 2 != 0) return null
-    return try {
-        IntArray(clean.length / 2) { i ->
-            clean.substring(i * 2, i * 2 + 2).toInt(16)
-        }
-    } catch (e: NumberFormatException) {
-        null
-    }
-}
-
-private fun formatBytes(bytes: IntArray): String =
-    bytes.joinToString(" ") { "%02X".format(it) }
-
-private fun xorHex(a: String, b: String): String? {
-    val aa = parseHexBytes(a) ?: return null
-    val bb = parseHexBytes(b) ?: return null
-    val n = minOf(aa.size, bb.size)
-    if (n == 0) return ""
-    val out = IntArray(n) { aa[it] xor bb[it] }
-    return formatBytes(out)
-}
-
-private fun notHex(a: String): String? {
-    val aa = parseHexBytes(a) ?: return null
-    val out = IntArray(aa.size) { aa[it].inv() and 0xFF }
-    return formatBytes(out)
-}
-
-private fun lrcHex(a: String): String? {
-    val aa = parseHexBytes(a) ?: return null
-    if (aa.isEmpty()) return ""
-    var acc = 0
-    for (b in aa) acc = acc xor b
-    return "%02X".format(acc)
-}
+//
+// Op-level computation lives in [XorPageState] (delegating to :core:codec
+// `Logic` / `Lrc`); this file only keeps display-side helpers below.
 
 private fun bcdToAsciiOrCurrent(bcd: String, fallback: String): String {
     val clean = bcd.replace(Regex("\\s+"), "")
