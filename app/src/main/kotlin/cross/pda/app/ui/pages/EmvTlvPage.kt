@@ -53,6 +53,8 @@ import cross.pda.app.ui.components.PdaPill
 import cross.pda.app.ui.components.PdaPillKind
 import cross.pda.app.ui.components.PdaTag
 import cross.pda.app.ui.components.PdaTagKind
+import cross.pda.app.ui.dialogs.SetTlvInfoDialog
+import cross.pda.app.ui.dialogs.SetTlvInfoState
 import cross.pda.app.ui.theme.pdaColors
 import cross.pda.app.ui.theme.pdaFonts
 import cross.pda.emvtlv.TlvClass
@@ -82,13 +84,28 @@ fun EmvTlvPage(onLog: (LogLevel, String) -> Unit) {
             params = PageParamEmvTlvParams(pageParamDao),
         )
     }
-    EmvTlvPageContent(state = state, onLog = onLog)
+    var showDiyTags by remember { mutableStateOf(false) }
+    EmvTlvPageContent(
+        state = state,
+        onLog = onLog,
+        onOpenDiyTags = { showDiyTags = true },
+    )
+    if (showDiyTags) {
+        // Each open builds a fresh state so a Cancel/Close discards
+        // un-saved edits without leaking into the next session.
+        val tlvState = remember(dao) { SetTlvInfoState(dao).also { it.load() } }
+        SetTlvInfoDialog(
+            state = tlvState,
+            onClose = { showDiyTags = false },
+        )
+    }
 }
 
 @Composable
 internal fun EmvTlvPageContent(
     state: EmvTlvPageState,
     onLog: (LogLevel, String) -> Unit,
+    onOpenDiyTags: () -> Unit = {},
 ) {
     val c = pdaColors()
     var inputHex by remember { mutableStateOf("") }
@@ -145,6 +162,7 @@ internal fun EmvTlvPageContent(
                 ff = ff, onFfChange = { ff = it },
                 inter = inter, onInterChange = { inter = it },
                 specVersion = specVersion, onSpecChange = { specVersion = it },
+                onOpenDiyTags = onOpenDiyTags,
             )
         }
     }
@@ -400,6 +418,7 @@ private fun TlvControlSidebar(
     ff: Boolean, onFfChange: (Boolean) -> Unit,
     inter: Boolean, onInterChange: (Boolean) -> Unit,
     specVersion: String, onSpecChange: (String) -> Unit,
+    onOpenDiyTags: () -> Unit = {},
 ) {
     val c = pdaColors()
 
@@ -434,7 +453,7 @@ private fun TlvControlSidebar(
         Spacer(Modifier.weight(1f))
         PdaBtn(
             label = "DIY tags",
-            onClick = {},
+            onClick = onOpenDiyTags,
             size = PdaBtnSize.Small,
             modifier = Modifier.fillMaxWidth(),
             leadingIcon = {

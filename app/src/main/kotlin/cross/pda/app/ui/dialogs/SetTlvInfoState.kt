@@ -147,12 +147,39 @@ class SetTlvInfoState(private val dao: EmvTagDao) {
     /**
      * Persist the current [rows] to the DAO inside a single transaction.
      *
+     * Validation runs first; on failure, the DB is left untouched and
+     * the offending row's index/tag is named in the exception message
+     * so the dialog can surface it. Lowercase hex is normalised to
+     * uppercase before persistence (defence-in-depth — the text field
+     * already uppercases on input).
+     *
      * Strategy: full overwrite. See class kdoc for why a per-row diff
      * would corrupt the dictionary's legitimate `(tag, spec)` duplicates.
      */
     fun save() {
-        val snapshot = _rows.map(EmvTlvRow::toEmvTag)
+        val normalised = _rows.mapIndexed { idx, row -> validateAndNormalise(idx, row) }
+        // Re-anchor in-memory state so the dialog reflects the post-save shape.
+        _rows = normalised
+        val snapshot = normalised.map(EmvTlvRow::toEmvTag)
         dao.deleteAll()
         dao.saveAll(snapshot)
+    }
+
+    /**
+     * Reject empty/non-hex/odd-length tags and uppercase the rest.
+     * Throws [IllegalArgumentException] naming the row index — the
+     * dialog catches this and surfaces it inline.
+     */
+    private fun validateAndNormalise(index: Int, row: EmvTlvRow): EmvTlvRow {
+        val raw = row.tag
+        require(raw.isNotEmpty()) { "row $index: tag must not be empty" }
+        require(raw.length % 2 == 0) {
+            "row $index: tag '$raw' must have an even hex length"
+        }
+        require(raw.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+            "row $index: tag '$raw' contains non-hex characters"
+        }
+        val upper = raw.uppercase()
+        return if (upper == raw) row else row.copy(tag = upper)
     }
 }
