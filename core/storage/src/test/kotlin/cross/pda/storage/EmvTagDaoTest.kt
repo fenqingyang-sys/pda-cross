@@ -65,6 +65,27 @@ class EmvTagDaoTest : StringSpec({
         }
     }
 
+    "findByTag is case-insensitive on the tag input (V11 UPPER(tag)=UPPER(?))" {
+        // V11 SQL: WHERE UPPER(tag) = UPPER(?). The seeded dictionary
+        // uses upper-case hex tags, but a user typing `9f02` must still
+        // resolve. Mirrors D_emv_icc_diff.md §1 (#F6).
+        Database.inMemory().use { db ->
+            val dao = EmvTagDao(db)
+            dao.upsert(sample(tag = "9F02", spec = EmvSpec.GENERAL))
+            dao.findByTag("9f02").map { it.tag } shouldContainExactly listOf("9F02")
+            dao.findByTag("9F02").map { it.tag } shouldContainExactly listOf("9F02")
+            dao.findByTag("9F02".lowercase()).single().tag shouldBe "9F02"
+        }
+    }
+
+    "findByTag matches when row was inserted lowercase but queried uppercase" {
+        Database.inMemory().use { db ->
+            val dao = EmvTagDao(db)
+            dao.upsert(sample(tag = "df8301", spec = EmvSpec.PBOC_UP))
+            dao.findByTag("DF8301").single().tag shouldBe "df8301"
+        }
+    }
+
     "find returns null for a missing (tag, spec)" {
         Database.inMemory().use { db ->
             val dao = EmvTagDao(db)

@@ -37,10 +37,17 @@ class EmvTagDao(private val database: Database) {
         }
     }
 
-    /** All rows for a given tag across specs, ordered by `spec ASC`. */
+    /**
+     * All rows for a given tag across specs, ordered by `spec ASC`.
+     *
+     * Lookup is case-insensitive on the [tag] hex string to match V11's
+     * `WHERE UPPER(tag) = UPPER(?)` query (D_emv_icc_diff §1). The seed
+     * inserts upper-case hex but user input from the UI search box may
+     * be either case; both must resolve.
+     */
     fun findByTag(tag: String): List<EmvTag> = buildList {
         database.connection
-            .prepareStatement("$BASE_SELECT WHERE tag = ? ORDER BY spec ASC")
+            .prepareStatement("$BASE_SELECT WHERE UPPER(tag) = UPPER(?) ORDER BY spec ASC")
             .use { ps ->
                 ps.setString(1, tag)
                 ps.executeQuery().use { rs ->
