@@ -130,9 +130,16 @@ internal object BlockCipherEngine {
 
     // JCA spells it "PKCS5Padding" for every block size; the byte layout is
     // identical to PKCS#7 for 8- and 16-byte blocks.
+    //
+    // ANSI X9.23 and ISO 7816-4 are intentionally not mapped to JCA — JDK
+    // SunJCE has no token for them. Callers that need those schemes apply
+    // [Padding.pad] / [Padding.unpad] manually around a NO_PADDING cipher.
     private val Padding.jcaName: String
         get() = when (this) {
             Padding.PKCS7 -> "PKCS5Padding"
             Padding.NO_PADDING -> "NoPadding"
+            Padding.ANSI_X923, Padding.ISO_7816_4 -> throw IllegalArgumentException(
+                "$this is not supported by JCA — use Padding.pad/unpad with NO_PADDING",
+            )
         }
 }
