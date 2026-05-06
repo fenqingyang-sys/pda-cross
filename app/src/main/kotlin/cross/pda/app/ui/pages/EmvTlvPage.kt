@@ -53,6 +53,8 @@ import cross.pda.app.ui.components.PdaPill
 import cross.pda.app.ui.components.PdaPillKind
 import cross.pda.app.ui.components.PdaTag
 import cross.pda.app.ui.components.PdaTagKind
+import cross.pda.app.ui.dialogs.IccLogInfoDialog
+import cross.pda.app.ui.dialogs.IccLogInfoState
 import cross.pda.app.ui.dialogs.SetTlvInfoDialog
 import cross.pda.app.ui.dialogs.SetTlvInfoState
 import cross.pda.app.ui.theme.pdaColors
@@ -60,8 +62,10 @@ import cross.pda.app.ui.theme.pdaFonts
 import cross.pda.emvtlv.TlvClass
 import cross.pda.emvtlv.TlvNode
 import cross.pda.storage.Database
+import cross.pda.storage.EmvTag
 import cross.pda.storage.EmvTagDao
 import cross.pda.storage.EmvTagSeed
+import cross.pda.storage.IccLogInfoDao
 import cross.pda.storage.PageParamDao
 
 @Composable
@@ -82,13 +86,17 @@ fun EmvTlvPage(onLog: (LogLevel, String) -> Unit) {
         EmvTlvPageState(
             tagLookup = TagLookup.fromDao(dao),
             params = PageParamEmvTlvParams(pageParamDao),
+            dictionary = EmvDictionary.fromDao(dao),
         )
     }
+    val iccLogDao = remember(database) { IccLogInfoDao(database) }
     var showDiyTags by remember { mutableStateOf(false) }
+    var showSetLog by remember { mutableStateOf(false) }
     EmvTlvPageContent(
         state = state,
         onLog = onLog,
         onOpenDiyTags = { showDiyTags = true },
+        onOpenSetLog = { showSetLog = true },
     )
     if (showDiyTags) {
         // Each open builds a fresh state so a Cancel/Close discards
@@ -99,6 +107,13 @@ fun EmvTlvPage(onLog: (LogLevel, String) -> Unit) {
             onClose = { showDiyTags = false },
         )
     }
+    if (showSetLog) {
+        val logState = remember(iccLogDao) { IccLogInfoState(iccLogDao).also { it.load() } }
+        IccLogInfoDialog(
+            state = logState,
+            onClose = { showSetLog = false },
+        )
+    }
 }
 
 @Composable
@@ -106,6 +121,7 @@ internal fun EmvTlvPageContent(
     state: EmvTlvPageState,
     onLog: (LogLevel, String) -> Unit,
     onOpenDiyTags: () -> Unit = {},
+    onOpenSetLog: () -> Unit = {},
 ) {
     val c = pdaColors()
     var inputHex by remember { mutableStateOf("") }
@@ -123,7 +139,38 @@ internal fun EmvTlvPageContent(
     var interpSnapshot by remember { mutableStateOf<String?>(null) }
     var errorSnapshot by remember { mutableStateOf<String?>(null) }
 
+    // F22 / F23 wiring: the dictionary search input + the Load button.
+    // Search input drives state.searchDictionary(); Load forces a
+    // fresh DAO read so external edits (DIY dialog, .dmp import)
+    // become visible without an app restart.
+    var searchInput by remember { mutableStateOf("") }
+    var dictionaryResults by remember { mutableStateOf<List<EmvTag>?>(null) }
+
     Column(Modifier.fillMaxSize().background(c.bg)) {
+        TlvDictionaryToolbar(
+            searchInput = searchInput,
+            onSearchChange = { searchInput = it },
+            onSearch = {
+                state.setSearchQuery(searchInput)
+                dictionaryResults = state.searchDictionary()
+                onLog(
+                    LogLevel.INFO,
+                    "EmvTLV: dictionary query '$searchInput' -> ${dictionaryResults?.size ?: 0} rows",
+                )
+            },
+            onLoad = {
+                state.setSearchQuery("")
+                searchInput = ""
+                dictionaryResults = state.searchDictionary()
+                onLog(
+                    LogLevel.INFO,
+                    "EmvTLV: dictionary reloaded -> ${dictionaryResults?.size ?: 0} rows",
+                )
+            },
+            onOpenDiyTags = onOpenDiyTags,
+            onOpenSetLog = onOpenSetLog,
+        )
+
         TlvInputSection(
             inputHex = inputHex,
             onInputChange = { inputHex = it },
@@ -142,6 +189,17 @@ internal fun EmvTlvPageContent(
                 }
             },
         )
+
+        if (dictionaryResults != null) {
+            TlvDictionaryResults(
+                results = dictionaryResults!!,
+                onClear = {
+                    dictionaryResults = null
+                    searchInput = ""
+                    state.setSearchQuery("")
+                },
+            )
+        }
 
         Row(Modifier.fillMaxWidth().weight(1f)) {
             TlvDecodeColumn(
@@ -165,6 +223,170 @@ internal fun EmvTlvPageContent(
                 onOpenDiyTags = onOpenDiyTags,
             )
         }
+    }
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Top: F22/F23/F26 dictionary toolbar (Search / Load / Set Log / DIY)
+// ──────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun TlvDictionaryToolbar(
+    searchInput: String,
+    onSearchChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    onLoad: () -> Unit,
+    onOpenDiyTags: () -> Unit,
+    onOpenSetLog: () -> Unit,
+) {
+    val c = pdaColors()
+    val mono = pdaFonts().mono
+    Column(Modifier.fillMaxWidth().background(c.surface2)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "DICTIONARY",
+                fontSize = 11.5f.sp,
+                fontWeight = FontWeight.Bold,
+                color = c.ink2,
+                letterSpacing = 0.05f.sp,
+            )
+            Box(
+                Modifier
+                    .height(28.dp)
+                    .widthIn(min = 220.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .border(1.dp, c.hairlineStrong, RoundedCornerShape(6.dp))
+                    .background(c.surface)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicTextField(
+                    value = searchInput,
+                    onValueChange = onSearchChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        fontFamily = mono,
+                        fontSize = 12.sp,
+                        color = c.ink,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (searchInput.isEmpty()) {
+                    Text(
+                        text = "Tag (e.g. 9F02) or name…",
+                        fontSize = 12.sp,
+                        color = c.ink4,
+                    )
+                }
+            }
+            PdaBtn(
+                label = "Search",
+                onClick = onSearch,
+                size = PdaBtnSize.Small,
+                variant = PdaBtnVariant.Default,
+            )
+            PdaBtn(
+                label = "Load",
+                onClick = onLoad,
+                size = PdaBtnSize.Small,
+                variant = PdaBtnVariant.Default,
+            )
+            Spacer(Modifier.weight(1f))
+            PdaBtn(
+                label = "Set Log",
+                onClick = onOpenSetLog,
+                size = PdaBtnSize.Small,
+                variant = PdaBtnVariant.Default,
+            )
+            PdaBtn(
+                label = "DIY tags",
+                onClick = onOpenDiyTags,
+                size = PdaBtnSize.Small,
+                variant = PdaBtnVariant.Default,
+            )
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.hairline))
+    }
+}
+
+@Composable
+private fun TlvDictionaryResults(
+    results: List<EmvTag>,
+    onClear: () -> Unit,
+) {
+    val c = pdaColors()
+    val mono = pdaFonts().mono
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxWidth().background(c.surface)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "RESULTS",
+                fontSize = 11.5f.sp,
+                fontWeight = FontWeight.Bold,
+                color = c.ink2,
+                letterSpacing = 0.05f.sp,
+            )
+            PdaPill(text = "${results.size} rows", kind = PdaPillKind.Violet)
+            Spacer(Modifier.weight(1f))
+            PdaBtn(
+                label = "Clear",
+                onClick = onClear,
+                size = PdaBtnSize.Small,
+                variant = PdaBtnVariant.Ghost,
+            )
+        }
+        Column(
+            Modifier.fillMaxWidth()
+                .heightIn(max = 180.dp)
+                .verticalScroll(scroll)
+                .padding(horizontal = 22.dp, vertical = 4.dp),
+        ) {
+            if (results.isEmpty()) {
+                Text(
+                    "No matching dictionary entries.",
+                    fontSize = 12.sp,
+                    color = c.ink4,
+                )
+            } else {
+                results.forEach { row ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = row.tag,
+                            fontSize = 12.sp,
+                            fontFamily = mono,
+                            fontWeight = FontWeight.SemiBold,
+                            color = c.accentText,
+                            modifier = Modifier.widthIn(min = 60.dp),
+                        )
+                        Text(
+                            text = row.comment,
+                            fontSize = 12.sp,
+                            color = c.ink2,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = row.spec.name,
+                            fontSize = 11.sp,
+                            color = c.ink4,
+                            fontFamily = mono,
+                        )
+                    }
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.hairline))
     }
 }
 

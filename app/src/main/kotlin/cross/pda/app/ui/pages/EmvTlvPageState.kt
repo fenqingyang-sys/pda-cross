@@ -5,6 +5,7 @@ import cross.pda.emvtlv.TlvNode
 import cross.pda.emvtlv.TlvParser
 import cross.pda.emvtlv.engine.InterpreterRegistry
 import cross.pda.storage.EmvSpec
+import cross.pda.storage.EmvTag
 import cross.pda.storage.EmvTagDao
 
 /**
@@ -51,6 +52,40 @@ internal class InMemoryEmvTlvParams(
 }
 
 /**
+ * Read-only view of the EMV tag dictionary. Backed by [EmvTagDao] in
+ * production; tests can substitute an in-memory list. Decouples
+ * [EmvTlvPageState.searchDictionary] from the SQLite layer.
+ */
+class EmvDictionary private constructor(
+    private val all: () -> List<EmvTag>,
+    private val byTag: (String) -> List<EmvTag>,
+    private val byName: (String) -> List<EmvTag>,
+) {
+    fun listAll(): List<EmvTag> = all()
+    fun findByTag(tag: String): List<EmvTag> = byTag(tag)
+    fun searchByName(keyword: String): List<EmvTag> = byName(keyword)
+
+    companion object {
+        fun fromDao(dao: EmvTagDao): EmvDictionary = EmvDictionary(
+            all = { dao.listAll() },
+            byTag = { dao.findByTag(it) },
+            byName = { dao.searchByName(it) },
+        )
+
+        fun fromList(rows: List<EmvTag>): EmvDictionary = EmvDictionary(
+            all = { rows },
+            byTag = { needle ->
+                rows.filter { it.tag.equals(needle, ignoreCase = true) }
+            },
+            byName = { needle ->
+                if (needle.isEmpty()) rows
+                else rows.filter { it.comment.contains(needle, ignoreCase = true) }
+            },
+        )
+    }
+}
+
+/**
  * Pure-logic state for the EmvTLV analyser tab.
  *
  * The page itself is a thin Compose shell; all parsing, search and
@@ -85,6 +120,7 @@ class EmvTlvPageState(
     private val tagLookup: TagLookup,
     private val params: EmvTlvParams = InMemoryEmvTlvParams(),
     private val registry: InterpreterRegistry = InterpreterRegistry.bundled(),
+    private val dictionary: EmvDictionary = EmvDictionary.fromList(emptyList()),
 ) {
 
     var inputHex: String = ""
@@ -166,6 +202,39 @@ class EmvTlvPageState(
      * graph view can label rows without re-implementing the lookup.
      */
     fun lookupTagName(tag: String): String? = tagLookup.lookup(tag)
+
+    // ------------------------------------------------------------------
+    // Dictionary search (F22)
+    // ------------------------------------------------------------------
+
+    /**
+     * Search the EMV tag dictionary using the current [searchQuery].
+     *
+     *  - empty query → returns the full dictionary in DAO order
+     *  - hex-shaped query → exact `findByTag` lookup (matches the V11
+     *    "type a tag, get its row" workflow)
+     *  - anything else → case-insensitive substring search on the
+     *    `comment` column via [EmvTagDao.searchByName]
+     *
+     * The "hex-shaped" heuristic is `length > 0 && length is even &&
+     * all chars are hex` so legitimate name fragments like `9F` or
+     * `42abc` (mixed) still fall through to the name path. The DAO
+     * layer is responsible for case-insensitive matching.
+     */
+    fun searchDictionary(): List<EmvTag> {
+        val query = searchQuery
+        if (query.isEmpty()) return dictionary.listAll()
+        return if (looksLikeTag(query)) {
+            dictionary.findByTag(query.uppercase())
+        } else {
+            dictionary.searchByName(query)
+        }
+    }
+
+    private fun looksLikeTag(s: String): Boolean {
+        if (s.isEmpty() || s.length % 2 != 0) return false
+        return s.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+    }
 
     // ------------------------------------------------------------------
     // Parameter setters — persist immediately
