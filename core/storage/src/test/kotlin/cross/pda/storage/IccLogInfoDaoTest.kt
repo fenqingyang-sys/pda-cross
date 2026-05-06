@@ -57,13 +57,17 @@ class IccLogInfoDaoTest : StringSpec({
         }
     }
 
-    "listAll orders by (type, data, action)" {
+    "listAll orders by length(data) DESC (V11 alignment)" {
+        // V11 reads t_iccloginfo with `ORDER BY length(data) DESC` so that
+        // longer markers shadow shorter prefixes during line classification
+        // (e.g. "APDU SEND:" must beat a hypothetical "APDU"). The DAO must
+        // emit rows in descending length order.
         Database.inMemory().use { db ->
             val dao = IccLogInfoDao(db)
-            dao.upsert(sample(type = 2, data = "5357413D", action = IccLogAction.STATUS))
-            dao.upsert(sample(type = 1, data = "send", action = IccLogAction.COMMAND))
-            dao.upsert(sample(type = 1, data = "recv", action = IccLogAction.RESPONSE))
-            dao.listAll().map { it.data } shouldBe listOf("recv", "send", "5357413D")
+            dao.upsert(sample(type = 1, data = "12", action = IccLogAction.COMMAND))
+            dao.upsert(sample(type = 1, data = "12345678", action = IccLogAction.RESPONSE))
+            dao.upsert(sample(type = 1, data = "1234", action = IccLogAction.STATUS))
+            dao.listAll().map { it.data } shouldBe listOf("12345678", "1234", "12")
         }
     }
 

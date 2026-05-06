@@ -22,10 +22,20 @@ class IccLogInfoDao(private val database: Database) {
         }
     }
 
+    /**
+     * All rows, ordered by `length(data) DESC` to match V11's
+     * `SELECT type, data, action, comment FROM t_iccloginfo
+     *  ORDER BY length(data) DESC` query (reports/03 §2.2).
+     *
+     * Longest markers first means a long prefix (e.g. `APDU SEND:`)
+     * always beats a shorter sub-prefix (e.g. `APDU`) during ICC log
+     * line classification — the original V10 ASC ordering let short
+     * prefixes shadow longer rules.
+     */
     fun listAll(): List<IccLogInfo> = buildList {
         database.connection.createStatement().use { stmt ->
             stmt.executeQuery(
-                "$BASE_SELECT ORDER BY type ASC, data ASC, action ASC"
+                "$BASE_SELECT ORDER BY length(data) DESC"
             ).use { rs ->
                 while (rs.next()) add(rowOf(rs))
             }
