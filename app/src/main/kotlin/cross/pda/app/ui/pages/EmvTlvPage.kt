@@ -159,9 +159,9 @@ internal fun EmvTlvPageContent(
                 )
             },
             onLoad = {
-                state.setSearchQuery("")
+                state.reload()
                 searchInput = ""
-                dictionaryResults = state.searchDictionary()
+                dictionaryResults = state.dictionarySnapshot
                 onLog(
                     LogLevel.INFO,
                     "EmvTLV: dictionary reloaded -> ${dictionaryResults?.size ?: 0} rows",

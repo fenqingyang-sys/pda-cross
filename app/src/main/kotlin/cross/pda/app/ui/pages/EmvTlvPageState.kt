@@ -53,17 +53,21 @@ internal class InMemoryEmvTlvParams(
 
 /**
  * Read-only view of the EMV tag dictionary. Backed by [EmvTagDao] in
- * production; tests can substitute an in-memory list. Decouples
+ * production; tests can substitute an in-memory list or a custom
+ * counter via [EmvDictionary] override. Decouples
  * [EmvTlvPageState.searchDictionary] from the SQLite layer.
+ *
+ * Open class with overridable methods so tests can intercept calls
+ * (the F23 Load test asserts on listAll being invoked).
  */
-class EmvDictionary private constructor(
+open class EmvDictionary protected constructor(
     private val all: () -> List<EmvTag>,
     private val byTag: (String) -> List<EmvTag>,
     private val byName: (String) -> List<EmvTag>,
 ) {
-    fun listAll(): List<EmvTag> = all()
-    fun findByTag(tag: String): List<EmvTag> = byTag(tag)
-    fun searchByName(keyword: String): List<EmvTag> = byName(keyword)
+    open fun listAll(): List<EmvTag> = all()
+    open fun findByTag(tag: String): List<EmvTag> = byTag(tag)
+    open fun searchByName(keyword: String): List<EmvTag> = byName(keyword)
 
     companion object {
         fun fromDao(dao: EmvTagDao): EmvDictionary = EmvDictionary(
@@ -82,6 +86,17 @@ class EmvDictionary private constructor(
                 else rows.filter { it.comment.contains(needle, ignoreCase = true) }
             },
         )
+
+        /**
+         * Build a dictionary directly from three lambdas. Intended for
+         * tests that need to count or intercept calls; production code
+         * should prefer [fromDao] or [fromList].
+         */
+        fun fromLambdas(
+            listAll: () -> List<EmvTag>,
+            findByTag: (String) -> List<EmvTag>,
+            searchByName: (String) -> List<EmvTag>,
+        ): EmvDictionary = EmvDictionary(listAll, findByTag, searchByName)
     }
 }
 
@@ -133,6 +148,14 @@ class EmvTlvPageState(
         private set
 
     var searchQuery: String = ""
+        private set
+
+    /**
+     * Last snapshot returned by [reload]. Empty until [reload] runs at
+     * least once; the F22 search path reads through [searchDictionary]
+     * directly instead of caching the snapshot.
+     */
+    var dictionarySnapshot: List<EmvTag> = emptyList()
         private set
 
     /**
@@ -234,6 +257,24 @@ class EmvTlvPageState(
     private fun looksLikeTag(s: String): Boolean {
         if (s.isEmpty() || s.length % 2 != 0) return false
         return s.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+    }
+
+    // ------------------------------------------------------------------
+    // Dictionary refresh (F23)
+    // ------------------------------------------------------------------
+
+    /**
+     * Re-read the entire dictionary from the backing source and update
+     * [dictionarySnapshot]. Resets [searchQuery] to empty so the UI
+     * starts from a clean state — the V11 Load button is a "reset and
+     * pull fresh data" action, not "filter again".
+     *
+     * The F25 DIY-tags dialog and any external `.dmp` import become
+     * visible after this call without restarting the app.
+     */
+    fun reload() {
+        searchQuery = ""
+        dictionarySnapshot = dictionary.listAll()
     }
 
     // ------------------------------------------------------------------
