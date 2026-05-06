@@ -41,6 +41,26 @@ class ProxyPageParamDao(
                 ?: defaults.rightServerPort,
             rightTcpReSend = readBool(paramId, ProxyPageParam.Key.RIGHT_TCP_RESEND)
                 ?: defaults.rightTcpReSend,
+            checkBitmap = readBool(paramId, ProxyPageParam.Key.CHECK_BITMAP)
+                ?: defaults.checkBitmap,
+            isLeftNoRsp = readBool(paramId, ProxyPageParam.Key.IS_LEFT_NO_RSP)
+                ?: defaults.isLeftNoRsp,
+            leftBcdLength = readBool(paramId, ProxyPageParam.Key.LEFT_BCD_LENGTH)
+                ?: defaults.leftBcdLength,
+            leftIsNacFormat = readBool(paramId, ProxyPageParam.Key.LEFT_IS_NAC_FORMAT)
+                ?: defaults.leftIsNacFormat,
+            leftNoLength = readBool(paramId, ProxyPageParam.Key.LEFT_NO_LENGTH)
+                ?: defaults.leftNoLength,
+            leftNoRsp = readBool(paramId, ProxyPageParam.Key.LEFT_NO_RSP)
+                ?: defaults.leftNoRsp,
+            leftSkipLength = readBool(paramId, ProxyPageParam.Key.LEFT_SKIP_LENGTH)
+                ?: defaults.leftSkipLength,
+            rightBcdLength = readBool(paramId, ProxyPageParam.Key.RIGHT_BCD_LENGTH)
+                ?: defaults.rightBcdLength,
+            rightCloseAfterRecv = readBool(paramId, ProxyPageParam.Key.RIGHT_CLOSE_AFTER_RECV)
+                ?: defaults.rightCloseAfterRecv,
+            rightNoLength = readBool(paramId, ProxyPageParam.Key.RIGHT_NO_LENGTH)
+                ?: defaults.rightNoLength,
         )
     }
 
@@ -58,6 +78,16 @@ class ProxyPageParamDao(
             putInt(paramId, ProxyPageParam.Key.RIGHT_RS232_PORT, snap.rightRs232Port)
             putInt(paramId, ProxyPageParam.Key.RIGHT_SERVER_PORT, snap.rightServerPort)
             putBool(paramId, ProxyPageParam.Key.RIGHT_TCP_RESEND, snap.rightTcpReSend)
+            putBool(paramId, ProxyPageParam.Key.CHECK_BITMAP, snap.checkBitmap)
+            putBool(paramId, ProxyPageParam.Key.IS_LEFT_NO_RSP, snap.isLeftNoRsp)
+            putBool(paramId, ProxyPageParam.Key.LEFT_BCD_LENGTH, snap.leftBcdLength)
+            putBool(paramId, ProxyPageParam.Key.LEFT_IS_NAC_FORMAT, snap.leftIsNacFormat)
+            putBool(paramId, ProxyPageParam.Key.LEFT_NO_LENGTH, snap.leftNoLength)
+            putBool(paramId, ProxyPageParam.Key.LEFT_NO_RSP, snap.leftNoRsp)
+            putBool(paramId, ProxyPageParam.Key.LEFT_SKIP_LENGTH, snap.leftSkipLength)
+            putBool(paramId, ProxyPageParam.Key.RIGHT_BCD_LENGTH, snap.rightBcdLength)
+            putBool(paramId, ProxyPageParam.Key.RIGHT_CLOSE_AFTER_RECV, snap.rightCloseAfterRecv)
+            putBool(paramId, ProxyPageParam.Key.RIGHT_NO_LENGTH, snap.rightNoLength)
         }
     }
 

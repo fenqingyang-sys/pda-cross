@@ -29,51 +29,25 @@ object ProxyPageParam {
 
     /** Snapshot of every persisted Proxy UI value for one profile. */
     data class Snapshot(
-        /** Left transport. `0` = RS232, `1` = TCP. PDA default is TCP. */
         val leftCommType: Int = 1,
-        /** Left RS232 port id. `-1` = unset (PDA convention). */
         val leftRs232Port: Int = -1,
-        /**
-         * Left TCP listen port. `0` = unconfigured (matches
-         * [NacPageParam.Snapshot.tcpPort] handling — note the legacy
-         * default in `BMI.dmp` is `7007`, but the UI treats `0` as
-         * "no port shown" so a fresh profile starts blank).
-         */
         val leftTcpPort: Int = 0,
-        /** Right transport. `0` = RS232, `1` = TCP. PDA default is TCP. */
         val rightCommType: Int = 1,
-        /** Right RS232 port id. `-1` = unset (PDA convention). */
         val rightRs232Port: Int = -1,
-        /** Right forward TCP port. `0` = unconfigured. */
         val rightServerPort: Int = 0,
-        /** Right TCP "ReSend" toggle (forwarder retries on failure). */
         val rightTcpReSend: Boolean = false,
 
-        // ------------------------------------------------------------------
-        // 10 advanced boolean flags (BMI.dmp page=5). All default `false`
+        // 10 advanced boolean flags (BMI.dmp page=5). All default false
         // so a fresh profile matches the legacy "all unchecked" baseline.
-        // The UI surfaces these as the Advanced chip row on ProxyPage.
-        // ------------------------------------------------------------------
-
-        /** `CheckBitmap` — verify ISO8583 bitmap before forwarding L→R. */
         val checkBitmap: Boolean = false,
-        /** `IsLeftNoRsp` — left side never sends a response back to the client. */
         val isLeftNoRsp: Boolean = false,
-        /** `LeftBcdLength` — left frame length is BCD encoded. */
         val leftBcdLength: Boolean = false,
-        /** `LeftIsNacFormat` — left frame uses NAC outer framing (length + body). */
         val leftIsNacFormat: Boolean = false,
-        /** `LeftNoLength` — left frame has no length prefix. */
         val leftNoLength: Boolean = false,
-        /** `LeftNoRsp` — drop response from right after one L→R forward. */
         val leftNoRsp: Boolean = false,
-        /** `LeftSkipLength` — skip length bytes when forwarding L→R. */
         val leftSkipLength: Boolean = false,
-        /** `RightBcdLength` — right frame length is BCD encoded. */
         val rightBcdLength: Boolean = false,
-        /** `RightCloseAfterRecv` — close right socket after receiving one response (one-txn). */
         val rightCloseAfterRecv: Boolean = false,
-        /** `RightNoLength` — right frame has no length prefix. */
         val rightNoLength: Boolean = false,
     )
 

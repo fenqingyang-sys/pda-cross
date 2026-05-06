@@ -31,6 +31,69 @@ class ProxyPageParamDaoTest : StringSpec({
         s.rightRs232Port shouldBe -1
         s.rightServerPort shouldBe 0
         s.rightTcpReSend shouldBe false
+        // 10 advanced boolean flags all default to false (BMI baseline).
+        s.checkBitmap shouldBe false
+        s.isLeftNoRsp shouldBe false
+        s.leftBcdLength shouldBe false
+        s.leftIsNacFormat shouldBe false
+        s.leftNoLength shouldBe false
+        s.leftNoRsp shouldBe false
+        s.leftSkipLength shouldBe false
+        s.rightBcdLength shouldBe false
+        s.rightCloseAfterRecv shouldBe false
+        s.rightNoLength shouldBe false
+    }
+
+    "save then load round-trips all 10 advanced boolean flags" {
+        Database.inMemory().use { db ->
+            val dao = ProxyPageParamDao(PageParamDao(db), db)
+            val snap = ProxyPageParam.Snapshot(
+                checkBitmap = true,
+                isLeftNoRsp = true,
+                leftBcdLength = true,
+                leftIsNacFormat = true,
+                leftNoLength = true,
+                leftNoRsp = true,
+                leftSkipLength = true,
+                rightBcdLength = true,
+                rightCloseAfterRecv = true,
+                rightNoLength = true,
+            )
+            dao.save(paramId = 11, snap = snap)
+            dao.load(paramId = 11) shouldBe snap
+        }
+    }
+
+    "save writes the 10 advanced boolean keys verbatim as 0/1 strings" {
+        Database.inMemory().use { db ->
+            val pageDao = PageParamDao(db)
+            val dao = ProxyPageParamDao(pageDao, db)
+            dao.save(
+                7,
+                ProxyPageParam.Snapshot(
+                    checkBitmap = true,
+                    isLeftNoRsp = false,
+                    leftBcdLength = true,
+                    leftIsNacFormat = false,
+                    leftNoLength = true,
+                    leftNoRsp = false,
+                    leftSkipLength = true,
+                    rightBcdLength = false,
+                    rightCloseAfterRecv = true,
+                    rightNoLength = false,
+                ),
+            )
+            pageDao.findValue(ProxyPageParam.PAGE, 7, "CheckBitmap") shouldBe "1"
+            pageDao.findValue(ProxyPageParam.PAGE, 7, "IsLeftNoRsp") shouldBe "0"
+            pageDao.findValue(ProxyPageParam.PAGE, 7, "LeftBcdLength") shouldBe "1"
+            pageDao.findValue(ProxyPageParam.PAGE, 7, "LeftIsNacFormat") shouldBe "0"
+            pageDao.findValue(ProxyPageParam.PAGE, 7, "LeftNoLength") shouldBe "1"
+            pageDao.findValue(ProxyPageParam.PAGE, 7, "LeftNoRsp") shouldBe "0"
+            pageDao.findValue(ProxyPageParam.PAGE, 7, "LeftSkipLength") shouldBe "1"
+            pageDao.findValue(ProxyPageParam.PAGE, 7, "RightBcdLength") shouldBe "0"
+            pageDao.findValue(ProxyPageParam.PAGE, 7, "RightCloseAfterRecv") shouldBe "1"
+            pageDao.findValue(ProxyPageParam.PAGE, 7, "RightNoLength") shouldBe "0"
+        }
     }
 
     "save then load round-trips every field" {
