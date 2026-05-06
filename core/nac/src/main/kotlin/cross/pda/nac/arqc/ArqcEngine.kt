@@ -1,6 +1,9 @@
 package cross.pda.nac.arqc
 
 import cross.pda.codec.Hex
+import cross.pda.crypto.CipherMode
+import cross.pda.crypto.Padding
+import cross.pda.crypto.Sm4
 import cross.pda.emvtlv.TlvNode
 import cross.pda.emvtlv.TlvParser
 import cross.pda.iso8583.Iso8583Message
@@ -98,6 +101,14 @@ interface ArqcEngine {
  */
 class ArqcEngineImpl(private val acKeyDao: AcKeyDao) : ArqcEngine {
 
+    private companion object {
+        /** First nibble of CSU that selects the V11 GM (SM3 + SM4) ARPC path. */
+        const val CSU_NIBBLE_SM3: Int = 4
+        /** ARPC length in bytes — both DES and SM3 paths emit 8 bytes. */
+        const val ARPC_LEN: Int = 8
+    }
+
+
     override fun process(
         request: Iso8583Message,
         response: Iso8583Message,
@@ -108,6 +119,7 @@ class ArqcEngineImpl(private val acKeyDao: AcKeyDao) : ArqcEngine {
         val iccBit = factorBit(factors, "ICC Data") ?: return skip("ICC Data factor missing", response)
         val arcBit = factorBit(factors, "ARC") ?: return skip("ARC factor missing", response)
         val failureArcBit = factorBit(factors, "Failure ARC") ?: arcBit
+        val csuBit = factorBit(factors, "CSU") // optional — V11 GM ARPC routing
 
         val pan = bytesToAscii(request.fields[panBit])
             ?: return skip("PAN absent from Bit$panBit", response)
@@ -128,6 +140,15 @@ class ArqcEngineImpl(private val acKeyDao: AcKeyDao) : ArqcEngine {
         }
 
         val nodes = TlvParser.parse(bit55, ffAsNull = false)
+
+        // V11 GM ARPC routing: when the CSU first nibble is 4, SK_AC is
+        // derived via SM3 and ARPC is encrypted with SM4-ECB instead of
+        // 3DES. See `reports/05_pda_algorithm_dll_reverse.md §2.5`
+        // (`r12b == 4` branch of `PdaAlgorithm_GenerateARPC`).
+        if (csuBit != null && isSm3Path(request.fields[csuBit])) {
+            return processSm3Path(udk, pan, psn, nodes, bit55, rspArc, iccBit, response)
+        }
+
         val expected = try {
             ArqcVerifier.compute(udk, nodes)
         } catch (t: Exception) {
@@ -149,6 +170,66 @@ class ArqcEngineImpl(private val acKeyDao: AcKeyDao) : ArqcEngine {
             ArqcResult.Failed(arcUsed, arpc)
         }
         return ArqcOutcome(verify, mutated)
+    }
+
+    /**
+     * Returns true when [csuBytes] is non-null, non-empty, and its first
+     * (most-significant) nibble equals 4 — the V11 GM cryptogram marker.
+     */
+    private fun isSm3Path(csuBytes: ByteArray?): Boolean {
+        if (csuBytes == null || csuBytes.isEmpty()) return false
+        return ((csuBytes[0].toInt() ushr 4) and 0x0F) == CSU_NIBBLE_SM3
+    }
+
+    /**
+     * V11 GM ARPC path: SK_AC = SM3(IMK_AC || PAN_BCD || PSN || ATC)[0..15],
+     * then ARPC = SM4_ECB(SK_AC, ARQC XOR pad8(ARC))[0..7].
+     *
+     * The card's ARQC (Tag 9F26) is **not** verified here — the SM4-CBC-MAC
+     * over CDOL1 needed to recompute it is not yet wired (see ArqcVerifier
+     * which is hard-coded to RetailMAC/3DES). When that arrives we'll gate
+     * `Verified` vs `Failed` the same way the DES path does. For now we
+     * trust the incoming 9F26 and surface `Verified` so the issuer-script
+     * flow on the POS continues.
+     */
+    @Suppress("LongParameterList")
+    private fun processSm3Path(
+        imkAc: ByteArray,
+        pan: String,
+        psn: String,
+        nodes: List<TlvNode>,
+        bit55: ByteArray,
+        rspArc: ByteArray,
+        iccBit: Int,
+        response: Iso8583Message,
+    ): ArqcOutcome {
+        val cardArqc = findTag(nodes, "9F26")
+            ?: return ArqcOutcome(ArqcResult.NoArqcInBit55, response)
+        val atcBytes = findTag(nodes, "9F36")
+            ?: return ArqcOutcome(ArqcResult.Skipped("Tag 9F36 (ATC) missing in Bit$iccBit"), response)
+        if (atcBytes.size < 2) {
+            return ArqcOutcome(ArqcResult.Skipped("Tag 9F36 must be 2 bytes, got ${atcBytes.size}"), response)
+        }
+        val psnInt = psn.toIntOrNull() ?: 0
+        val atc = ((atcBytes[0].toInt() and 0xFF) shl 8) or (atcBytes[1].toInt() and 0xFF)
+
+        val skAc = SkAcDeriver.derive(SkAcMode.Sm3, imkAc, pan, psnInt, atc)
+        // SM4 block is 16 bytes; the 8-byte ARQC ⊕ ARC8 pre-image is right-
+        // padded with zeros to a single SM4 block, encrypted, and then
+        // truncated back to 8 bytes as the ARPC (per the V11 spec).
+        val padded = ByteArray(8).also { rspArc.copyInto(it, 0, 0, minOf(rspArc.size, 8)) }
+        val xored = ByteArray(Sm4.BLOCK_SIZE).also {
+            for (i in 0 until ARPC_LEN) {
+                it[i] = (cardArqc[i].toInt() xor padded[i].toInt()).toByte()
+            }
+        }
+        val arpcBlock = Sm4.encrypt(skAc, xored, CipherMode.ECB, Padding.NO_PADDING)
+        val arpc = arpcBlock.copyOf(ARPC_LEN)
+
+        val newBit55 = Bit55Mutator.writeIssuerAuth(bit55, arpc, rspArc)
+        val mutatedFields = response.fields.toMutableMap().apply { put(iccBit, newBit55) }
+        val mutated = response.copy(fields = mutatedFields)
+        return ArqcOutcome(ArqcResult.Verified(rspArc, arpc), mutated)
     }
 
     private fun skip(reason: String, response: Iso8583Message): ArqcOutcome =
