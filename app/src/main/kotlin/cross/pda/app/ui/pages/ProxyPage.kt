@@ -19,14 +19,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cable
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,7 +40,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cross.pda.app.AppServices
 import cross.pda.app.logs.LogLevel
+import cross.pda.app.proxy.ProxyConfig
+import cross.pda.app.proxy.ProxyEvent
+import cross.pda.app.proxy.ProxyFlags
+import cross.pda.app.proxy.ProxyForwarder
 import cross.pda.storage.ProxyPageParam
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import cross.pda.app.ui.components.PdaBtn
 import cross.pda.app.ui.components.PdaBtnSize
 import cross.pda.app.ui.components.PdaField
@@ -69,9 +81,35 @@ fun ProxyPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
 
     var listenPort by remember { mutableStateOf("") }
     var forwardTo by remember { mutableStateOf("") }
+    var forwardHost by remember { mutableStateOf("127.0.0.1") }
     var mode by remember { mutableStateOf("tap") }
     var filter by remember { mutableStateOf("all") }
     var activeConn by remember { mutableStateOf(0) }
+
+    // Live wire log + connection rail entries fed by ProxyForwarder events.
+    // Mutable state lists rebuild on every change which is fine for the
+    // small expected volumes; if this grows to thousands of packets a
+    // SnapshotStateList swap-on-clear pattern is the right next step.
+    val wireLog = remember { mutableStateListOf<Triple<String, String, String>>() }
+    val connectionRail = remember { mutableStateListOf<Pair<String, String>>() }
+
+    // Live forwarder lifecycle. `null` = stopped; non-null = running.
+    // Held outside DisposableEffect so the Stop button can call stop()
+    // without re-running the effect.
+    var forwarder by remember { mutableStateOf<ProxyForwarder?>(null) }
+    var listening by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+
+    // Tear the forwarder down when the user navigates away from the
+    // Proxy tab. Mirrors NacServerController.stop() ergonomics.
+    DisposableEffect(Unit) {
+        onDispose {
+            val running = forwarder
+            if (running != null) {
+                coroutineScope.launch { running.stop() }
+            }
+        }
+    }
 
     // Hydrate Listen on / Forward to from t_paramitem (page=5) on first
     // composition for this profile. Missing rows fall through the DAO's
@@ -111,17 +149,122 @@ fun ProxyPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
         persistSingle(name, n.toString())
     }
 
+    /** Append one line to the wire log; UI re-composes for free. */
+    fun appendWire(level: String, msg: String) {
+        val ts = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"))
+        wireLog.add(Triple(ts, level, msg))
+        if (wireLog.size > 1_000) wireLog.removeAt(0)
+    }
+
+    /**
+     * Format an opaque chunk for the wire log. Short chunks render
+     * verbatim (printable bytes only); larger ones collapse to a hex
+     * preview so a 1KB blob doesn't blow out the UI.
+     */
+    fun formatChunk(bytes: ByteArray): String {
+        val previewLen = minOf(bytes.size, 32)
+        val hex = bytes.copyOf(previewLen).joinToString("") { "%02X".format(it) }
+        val tail = if (bytes.size > previewLen) "… (${bytes.size}B)" else " (${bytes.size}B)"
+        return "$hex$tail"
+    }
+
+    /** Build a [ProxyConfig] from the currently persisted snapshot + UI inputs. */
+    fun buildConfig(snap: ProxyPageParam.Snapshot): ProxyConfig? {
+        val left = listenPort.trim().toIntOrNull()?.takeIf { it in 1..65_535 } ?: return null
+        val right = forwardTo.trim().toIntOrNull()?.takeIf { it in 1..65_535 } ?: return null
+        return ProxyConfig(
+            leftListenPort = left,
+            rightHost = forwardHost.ifBlank { "127.0.0.1" },
+            rightPort = right,
+            flags = ProxyFlags(
+                checkBitmap = snap.checkBitmap,
+                isLeftNoRsp = snap.isLeftNoRsp,
+                leftBcdLength = snap.leftBcdLength,
+                leftIsNacFormat = snap.leftIsNacFormat,
+                leftNoLength = snap.leftNoLength,
+                leftNoRsp = snap.leftNoRsp,
+                leftSkipLength = snap.leftSkipLength,
+                rightBcdLength = snap.rightBcdLength,
+                rightCloseAfterRecv = snap.rightCloseAfterRecv,
+                rightNoLength = snap.rightNoLength,
+            ),
+        )
+    }
+
+    /** Start the forwarder. Idempotent — second click is a no-op. */
+    fun startForwarder() {
+        if (forwarder != null) return
+        val pid = profileId
+        val snap = if (pid != null) {
+            runCatching { services.proxyPageParamDao.load(pid) }.getOrDefault(ProxyPageParam.Snapshot())
+        } else {
+            ProxyPageParam.Snapshot()
+        }
+        val cfg = buildConfig(snap)
+        if (cfg == null) {
+            onLog(LogLevel.WARN, "Proxy: set Listen + Forward port (1..65535) before Start")
+            return
+        }
+        val fwd = ProxyForwarder(cfg)
+        forwarder = fwd
+        coroutineScope.launch {
+            fwd.events.collect { evt ->
+                when (evt) {
+                    is ProxyEvent.Listening -> {
+                        listening = true
+                        appendWire("info", "listening on ${evt.port} → ${cfg.rightHost}:${cfg.rightPort}")
+                    }
+                    is ProxyEvent.ClientConnected -> {
+                        appendWire("info", "client connected: ${evt.remote}")
+                        if (connectionRail.none { it.first == evt.remote }) {
+                            connectionRail.add(evt.remote to "active")
+                        }
+                    }
+                    is ProxyEvent.L2R -> appendWire("tx", "L→R ${formatChunk(evt.bytes)}")
+                    is ProxyEvent.R2L -> appendWire("rx", "R→L ${formatChunk(evt.bytes)}")
+                    is ProxyEvent.Error -> appendWire("err", evt.msg)
+                    is ProxyEvent.Stopped -> {
+                        listening = false
+                        appendWire("info", "stopped")
+                    }
+                }
+            }
+        }
+        coroutineScope.launch {
+            runCatching { fwd.start() }.onFailure {
+                appendWire("err", "start failed: ${it.message}")
+                onLog(LogLevel.WARN, "Proxy start failed: ${it.message}")
+            }
+        }
+    }
+
+    /** Stop the forwarder. Safe when not running. */
+    fun stopForwarder() {
+        val running = forwarder ?: return
+        forwarder = null
+        coroutineScope.launch { runCatching { running.stop() } }
+    }
+
     Column(Modifier.fillMaxSize().background(c.bg)) {
         PdaToolbar(
             title = "TCP Proxy",
-            sub = "man-in-the-middle for 8583/NAC traffic",
+            sub = if (listening) "listening on $listenPort → ${forwardHost}:$forwardTo" else "man-in-the-middle for 8583/NAC traffic",
             trailing = {
-                PdaBtn(
-                    label = "Stop",
-                    onClick = { onLog(LogLevel.INFO, "Proxy: Stop") },
-                    size = PdaBtnSize.Small,
-                    leadingIcon = { Icon(Icons.Outlined.Stop, null, Modifier.size(12.dp)) },
-                )
+                if (listening) {
+                    PdaBtn(
+                        label = "Stop",
+                        onClick = { stopForwarder() },
+                        size = PdaBtnSize.Small,
+                        leadingIcon = { Icon(Icons.Outlined.Stop, null, Modifier.size(12.dp)) },
+                    )
+                } else {
+                    PdaBtn(
+                        label = "Start",
+                        onClick = { startForwarder() },
+                        size = PdaBtnSize.Small,
+                        leadingIcon = { Icon(Icons.Outlined.PlayArrow, null, Modifier.size(12.dp)) },
+                    )
+                }
             },
         )
         Row(Modifier.fillMaxWidth().fillMaxHeight()) {
@@ -168,7 +311,7 @@ fun ProxyPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 }
                 Spacer(Modifier.height(14.dp))
                 PdaSectionTitle("Connections")
-                PROXY_CONNECTIONS.forEachIndexed { idx, conn ->
+                connectionRail.forEachIndexed { idx, conn ->
                     ConnectionRailItem(
                         text = conn.first,
                         meta = conn.second,
@@ -181,9 +324,10 @@ fun ProxyPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
             Box(Modifier.fillMaxHeight().width(1.dp).background(c.hairline))
             // Wire log column -----------------------------------------------
             Column(Modifier.weight(1f).fillMaxHeight()) {
+                val filteredLog = if (filter == "all") wireLog else wireLog.filter { it.second == filter }
                 PanelHeader(
                     title = "Wire log",
-                    label = "${PROXY_LOG.size} packets",
+                    label = "${filteredLog.size} packets",
                     rightContent = {
                         PdaSeg(
                             selected = filter,
@@ -193,7 +337,7 @@ fun ProxyPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         )
                         PdaBtn(
                             label = "Clear",
-                            onClick = {},
+                            onClick = { wireLog.clear() },
                             size = PdaBtnSize.Small,
                             leadingIcon = { Icon(Icons.Outlined.Delete, null, Modifier.size(12.dp)) },
                         )
@@ -203,8 +347,8 @@ fun ProxyPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     Modifier.fillMaxWidth().weight(1f).background(c.surface),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp, horizontal = 14.dp),
                 ) {
-                    items(PROXY_LOG.size) { i ->
-                        val (t, lvl, msg) = PROXY_LOG[i]
+                    items(filteredLog.size) { i ->
+                        val (t, lvl, msg) = filteredLog[i]
                         ProxyLogLine(time = t, level = lvl, message = msg)
                     }
                 }
@@ -315,6 +459,3 @@ private fun ProxyLogLine(time: String, level: String, message: String) {
     }
 }
 
-private val PROXY_CONNECTIONS = emptyList<Pair<String, String>>()
-
-private val PROXY_LOG = emptyList<Triple<String, String, String>>()
