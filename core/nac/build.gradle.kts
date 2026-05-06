@@ -12,6 +12,8 @@ dependencies {
     implementation(project(":core:storage"))
     implementation(project(":core:crypto"))
     implementation(project(":core:emvtlv"))
+    implementation(libs.bouncycastle.prov)
+    implementation(libs.bouncycastle.pkix)
     testImplementation(libs.kotest.runner.junit5)
     testImplementation(libs.kotest.assertions.core)
 }
