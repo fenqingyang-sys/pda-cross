@@ -146,7 +146,7 @@ class ArqcEngineImpl(private val acKeyDao: AcKeyDao) : ArqcEngine {
         // 3DES. See `reports/05_pda_algorithm_dll_reverse.md §2.5`
         // (`r12b == 4` branch of `PdaAlgorithm_GenerateARPC`).
         if (csuBit != null && isSm3Path(request.fields[csuBit])) {
-            return processSm3Path(udk, pan, psn, nodes, bit55, rspArc, iccBit, response)
+            return processSm3Path(udk, pan, psn, nodes, bit55, rspArc, failArc, iccBit, response)
         }
 
         val expected = try {
@@ -185,12 +185,11 @@ class ArqcEngineImpl(private val acKeyDao: AcKeyDao) : ArqcEngine {
      * V11 GM ARPC path: SK_AC = SM3(IMK_AC || PAN_BCD || PSN || ATC)[0..15],
      * then ARPC = SM4_ECB(SK_AC, ARQC XOR pad8(ARC))[0..7].
      *
-     * The card's ARQC (Tag 9F26) is **not** verified here — the SM4-CBC-MAC
-     * over CDOL1 needed to recompute it is not yet wired (see ArqcVerifier
-     * which is hard-coded to RetailMAC/3DES). When that arrives we'll gate
-     * `Verified` vs `Failed` the same way the DES path does. For now we
-     * trust the incoming 9F26 and surface `Verified` so the issuer-script
-     * flow on the POS continues.
+     * The card's ARQC (Tag 9F26) is verified by re-MACing CDOL1 with
+     * SM4-CBC-MAC under SK_AC — match → [ArqcResult.Verified] uses the
+     * response ARC; mismatch → [ArqcResult.Failed] uses the failure ARC
+     * (passed in via [failArc]) so issuer-script semantics on the POS
+     * still see a well-formed 91/8A pair.
      */
     @Suppress("LongParameterList")
     private fun processSm3Path(
@@ -200,6 +199,7 @@ class ArqcEngineImpl(private val acKeyDao: AcKeyDao) : ArqcEngine {
         nodes: List<TlvNode>,
         bit55: ByteArray,
         rspArc: ByteArray,
+        failArc: ByteArray,
         iccBit: Int,
         response: Iso8583Message,
     ): ArqcOutcome {
@@ -214,10 +214,24 @@ class ArqcEngineImpl(private val acKeyDao: AcKeyDao) : ArqcEngine {
         val atc = ((atcBytes[0].toInt() and 0xFF) shl 8) or (atcBytes[1].toInt() and 0xFF)
 
         val skAc = SkAcDeriver.derive(SkAcMode.Sm3, imkAc, pan, psnInt, atc)
+
+        // SM4-CBC-MAC over CDOL1 → expected ARQC. Mismatch swaps to
+        // failure ARC the same way the DES branch does.
+        val expectedArqc = try {
+            ArqcVerifier.computeSm4(skAc, nodes)
+        } catch (t: Exception) {
+            return ArqcOutcome(ArqcResult.Skipped("computeSm4 failed: ${t.message}"), response)
+        }
+        val matched = cardArqc.contentEquals(expectedArqc)
+        val arcUsed = if (matched) rspArc else failArc
+
         // SM4 block is 16 bytes; the 8-byte ARQC ⊕ ARC8 pre-image is right-
         // padded with zeros to a single SM4 block, encrypted, and then
         // truncated back to 8 bytes as the ARPC (per the V11 spec).
-        val padded = ByteArray(8).also { rspArc.copyInto(it, 0, 0, minOf(rspArc.size, 8)) }
+        // ARPC is computed against the **card's own ARQC** so a matching
+        // POS/issuer pair derives the same ARPC even when we override
+        // the ARC slot for the failure path.
+        val padded = ByteArray(8).also { arcUsed.copyInto(it, 0, 0, minOf(arcUsed.size, 8)) }
         val xored = ByteArray(Sm4.BLOCK_SIZE).also {
             for (i in 0 until ARPC_LEN) {
                 it[i] = (cardArqc[i].toInt() xor padded[i].toInt()).toByte()
@@ -226,10 +240,15 @@ class ArqcEngineImpl(private val acKeyDao: AcKeyDao) : ArqcEngine {
         val arpcBlock = Sm4.encrypt(skAc, xored, CipherMode.ECB, Padding.NO_PADDING)
         val arpc = arpcBlock.copyOf(ARPC_LEN)
 
-        val newBit55 = Bit55Mutator.writeIssuerAuth(bit55, arpc, rspArc)
+        val newBit55 = Bit55Mutator.writeIssuerAuth(bit55, arpc, arcUsed)
         val mutatedFields = response.fields.toMutableMap().apply { put(iccBit, newBit55) }
         val mutated = response.copy(fields = mutatedFields)
-        return ArqcOutcome(ArqcResult.Verified(rspArc, arpc), mutated)
+        val verify = if (matched) {
+            ArqcResult.Verified(arcUsed, arpc)
+        } else {
+            ArqcResult.Failed(arcUsed, arpc)
+        }
+        return ArqcOutcome(verify, mutated)
     }
 
     private fun skip(reason: String, response: Iso8583Message): ArqcOutcome =

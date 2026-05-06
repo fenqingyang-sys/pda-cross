@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -25,10 +24,13 @@ import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,7 +39,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cross.pda.app.AppServices
 import cross.pda.app.logs.LogLevel
-import cross.pda.storage.SocketPageParam
+import cross.pda.app.socket.AutoReplyMode
+import cross.pda.app.socket.SocketClientRuntime
+import cross.pda.app.socket.SocketConfig
+import cross.pda.app.socket.SocketEvent
+import cross.pda.app.socket.SocketTransport
 import cross.pda.app.ui.components.PdaBtn
 import cross.pda.app.ui.components.PdaBtnSize
 import cross.pda.app.ui.components.PdaBtnVariant
@@ -50,6 +56,8 @@ import cross.pda.app.ui.components.PdaToolbar
 import cross.pda.app.ui.components.segOptions
 import cross.pda.app.ui.theme.pdaColors
 import cross.pda.app.ui.theme.pdaFonts
+import cross.pda.storage.SocketPageParam
+import kotlinx.coroutines.launch
 
 /**
  * Socket tab — translation of `screens-b.jsx :: SocketScreen`.
@@ -59,6 +67,11 @@ import cross.pda.app.ui.theme.pdaFonts
  *  * 320dp settings sidebar (Host/Port, Length prefix, Auto-reply, Disconnect).
  *  * Stream column (header + log + textarea editor footer).
  *  * 320dp details column (Stats KV, Frame note).
+ *
+ * V11 wiring: the bottom Connect/Disconnect button + toolbar Send drive
+ * a real [SocketClientRuntime]. Each connect creates a fresh runtime so
+ * the read/write coroutines are bound to that connection's lifetime;
+ * disconnect cancels them and the next connect spins up a clean instance.
  */
 @Composable
 fun SocketPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
@@ -78,6 +91,23 @@ fun SocketPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     var autoReply by remember { mutableStateOf("off") }
     var draft by remember { mutableStateOf("") }
 
+    // F19 Socket Client runtime — created per Connect, dropped on
+    // Disconnect. `runtime` is the only source of truth for the
+    // connection-state pill; isConnected is rolled up from it on each
+    // event. The streamLines list feeds the Stream panel in arrival
+    // order (oldest first; most recent at the bottom).
+    val scope = rememberCoroutineScope()
+    var runtime by remember { mutableStateOf<SocketClientRuntime?>(null) }
+    var isConnected by remember { mutableStateOf(false) }
+    val streamLines = remember { mutableStateListOf<Triple<String, String, String>>() }
+
+    // Tear down any live runtime if the user navigates away mid-connection
+    // so we don't leak the read coroutine + socket fd. Mirrors NacPage's
+    // controller.stop() lifecycle.
+    DisposableEffect(Unit) {
+        onDispose { runtime?.shutdown() }
+    }
+
     // Single-key persistence helper. Called from each chip / TextField
     // onChange so a single edit writes only one row. Failures degrade
     // to a WARN log so a transient DB hiccup doesn't drop the in-memory
@@ -86,6 +116,55 @@ fun SocketPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
         profileId?.let { pid ->
             runCatching { services.socketPageParamDao.setSingle(pid, name, value) }
                 .onFailure { onLog(LogLevel.WARN, "Socket persist $name failed: ${it.message}") }
+        }
+    }
+
+    // Hex-string -> bytes parser. Mirrors the codec page convention:
+    // any non-hex char is silently dropped (so the user can paste
+    // wireshark-style "0x10 0x20" or "10 20"). Returns null on a leftover
+    // odd nibble so a typing user doesn't accidentally truncate.
+    fun parseHexBytes(s: String): ByteArray? {
+        val cleaned = s.filter { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+        if (cleaned.length % 2 != 0) return null
+        return runCatching {
+            ByteArray(cleaned.length / 2) { i ->
+                cleaned.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+            }
+        }.getOrNull()
+    }
+
+    fun bytesPreview(b: ByteArray): String =
+        b.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
+
+    // Subscribes to the runtime's events SharedFlow on a dedicated
+    // coroutine and routes each event to the in-page log + Stream
+    // panel. Cancelled implicitly when `runtime` changes (LaunchedEffect
+    // re-keys on the runtime instance).
+    LaunchedEffect(runtime) {
+        val rt = runtime ?: return@LaunchedEffect
+        rt.events.collect { ev ->
+            when (ev) {
+                is SocketEvent.Connected -> {
+                    isConnected = true
+                    streamLines.add(Triple("c", "CONN", ev.remote))
+                    onLog(LogLevel.INFO, "Socket connected ${ev.remote}")
+                }
+                is SocketEvent.Sent -> {
+                    streamLines.add(Triple("t", "TX", bytesPreview(ev.bytes)))
+                }
+                is SocketEvent.Received -> {
+                    streamLines.add(Triple("r", "RX", bytesPreview(ev.bytes)))
+                }
+                is SocketEvent.Error -> {
+                    streamLines.add(Triple("e", "ERR", ev.message))
+                    onLog(LogLevel.WARN, "Socket error: ${ev.message}")
+                }
+                SocketEvent.Disconnected -> {
+                    isConnected = false
+                    streamLines.add(Triple("c", "DISC", ""))
+                    onLog(LogLevel.INFO, "Socket disconnected")
+                }
+            }
         }
     }
 
@@ -126,7 +205,19 @@ fun SocketPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
             trailing = {
                 PdaBtn(
                     label = "Send",
-                    onClick = { onLog(LogLevel.INFO, "Socket: Send") },
+                    onClick = {
+                        val rt = runtime
+                        if (rt == null || !isConnected) {
+                            onLog(LogLevel.WARN, "Socket: not connected")
+                            return@PdaBtn
+                        }
+                        val bytes = parseHexBytes(draft)
+                        if (bytes == null) {
+                            onLog(LogLevel.WARN, "Socket: invalid hex payload")
+                            return@PdaBtn
+                        }
+                        scope.launch { rt.send(bytes) }
+                    },
                     size = PdaBtnSize.Small,
                     variant = PdaBtnVariant.Primary,
                     leadingIcon = { Icon(Icons.Outlined.Send, null, Modifier.size(12.dp)) },
@@ -203,8 +294,47 @@ fun SocketPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 }
                 Spacer(Modifier.height(18.dp))
                 PdaBtn(
-                    label = "Disconnect",
-                    onClick = { onLog(LogLevel.INFO, "Socket: Disconnect") },
+                    label = if (isConnected) "Disconnect" else "Connect",
+                    onClick = {
+                        val rt = runtime
+                        if (rt != null && isConnected) {
+                            scope.launch { rt.close() }
+                            return@PdaBtn
+                        }
+                        val parsedPort = port.trim().toIntOrNull()
+                        if (host.isBlank() || parsedPort == null || parsedPort !in 1..65_535) {
+                            onLog(LogLevel.WARN, "Socket: host/port required")
+                            return@PdaBtn
+                        }
+                        val transport = when (protocol) {
+                            "udp" -> SocketTransport.Udp
+                            "tls" -> SocketTransport.Tls()
+                            else -> SocketTransport.Tcp
+                        }
+                        val replyMode = when (autoReply) {
+                            "echo" -> AutoReplyMode.Echo
+                            // Script mode is wired through the runtime API but
+                            // there's no UI yet for the user to supply a handler.
+                            // Defaulting to Off here keeps the chip honest while
+                            // the script editor is still pending; a follow-up PR
+                            // will surface a small Kotlin/JS expression box.
+                            "script" -> AutoReplyMode.Off
+                            else -> AutoReplyMode.Off
+                        }
+                        // Drop any stale runtime so we don't leak its scope
+                        // when the user reconnects from a previous session.
+                        runtime?.shutdown()
+                        val fresh = SocketClientRuntime(
+                            SocketConfig(
+                                host = host.trim(),
+                                port = parsedPort,
+                                transport = transport,
+                                autoReply = replyMode,
+                            ),
+                        )
+                        runtime = fresh
+                        scope.launch { fresh.connect() }
+                    },
                     size = PdaBtnSize.Large,
                     modifier = Modifier.fillMaxWidth(),
                     leadingIcon = { Icon(Icons.Outlined.Cable, null, Modifier.size(13.dp)) },
@@ -219,8 +349,8 @@ fun SocketPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     Modifier.fillMaxWidth().weight(1f).background(c.surface),
                     contentPadding = PaddingValues(vertical = 8.dp, horizontal = 14.dp),
                 ) {
-                    items(SOCKET_STREAM.size) { i ->
-                        val (kind, label, body) = SOCKET_STREAM[i]
+                    items(streamLines.size) { i ->
+                        val (kind, label, body) = streamLines[i]
                         StreamLine(time = "", kind = kind, label = label, body = body)
                     }
                 }
@@ -364,5 +494,3 @@ internal fun KvList(items: List<Pair<String, String>>) {
         }
     }
 }
-
-private val SOCKET_STREAM = emptyList<Triple<String, String, String>>()

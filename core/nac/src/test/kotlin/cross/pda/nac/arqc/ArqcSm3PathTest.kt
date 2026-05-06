@@ -79,10 +79,17 @@ class ArqcSm3PathTest : StringSpec({
         ),
     )
 
-    "CSU first nibble = 4 routes to SM3 SK_AC + SM4-ECB ARPC" {
+    "CSU first nibble = 4 routes to SM3 SK_AC + SM4-CBC-MAC verifier + SM4-ECB ARPC" {
         val dao = freshDao().also { it.upsert(AcKey(pan, AcKeyType.EXACT, Hex.encode(imkAc), "")) }
-        val cardArqc = Hex.decode("0011223344556677")
-        val request = requestWithCsu(0x40.toByte(), cardArqc) // first nibble = 4
+
+        // Compute the expected ARQC the same way the engine should so the
+        // verifier matches → Verified. SK_AC = SM3(IMK || PAN || PSN || ATC),
+        // then SM4-CBC-MAC(SK_AC, CDOL1, ISO 7816-4 padding)[0..7].
+        val skAc = SkAcDeriver.derive(SkAcMode.Sm3, imkAc, pan, psn.toInt(), atc)
+        val cdol1Nodes = TlvParser.parse(Hex.decode(cdolBit55Hex))
+        val expectedArqc = ArqcVerifier.computeSm4(skAc, cdol1Nodes)
+
+        val request = requestWithCsu(0x40.toByte(), expectedArqc) // first nibble = 4
         val response = emptyResponse()
 
         val outcome = ArqcEngineImpl(dao).process(request, response, factorsWithCsu)
@@ -90,15 +97,12 @@ class ArqcSm3PathTest : StringSpec({
         outcome.verifyResult.shouldBeInstanceOf<ArqcResult.Verified>()
         val verified = outcome.verifyResult as ArqcResult.Verified
 
-        // Compute the expected ARPC the same way the engine should:
-        //   SK_AC = SM3(IMK_AC || PAN_BCD || PSN || ATC_BE)[0..15]
-        //   block = (ARQC XOR pad8(ARC)) right-padded with zeros to 16
-        //   ARPC  = SM4_ECB(SK_AC, block)[0..7]
-        val skAc = SkAcDeriver.derive(SkAcMode.Sm3, imkAc, pan, psn.toInt(), atc)
+        // ARPC: block = (ARQC XOR pad8(ARC)) right-padded with zeros to 16
+        //       ARPC  = SM4_ECB(SK_AC, block)[0..7]
         val arc = "00".toByteArray(Charsets.US_ASCII)
         val arc8 = ByteArray(8).also { arc.copyInto(it, 0) }
         val xored = ByteArray(16).also {
-            for (i in 0 until 8) it[i] = (cardArqc[i].toInt() xor arc8[i].toInt()).toByte()
+            for (i in 0 until 8) it[i] = (expectedArqc[i].toInt() xor arc8[i].toInt()).toByte()
         }
         val arpcBlock = Sm4.encrypt(skAc, xored, CipherMode.ECB, Padding.NO_PADDING)
         val expectedArpc = arpcBlock.copyOf(8)
@@ -110,6 +114,29 @@ class ArqcSm3PathTest : StringSpec({
         val nodes = TlvParser.parse(outcome.mutatedResponse.fields[55]!!)
         nodes.first { it.tag == "91" }.value shouldBe expectedArpc
         nodes.first { it.tag == "8A" }.value shouldBe arc
+    }
+
+    "Tampered card ARQC on SM3 path surfaces Failed (uses failure ARC)" {
+        val dao = freshDao().also { it.upsert(AcKey(pan, AcKeyType.EXACT, Hex.encode(imkAc), "")) }
+
+        // Build a deliberately-wrong ARQC by flipping a single byte.
+        val skAc = SkAcDeriver.derive(SkAcMode.Sm3, imkAc, pan, psn.toInt(), atc)
+        val cdol1Nodes = TlvParser.parse(Hex.decode(cdolBit55Hex))
+        val correct = ArqcVerifier.computeSm4(skAc, cdol1Nodes)
+        val tampered = correct.copyOf().also { it[0] = (it[0].toInt() xor 0xFF).toByte() }
+
+        val request = requestWithCsu(0x40.toByte(), tampered)
+        val outcome = ArqcEngineImpl(dao).process(request, emptyResponse(), factorsWithCsu)
+
+        outcome.verifyResult.shouldBeInstanceOf<ArqcResult.Failed>()
+        val failed = outcome.verifyResult as ArqcResult.Failed
+        // Failure ARC factor points at Bit 59 ("59" ASCII).
+        failed.arc shouldBe "59".toByteArray(Charsets.US_ASCII)
+
+        // Bit 55 still carries 91 (ARPC) + 8A (failure ARC) so the POS
+        // sees a well-formed issuer-auth payload even on rejection.
+        val nodes = TlvParser.parse(outcome.mutatedResponse.fields[55]!!)
+        nodes.first { it.tag == "8A" }.value shouldBe failed.arc
     }
 
     "CSU first nibble != 4 stays on the existing DES (3DES) path" {
