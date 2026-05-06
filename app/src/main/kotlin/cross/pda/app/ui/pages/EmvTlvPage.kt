@@ -507,12 +507,16 @@ private fun TlvDecodeColumn(
                 }
             }
             else -> {
+                // F24: walk constructed templates depth-first so the
+                // user can see every nested tag without manual parse.
+                val flat = remember(tree) { flattenTlvTree(tree) }
                 Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(vertical = 6.dp)) {
-                    tree.forEachIndexed { index, node ->
+                    flat.forEachIndexed { index, row ->
                         TlvNodeItem(
-                            node = node,
-                            tagName = lookupTagName(node.tag) ?: "(unknown)",
+                            node = row.node,
+                            tagName = lookupTagName(row.node.tag) ?: "(unknown)",
                             interpResult = if (index == 0) interpResult else null,
+                            depth = row.depth,
                         )
                     }
                 }
@@ -526,6 +530,7 @@ private fun TlvNodeItem(
     node: TlvNode,
     tagName: String,
     interpResult: String?,
+    depth: Int = 0,
 ) {
     val c = pdaColors()
     val mono = pdaFonts().mono
@@ -542,7 +547,12 @@ private fun TlvNodeItem(
     val lenHex = "%02X".format(node.value.size)
     val valuePretty = node.value.joinToString(" ") { "%02X".format(it) }
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+    // F24: indent nested rows so the parent / child relationship is
+    // visible at a glance. 18.dp per level keeps deep templates
+    // (e.g. 6F → A5 → 50) on screen without horizontal scroll.
+    val leftIndent = (14 + depth * 18).dp
+
+    Column(Modifier.fillMaxWidth().padding(start = leftIndent, end = 14.dp)) {
         Spacer(Modifier.height(4.dp))
         // Tag header row
         Row(
@@ -798,4 +808,34 @@ private fun tagKindFor(tag: String, tagClass: TlvClass): PdaTagKind = when {
     tag in setOf("9F10", "9F11", "9F4D", "9F61", "9F62", "9F63") -> PdaTagKind.Issuer
     tag in setOf("84", "4F", "50", "87", "9F38") -> PdaTagKind.App
     else -> PdaTagKind.Emv
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// F24: flatten the parsed tree so the Graph view can recurse
+// ──────────────────────────────────────────────────────────────────────
+
+/**
+ * One row in the flattened pre-order traversal of a [TlvNode] tree.
+ * The renderer indents each row by `depth * indent`.
+ */
+internal data class FlattenedTlvRow(val node: TlvNode, val depth: Int)
+
+/**
+ * Walk [nodes] depth-first and emit one [FlattenedTlvRow] per node.
+ * Children are emitted immediately after their parent, so the resulting
+ * list reads top-to-bottom in the order the user expects to see them
+ * in the Graph view.
+ */
+internal fun flattenTlvTree(
+    nodes: List<TlvNode>,
+    depth: Int = 0,
+): List<FlattenedTlvRow> {
+    val out = ArrayList<FlattenedTlvRow>(nodes.size)
+    for (node in nodes) {
+        out += FlattenedTlvRow(node, depth)
+        if (node.children.isNotEmpty()) {
+            out += flattenTlvTree(node.children, depth + 1)
+        }
+    }
+    return out
 }
