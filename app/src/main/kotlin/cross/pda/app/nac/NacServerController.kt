@@ -1,10 +1,15 @@
 package cross.pda.app.nac
 
 import cross.pda.app.AppServices
+import cross.pda.app.serial.NacRs232Transport
+import cross.pda.app.serial.SerialConfig
+import cross.pda.app.serial.SerialDriver
 import cross.pda.nac.FrameSpec
 import cross.pda.nac.LengthFormat
 import cross.pda.nac.NacAutoResponder
+import cross.pda.nac.NacResponder
 import cross.pda.nac.NacResponderEvent
+import cross.pda.nac.NacResponderException
 import cross.pda.nac.arqc.ArqcEngine
 import cross.pda.nac.arqc.ArqcEngineImpl
 import cross.pda.nac.generation.CryptoMacProvider
@@ -15,6 +20,17 @@ import cross.pda.transport.NacTcpServer
 import cross.pda.transport.SendOutcome
 import cross.pda.transport.SslConfig
 import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * Selects whether [NacServerController] listens on a TCP socket or a
+ * physical RS232 serial port. The two transports share the same
+ * `NacAutoResponder` pipeline; only the byte-on-the-wire path differs.
+ *
+ * RS232 needs a length-prefixed [FrameSpec] (BCD/ASCII/BINARY) because
+ * a serial line has no message boundaries — see
+ * [NacRs232Transport] for the framing contract.
+ */
+enum class NacTransport { TCP, RS232 }
 
 /**
  * Lifecycle owner for the NAC `Listen` workflow used by the Compose UI.
@@ -100,6 +116,21 @@ class NacServerController(private val services: AppServices) {
          * via [updateResponderConfig] without restarting the server.
          */
         val enableArqc: Boolean = false,
+        /**
+         * Wire transport — TCP socket (default, existing PDA behavior) or
+         * RS232 serial port. RS232 mode requires [serialConfig] to be
+         * non-null; the [port] / [useSsl] / [clientAuth] fields are
+         * ignored in RS232 mode (the serial line has no notion of TCP
+         * port or TLS).
+         */
+        val transport: NacTransport = NacTransport.TCP,
+        /**
+         * Serial port settings used when [transport] is [NacTransport.RS232].
+         * Ignored for TCP. When `transport == RS232` and this is `null`,
+         * [start] dispatches an [NacResponderEvent.Error] and leaves the
+         * controller stopped — the UI surfaces this as a Listen failure.
+         */
+        val serialConfig: SerialConfig? = null,
     )
 
     private val subscribers = CopyOnWriteArrayList<(NacResponderEvent) -> Unit>()
@@ -130,26 +161,51 @@ class NacServerController(private val services: AppServices) {
     @Volatile
     private var server: NacTcpServer? = null
 
+    /**
+     * Active RS232 transport when [Config.transport] == [NacTransport.RS232].
+     * Mutually exclusive with [server] — only one is non-null between
+     * start() and stop().
+     */
+    @Volatile
+    private var rs232: NacRs232Transport? = null
+
     /** True between [start] and [stop]. UI uses this to flip the Listen ↔ Stop button label. */
     val isRunning: Boolean
-        get() = server != null
+        get() = server != null || rs232 != null
 
-    /** Currently bound port, or `-1` if not running. */
+    /**
+     * Currently bound TCP port, or `-1` if not running over TCP. RS232
+     * mode always returns `-1` because a serial line has no port number.
+     */
     fun boundPort(): Int = server?.boundPort ?: -1
 
     /**
-     * Bind a new [NacTcpServer] using [config] and a fresh
-     * [NacAutoResponder]. Idempotent in the "already started" sense:
-     * calling [start] twice raises [IllegalStateException] (matches the
-     * server's own contract).
+     * Bind a new transport using [config] and a fresh [NacAutoResponder].
+     * Idempotent in the "already started" sense: calling [start] twice
+     * raises [IllegalStateException] (matches the server's own contract).
+     *
+     * For [NacTransport.TCP] this binds a [NacTcpServer]. For
+     * [NacTransport.RS232] this opens [NacRs232Transport] over the
+     * configured serial port. RS232 open failures are reported via
+     * [NacResponderEvent.Error] and leave the controller stopped — the
+     * caller does not need to catch a thrown exception for the common
+     * "wrong COM port name" case.
      */
     fun start(config: Config) {
-        check(server == null) {
-            "NacServerController already running on port ${boundPort()}; call stop() first."
+        check(server == null && rs232 == null) {
+            "NacServerController already running; call stop() first."
         }
         this.autoEnabled = config.autoEnabled
         this.arqcEnabled = config.enableArqc
         this.activeParamId = config.paramId
+        val responder = buildResponder(config)
+        when (config.transport) {
+            NacTransport.TCP -> startTcp(config, responder)
+            NacTransport.RS232 -> startRs232(config, responder)
+        }
+    }
+
+    private fun buildResponder(config: Config): NacAutoResponder {
         val arqcEngine: ArqcEngine? = if (config.enableArqc) {
             ArqcEngineImpl(services.acKeyDao)
         } else {
@@ -163,7 +219,7 @@ class NacServerController(private val services: AppServices) {
                 emptyMap()
             }
         }
-        val responder = NacAutoResponder(
+        return NacAutoResponder(
             // Read the live activeParamId on every request so a UI
             // profile-switch (delete + re-import, profile picker change)
             // is picked up without restarting the listener — see
@@ -182,6 +238,9 @@ class NacServerController(private val services: AppServices) {
             arqcEngine = arqcEngine,
             arqcFactors = factorsLoader,
         )
+    }
+
+    private fun startTcp(config: Config, responder: NacAutoResponder) {
         val resolvedSsl: SslConfig? = resolveSsl(config)
         val srv = NacTcpServer(
             config = NacServerConfig(
@@ -202,6 +261,78 @@ class NacServerController(private val services: AppServices) {
         )
         srv.start()
         server = srv
+    }
+
+    /**
+     * Open the serial port and stream framed requests through [responder].
+     * Open failures (missing COM port, NONE-length spec, missing config)
+     * are surfaced as [NacResponderEvent.Error] events so the UI can flip
+     * the Listen button back without catching exceptions.
+     */
+    private fun startRs232(config: Config, responder: NacAutoResponder) {
+        val serial = config.serialConfig
+        if (serial == null) {
+            dispatch(
+                NacResponderEvent.Error(
+                    NacResponderException(
+                        "RS232 transport selected but no serialConfig was supplied",
+                    ),
+                ),
+            )
+            return
+        }
+        if (config.frameSpec.lengthFormat == LengthFormat.NONE) {
+            dispatch(
+                NacResponderEvent.Error(
+                    NacResponderException(
+                        "RS232 transport requires a length-prefixed FrameSpec; " +
+                            "RS232 has no message boundaries",
+                    ),
+                ),
+            )
+            return
+        }
+        val driver = SerialDriver(serial)
+        val transport = NacRs232Transport(
+            driver = driver,
+            frameSpec = config.frameSpec,
+            responder = NacResponder { request -> responder.respond(request) },
+            onError = { msg ->
+                dispatch(NacResponderEvent.Error(NacResponderException("RS232: $msg")))
+            },
+        )
+        val opened = try {
+            transport.start()
+        } catch (t: Throwable) {
+            dispatch(
+                NacResponderEvent.Error(
+                    NacResponderException(
+                        "RS232 start threw: ${t.message ?: t.javaClass.simpleName}",
+                        t,
+                    ),
+                ),
+            )
+            runCatching { transport.shutdown() }
+            return
+        }
+        if (!opened) {
+            // SerialDriver already emitted its own Error to its own flow.
+            // Mirror it onto the NAC event bus so subscribers (NacPage) see
+            // the failure on the same channel they consume for everything
+            // else. The driver's "port not found" message is the most
+            // common cause — surface it explicitly so the operator can
+            // tell apart "wrong port" from "port busy".
+            dispatch(
+                NacResponderEvent.Error(
+                    NacResponderException(
+                        "RS232 open failed for port '${serial.portName}'",
+                    ),
+                ),
+            )
+            runCatching { transport.shutdown() }
+            return
+        }
+        rs232 = transport
     }
 
     /**
@@ -227,15 +358,21 @@ class NacServerController(private val services: AppServices) {
      *
      * Emits a single [NacResponderEvent.ClientClosed] before tearing the
      * server down so UI subscribers can drop the `Connected` pill in the
-     * same code path that handles operator-driven Close clicks.
+     * same code path that handles operator-driven Close clicks. RS232
+     * mode never had a "client", but ClientClosed is still useful to the
+     * UI as a generic "transport went away" signal.
      */
     fun stop() {
-        val srv = server ?: return
+        val srv = server
+        val ser = rs232
+        if (srv == null && ser == null) return
         // Subscribers that fail here are swallowed by [dispatch] — same
         // contract as every other event hand-off.
         dispatch(NacResponderEvent.ClientClosed)
         server = null
-        srv.stop()
+        rs232 = null
+        srv?.stop()
+        ser?.shutdown()
     }
 
     /**
@@ -262,6 +399,12 @@ class NacServerController(private val services: AppServices) {
      *
      * Wire format follows [Config.frameSpec] — same length prefix the
      * Listen path uses for replies.
+     *
+     * RS232 mode has no notion of "an active client" — there is only the
+     * always-on serial line — so this returns [SendOutcome.NoActiveClient]
+     * for now. Operator-driven push over RS232 is tracked separately
+     * (the SerMonPage's Send button); wiring it through here would just
+     * duplicate the path.
      */
     fun sendNow(bytes: ByteArray): SendOutcome =
         server?.sendToActiveClient(bytes) ?: SendOutcome.NoActiveClient

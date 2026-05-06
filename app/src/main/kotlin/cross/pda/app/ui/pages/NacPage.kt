@@ -65,7 +65,9 @@ import cross.pda.app.AppServices
 import cross.pda.app.bootstrap.AppBootstrap
 import cross.pda.app.logs.LogLevel
 import cross.pda.app.nac.NacServerController
+import cross.pda.app.nac.NacTransport
 import cross.pda.app.nac.detectLocalIpv4
+import cross.pda.app.serial.SerialConfig
 import cross.pda.codec.Hex
 import cross.pda.nac.FrameSpec
 import cross.pda.nac.LengthFormat
@@ -1014,6 +1016,22 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                                 } else {
                                     Hex.decode(header)
                                 }
+                                // RS232 reuses the manual Client input as the
+                                // serial port name (e.g. "/dev/tty.usbserial-A1"
+                                // or "COM3") — see ConnectionFooter docs. When
+                                // empty, NacServerController emits a clear
+                                // Error event.
+                                val nacTransport = if (transport == "rs232") {
+                                    NacTransport.RS232
+                                } else {
+                                    NacTransport.TCP
+                                }
+                                val serialCfg: SerialConfig? = if (nacTransport == NacTransport.RS232) {
+                                    val portName = client.trim()
+                                    if (portName.isEmpty()) null else SerialConfig(portName = portName)
+                                } else {
+                                    null
+                                }
                                 nacController.start(
                                     NacServerController.Config(
                                         paramId = pid,
@@ -1040,14 +1058,29 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                                             ?.coerceAtLeast(0) ?: 0,
                                         autoEnabled = sendAuto,
                                         enableArqc = sendArqc,
+                                        transport = nacTransport,
+                                        serialConfig = serialCfg,
                                     ),
                                 )
                             }.onSuccess {
-                                listening = true
-                                onLog(
-                                    LogLevel.INFO,
-                                    "Nac Listen started on port ${nacController.boundPort()}",
-                                )
+                                // RS232's start() may report failure via an
+                                // Error event rather than throwing (missing
+                                // port name, unknown COM port, NONE length
+                                // spec). Reflect that via isRunning so the
+                                // UI doesn't show "Listening" on a transport
+                                // that never opened.
+                                if (nacController.isRunning) {
+                                    listening = true
+                                    val where = if (transport == "rs232") {
+                                        "RS232 ${client.ifBlank { "(no port)" }}"
+                                    } else {
+                                        "port ${nacController.boundPort()}"
+                                    }
+                                    onLog(LogLevel.INFO, "Nac Listen started on $where")
+                                } else {
+                                    listening = false
+                                    onLog(LogLevel.ERROR, "Nac Listen start failed (see Error events)")
+                                }
                             }.onFailure {
                                 onLog(LogLevel.ERROR, "Nac Listen start failed: ${it.message}")
                             }
