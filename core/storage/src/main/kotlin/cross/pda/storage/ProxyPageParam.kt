@@ -48,6 +48,33 @@ object ProxyPageParam {
         val rightServerPort: Int = 0,
         /** Right TCP "ReSend" toggle (forwarder retries on failure). */
         val rightTcpReSend: Boolean = false,
+
+        // ------------------------------------------------------------------
+        // 10 advanced boolean flags (BMI.dmp page=5). All default `false`
+        // so a fresh profile matches the legacy "all unchecked" baseline.
+        // The UI surfaces these as the Advanced chip row on ProxyPage.
+        // ------------------------------------------------------------------
+
+        /** `CheckBitmap` — verify ISO8583 bitmap before forwarding L→R. */
+        val checkBitmap: Boolean = false,
+        /** `IsLeftNoRsp` — left side never sends a response back to the client. */
+        val isLeftNoRsp: Boolean = false,
+        /** `LeftBcdLength` — left frame length is BCD encoded. */
+        val leftBcdLength: Boolean = false,
+        /** `LeftIsNacFormat` — left frame uses NAC outer framing (length + body). */
+        val leftIsNacFormat: Boolean = false,
+        /** `LeftNoLength` — left frame has no length prefix. */
+        val leftNoLength: Boolean = false,
+        /** `LeftNoRsp` — drop response from right after one L→R forward. */
+        val leftNoRsp: Boolean = false,
+        /** `LeftSkipLength` — skip length bytes when forwarding L→R. */
+        val leftSkipLength: Boolean = false,
+        /** `RightBcdLength` — right frame length is BCD encoded. */
+        val rightBcdLength: Boolean = false,
+        /** `RightCloseAfterRecv` — close right socket after receiving one response (one-txn). */
+        val rightCloseAfterRecv: Boolean = false,
+        /** `RightNoLength` — right frame has no length prefix. */
+        val rightNoLength: Boolean = false,
     )
 
     /** `t_paramitem.name` keys used by the DAO. Names match BMI.dmp page=5. */
@@ -59,5 +86,17 @@ object ProxyPageParam {
         const val RIGHT_RS232_PORT = "RightRS232Port"
         const val RIGHT_SERVER_PORT = "RightServerPort"
         const val RIGHT_TCP_RESEND = "RightTcpReSend"
+
+        // 10 advanced boolean keys (BMI.dmp page=5).
+        const val CHECK_BITMAP = "CheckBitmap"
+        const val IS_LEFT_NO_RSP = "IsLeftNoRsp"
+        const val LEFT_BCD_LENGTH = "LeftBcdLength"
+        const val LEFT_IS_NAC_FORMAT = "LeftIsNacFormat"
+        const val LEFT_NO_LENGTH = "LeftNoLength"
+        const val LEFT_NO_RSP = "LeftNoRsp"
+        const val LEFT_SKIP_LENGTH = "LeftSkipLength"
+        const val RIGHT_BCD_LENGTH = "RightBcdLength"
+        const val RIGHT_CLOSE_AFTER_RECV = "RightCloseAfterRecv"
+        const val RIGHT_NO_LENGTH = "RightNoLength"
     }
 }
