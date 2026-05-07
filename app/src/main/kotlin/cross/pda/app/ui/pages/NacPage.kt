@@ -360,6 +360,12 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     var setAcKeyOpen by remember { mutableStateOf(false) }
     var setFactorOpen by remember { mutableStateOf(false) }
     var setPluginOpen by remember { mutableStateOf(false) }
+    // V11 alignment: top-row dedicated buttons for the five setting
+    // dialogs (Protocol / Response / Factor / AcKey / Plugin). The
+    // existing dropdown wiring above stays intact so a deep-link from
+    // the Send pane's "Rsp Data" menu still works; the new buttons
+    // simply provide a faster top-level entry point.
+    var settingDialogs by remember { mutableStateOf(NacSettingDialogsState()) }
     var bitDataOpenForDataId by remember { mutableStateOf<Int?>(null) }
     var bitDataOpenForName by remember { mutableStateOf("") }
     // Non-null while SetDataModal is open in picker mode for the rule at
@@ -572,6 +578,37 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 keyHex = keyHex,
                 onKeyHexChange = { keyHex = it },
                 onLoadParam = { selectParamOpen = true },
+            )
+
+            // ---------- V11 setting buttons row ------------------------------
+            // Five top-level buttons that map 1:1 onto the V11 NAC page's
+            // setting dialogs. Each click flips the V11 holder (drives
+            // the pure-state test) and the legacy per-modal boolean
+            // (drives the actual render block further down). Setting
+            // the legacy flag directly avoids a LaunchedEffect mirror
+            // and the "re-open same dialog after close" edge case it
+            // would create.
+            SettingDialogsRow(
+                onProtocol = {
+                    settingDialogs = settingDialogs.show(NacSettingDialog.Protocol)
+                    iso8583ModalOpen = true
+                },
+                onResponse = {
+                    settingDialogs = settingDialogs.show(NacSettingDialog.Response)
+                    setRuleOpen = true
+                },
+                onFactor = {
+                    settingDialogs = settingDialogs.show(NacSettingDialog.Factor)
+                    setFactorOpen = true
+                },
+                onAcKey = {
+                    settingDialogs = settingDialogs.show(NacSettingDialog.AcKey)
+                    setAcKeyOpen = true
+                },
+                onPlugin = {
+                    settingDialogs = settingDialogs.show(NacSettingDialog.Plugin)
+                    setPluginOpen = true
+                },
             )
 
             // ---------- Recv pane --------------------------------------------
@@ -2441,4 +2478,52 @@ private fun pickSaveDmpFile(defaultName: String): File? {
     val dir = fd.directory ?: return null
     val name = fd.file ?: return null
     return File(dir, name)
+}
+
+// ---------------------------------------------------------------------------
+// V11 NAC setting-dialog button row.
+// Five small PdaBtn instances mapped 1:1 onto the modals already mounted
+// in the NacPage modal stack (Iso8583BitsModal / SetRuleModal /
+// SetFactorModal / SetAcKeyModal / SetPluginModal). The Composable owns
+// no state; each callback is wired by the caller to flip both the V11
+// `NacSettingDialogsState` holder and the legacy per-modal boolean.
+// ---------------------------------------------------------------------------
+@Composable
+private fun SettingDialogsRow(
+    onProtocol: () -> Unit,
+    onResponse: () -> Unit,
+    onFactor: () -> Unit,
+    onAcKey: () -> Unit,
+    onPlugin: () -> Unit,
+) {
+    val c = pdaColors()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .background(c.surface)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            "Settings",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = c.ink2,
+        )
+        Text(
+            "· edit profile",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = c.ink4,
+        )
+        VerticalDivider()
+        PdaBtn(label = "Protocol", onClick = onProtocol, size = PdaBtnSize.Small)
+        PdaBtn(label = "Response", onClick = onResponse, size = PdaBtnSize.Small)
+        PdaBtn(label = "Factor", onClick = onFactor, size = PdaBtnSize.Small)
+        PdaBtn(label = "AcKey", onClick = onAcKey, size = PdaBtnSize.Small)
+        PdaBtn(label = "Plugin", onClick = onPlugin, size = PdaBtnSize.Small)
+        Box(Modifier.weight(1f))
+    }
 }
