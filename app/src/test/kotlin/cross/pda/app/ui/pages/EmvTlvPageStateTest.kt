@@ -521,6 +521,73 @@ class EmvTlvPageStateTest : StringSpec({
         state.interpret("9F02") shouldBe false
         state.errorMessage!! shouldContain "AMEX"
     }
+
+    // ---------------------------------------------------------------
+    // interpretFor() — multi-TLV regression
+    //
+    // Reported on 2026-05-07: pasting `9505FFFFFFFFFF9F3303FFFFFF`
+    // (TVR + Terminal Capabilities, two top-level tags) appeared to
+    // "only parse the first one". Root cause was a UI-level pre-load
+    // of `interpret(firstTag)` that flooded row #0 with ~40 rows of
+    // bit-field text, pushing row #1 below the visible scroll. Parser
+    // and state already produce two nodes — the regression suite now
+    // pins both `parsedTree.size == 2` and the new `interpretFor`
+    // pure function (which the per-row collapsible header calls on
+    // expand) so row #1 can decode independently.
+    // ---------------------------------------------------------------
+
+    "analyse() yields two top-level nodes for 95-then-9F33 stream" {
+        val state = newState()
+        state.setInputHex("9505FFFFFFFFFF9F3303FFFFFF")
+        state.analyse()
+        state.errorMessage shouldBe null
+        val tree = state.parsedTree!!
+        tree.size shouldBe 2
+        tree[0].tag shouldBe "95"
+        tree[0].value.size shouldBe 5
+        tree[1].tag shouldBe "9F33"
+        tree[1].value.size shouldBe 3
+    }
+
+    "interpretFor returns the bit-field text for any tag in the tree (not just the first)" {
+        val state = newState()
+        state.setInputHex("9505FFFFFFFFFF9F3303FFFFFF")
+        state.analyse()
+        // Row #0 (TVR)
+        val tvr = state.interpretFor("95")
+        tvr shouldNotBe null
+        tvr!! shouldContain "Byte 1 Bit 8"
+        // Row #1 (Terminal Capabilities) — used to be unreachable
+        // because the UI never asked for its interpretation.
+        val cap = state.interpretFor("9F33")
+        cap shouldNotBe null
+        cap!! shouldContainIgnoringCase "Manual"
+    }
+
+    "interpretFor does NOT mutate interpreterResult or errorMessage" {
+        val state = newState()
+        state.setInputHex("9505FFFFFFFFFF9F3303FFFFFF")
+        state.analyse()
+        // Pre-condition: a clean analyse() leaves both fields null.
+        state.interpreterResult shouldBe null
+        state.errorMessage shouldBe null
+        // Pure call — no side effects on the holder.
+        state.interpretFor("9F33") shouldNotBe null
+        state.interpreterResult shouldBe null
+        state.errorMessage shouldBe null
+    }
+
+    "interpretFor returns null for tags absent from the parsed tree" {
+        val state = newState()
+        state.setInputHex("9505FFFFFFFFFF")
+        state.analyse()
+        state.interpretFor("9F33") shouldBe null
+    }
+
+    "interpretFor returns null when no input has been analysed yet" {
+        val state = newState()
+        state.interpretFor("95") shouldBe null
+    }
 })
 
 /**

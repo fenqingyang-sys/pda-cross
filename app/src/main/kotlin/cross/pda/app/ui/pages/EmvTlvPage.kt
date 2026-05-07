@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -136,7 +137,6 @@ internal fun EmvTlvPageContent(
     // Compose-state wrappers: plain-var state fields in EmvTlvPageState
     // don't auto-recompose; snapshot them after each analyse() call.
     var treeSnapshot by remember { mutableStateOf<List<TlvNode>?>(null) }
-    var interpSnapshot by remember { mutableStateOf<String?>(null) }
     var errorSnapshot by remember { mutableStateOf<String?>(null) }
 
     // F22 / F23 wiring: the dictionary search input + the Load button.
@@ -179,9 +179,10 @@ internal fun EmvTlvPageContent(
                 state.analyse()
                 treeSnapshot = state.parsedTree
                 errorSnapshot = state.errorMessage
-                val firstTag = state.parsedTree?.firstOrNull()?.tag
-                if (firstTag != null) state.interpret(firstTag)
-                interpSnapshot = state.interpreterResult
+                // V11-style multi-TLV: each row in TlvDecodeColumn is
+                // collapsed by default and calls interpretFor(tag) on
+                // expand. We no longer pre-interpret the first node —
+                // that hid every later tag behind a 40-row TVR dump.
                 if (errorSnapshot != null) {
                     onLog(LogLevel.ERROR, "EmvTLV: $errorSnapshot")
                 } else {
@@ -206,9 +207,9 @@ internal fun EmvTlvPageContent(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 view = view,
                 tree = treeSnapshot,
-                interpResult = interpSnapshot,
                 error = errorSnapshot,
                 lookupTagName = state::lookupTagName,
+                interpretFor = state::interpretFor,
             )
             VerticalHairline()
             TlvControlSidebar(
@@ -464,9 +465,9 @@ private fun TlvDecodeColumn(
     modifier: Modifier = Modifier,
     view: String,
     tree: List<TlvNode>?,
-    interpResult: String?,
     error: String?,
     lookupTagName: (String) -> String?,
+    interpretFor: (String) -> String?,
 ) {
     val c = pdaColors()
     val mono = pdaFonts().mono
@@ -509,14 +510,20 @@ private fun TlvDecodeColumn(
             else -> {
                 // F24: walk constructed templates depth-first so the
                 // user can see every nested tag without manual parse.
+                // V11-style multi-TLV: each row collapses by default —
+                // only the header is visible, click to expand the
+                // Length / Value / per-tag interpreter output. This
+                // keeps every top-level tag in view when the input
+                // contains several TLVs (the V10 PDA shows the same
+                // collapsible tree).
                 val flat = remember(tree) { flattenTlvTree(tree) }
                 Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(vertical = 6.dp)) {
-                    flat.forEachIndexed { index, row ->
+                    flat.forEach { row ->
                         TlvNodeItem(
                             node = row.node,
                             tagName = lookupTagName(row.node.tag) ?: "(unknown)",
-                            interpResult = if (index == 0) interpResult else null,
                             depth = row.depth,
+                            interpretFor = interpretFor,
                         )
                     }
                 }
@@ -529,8 +536,8 @@ private fun TlvDecodeColumn(
 private fun TlvNodeItem(
     node: TlvNode,
     tagName: String,
-    interpResult: String?,
     depth: Int = 0,
+    interpretFor: (String) -> String? = { null },
 ) {
     val c = pdaColors()
     val mono = pdaFonts().mono
@@ -552,18 +559,35 @@ private fun TlvNodeItem(
     // (e.g. 6F → A5 → 50) on screen without horizontal scroll.
     val leftIndent = (14 + depth * 18).dp
 
+    // V11-style collapsible row. Default collapsed so a multi-TLV
+    // input (e.g. `9505...9F33...`) shows one header per top-level
+    // tag instead of letting tag #0's 40-row TVR dump push tag #1
+    // off the visible scroll. Click the header to expand.
+    var expanded by remember(node) { mutableStateOf(false) }
+    // Keyed on (node, expanded) so reopening a row recomputes once
+    // and a second collapse → expand cycle doesn't keep stale text.
+    val interp = remember(node, expanded) {
+        if (expanded) interpretFor(node.tag) else null
+    }
+    val arrowIcon = if (expanded) {
+        Icons.Outlined.KeyboardArrowDown
+    } else {
+        Icons.Outlined.KeyboardArrowRight
+    }
+
     Column(Modifier.fillMaxWidth().padding(start = leftIndent, end = 14.dp)) {
         Spacer(Modifier.height(4.dp))
-        // Tag header row
+        // Tag header row — click toggles expanded.
         Row(
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(6.dp))
                 .background(c.accentSoft)
+                .clickable { expanded = !expanded }
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(12.dp), tint = c.ink4)
+            Icon(arrowIcon, null, Modifier.size(12.dp), tint = c.ink4)
             PdaTag(text = node.tag, kind = tagKind)
             Text(
                 text = tagName,
@@ -575,25 +599,27 @@ private fun TlvNodeItem(
             Text(rawHex, fontSize = 11.sp, color = c.ink3, fontFamily = mono)
         }
 
-        // Decode lines
-        Column(Modifier.fillMaxWidth().padding(start = 22.dp, top = 2.dp, bottom = 6.dp)) {
-            TlvLine(label = "Length", value = "= $lenHex")
-            TlvLine(label = "Value ", value = "= $valuePretty", accent = true)
+        // Decode lines — only when expanded.
+        if (expanded) {
+            Column(Modifier.fillMaxWidth().padding(start = 22.dp, top = 2.dp, bottom = 6.dp)) {
+                TlvLine(label = "Length", value = "= $lenHex")
+                TlvLine(label = "Value ", value = "= $valuePretty", accent = true)
 
-            if (interpResult != null) {
-                Spacer(Modifier.height(2.dp))
-                interpResult.lines().filter { it.isNotBlank() }.forEach { line ->
-                    val colonIdx = line.indexOf(':')
-                    val label: String
-                    val value: String
-                    if (colonIdx > 0) {
-                        label = line.substring(0, colonIdx).trim()
-                        value = ": " + line.substring(colonIdx + 1).trim()
-                    } else {
-                        label = line.trim()
-                        value = ""
+                if (interp != null) {
+                    Spacer(Modifier.height(2.dp))
+                    interp.lines().filter { it.isNotBlank() }.forEach { line ->
+                        val colonIdx = line.indexOf(':')
+                        val label: String
+                        val value: String
+                        if (colonIdx > 0) {
+                            label = line.substring(0, colonIdx).trim()
+                            value = ": " + line.substring(colonIdx + 1).trim()
+                        } else {
+                            label = line.trim()
+                            value = ""
+                        }
+                        TlvLine(label = label, value = value)
                     }
-                    TlvLine(label = label, value = value)
                 }
             }
         }

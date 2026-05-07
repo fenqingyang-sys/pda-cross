@@ -463,6 +463,26 @@ class EmvTlvPageState(
         }
     }
 
+    /**
+     * Pure-function variant of [interpret]: returns the interpreter
+     * output (or `null` when none registered / no value) without
+     * mutating any field. Drives per-row expand-on-demand in the UI:
+     * each TlvNodeItem can call this when the user clicks its header
+     * so the bit-field/enum text is computed for *that* tag only,
+     * instead of pre-loading the first node's interpretation and
+     * leaving the rest of a multi-TLV stream undecoded.
+     */
+    fun interpretFor(tag: String): String? {
+        val tree = parsedTree ?: return null
+        val needle = tag.uppercase()
+        val node = findNode(tree, needle) ?: return null
+        return try {
+            registry.interpret(needle, currentSpec.code, node.value)
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
+
     private fun findNode(nodes: List<TlvNode>, needle: String): TlvNode? {
         for (node in nodes) {
             if (node.tag.equals(needle, ignoreCase = true)) return node
