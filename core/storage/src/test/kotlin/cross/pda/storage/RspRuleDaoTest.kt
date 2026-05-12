@@ -141,4 +141,38 @@ class RspRuleDaoTest : StringSpec({
             dao.listForParam(2).size shouldBe 1
         }
     }
+
+    "retargetDataId rewrites every matching dataid within the paramId" {
+        Database.inMemory().use { db ->
+            val dao = RspRuleDao(db)
+            dao.upsert(rule(msgCode = "0200", bitNo = 3, dataId = 5))
+            dao.upsert(rule(msgCode = "0210", bitNo = 4, dataId = 5))
+            dao.upsert(rule(msgCode = "0220", bitNo = 5, dataId = 7))
+            dao.retargetDataId(paramId = 1, oldDataId = 5, newDataId = 0) shouldBe 2
+            dao.listForParam(1).map { Triple(it.msgCode, it.bitNo, it.dataId) } shouldBe listOf(
+                Triple("0200", 3, 0),
+                Triple("0210", 4, 0),
+                Triple("0220", 5, 7),
+            )
+        }
+    }
+
+    "retargetDataId leaves other paramId rows untouched" {
+        Database.inMemory().use { db ->
+            val dao = RspRuleDao(db)
+            dao.upsert(rule(paramId = 1, dataId = 9))
+            dao.upsert(rule(paramId = 2, dataId = 9))
+            dao.retargetDataId(paramId = 1, oldDataId = 9, newDataId = 0) shouldBe 1
+            dao.listForParam(1).first().dataId shouldBe 0
+            dao.listForParam(2).first().dataId shouldBe 9
+        }
+    }
+
+    "retargetDataId returns 0 when no row matches" {
+        Database.inMemory().use { db ->
+            val dao = RspRuleDao(db)
+            dao.upsert(rule(dataId = 1))
+            dao.retargetDataId(paramId = 1, oldDataId = 99, newDataId = 0) shouldBe 0
+        }
+    }
 })

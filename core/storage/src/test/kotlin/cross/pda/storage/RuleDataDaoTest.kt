@@ -96,4 +96,38 @@ class RuleDataDaoTest : StringSpec({
             dao.allocateId(3) shouldBe 1
         }
     }
+
+    "allocateAndInsert returns 1 and inserts on an empty profile" {
+        Database.inMemory().use { db ->
+            val dao = RuleDataDao(db)
+            dao.allocateAndInsert(paramId = 1, name = "First") shouldBe 1
+            dao.findById(1, 1) shouldBe RuleData(1, 1, "First")
+        }
+    }
+
+    "allocateAndInsert produces strictly increasing ids on repeated calls" {
+        // Locks the SELECT-MAX + INSERT pair into one critical section so
+        // back-to-back calls cannot resolve to the same id.
+        Database.inMemory().use { db ->
+            val dao = RuleDataDao(db)
+            val id1 = dao.allocateAndInsert(1, "A")
+            val id2 = dao.allocateAndInsert(1, "B")
+            val id3 = dao.allocateAndInsert(1, "C")
+            id1 shouldBe 1
+            id2 shouldBe 2
+            id3 shouldBe 3
+            dao.listForParam(1).map { it.id to it.name } shouldBe listOf(
+                1 to "A", 2 to "B", 3 to "C",
+            )
+        }
+    }
+
+    "allocateAndInsert is paramId-scoped" {
+        Database.inMemory().use { db ->
+            val dao = RuleDataDao(db)
+            dao.allocateAndInsert(1, "P1-A") shouldBe 1
+            dao.allocateAndInsert(2, "P2-A") shouldBe 1
+            dao.allocateAndInsert(1, "P1-B") shouldBe 2
+        }
+    }
 })

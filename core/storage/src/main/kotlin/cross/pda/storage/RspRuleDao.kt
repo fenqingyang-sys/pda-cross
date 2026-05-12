@@ -14,40 +14,48 @@ package cross.pda.storage
  *
  * `value` is preserved verbatim (no trim) because trailing whitespace
  * can carry meaning in the match.
+ *
+ * Concurrency: every public method takes [Database.withLock] so SELECT/
+ * UPDATE pairs (used by [upsert]) cannot interleave between the UI thread
+ * and the NAC TCP worker pool.
  */
 class RspRuleDao(private val database: Database) {
 
-    fun listForParam(paramId: Int): List<RspRule> = buildList {
-        database.connection
-            .prepareStatement(
-                "$BASE_SELECT WHERE paramid = ? " +
-                    "ORDER BY msgcode ASC, procode ASC, bitno ASC, criteria ASC, offset ASC"
-            )
-            .use { ps ->
-                ps.setInt(1, paramId)
-                ps.executeQuery().use { rs ->
-                    while (rs.next()) add(rowOf(rs))
+    fun listForParam(paramId: Int): List<RspRule> = database.withLock {
+        buildList {
+            database.connection
+                .prepareStatement(
+                    "$BASE_SELECT WHERE paramid = ? " +
+                        "ORDER BY msgcode ASC, procode ASC, bitno ASC, criteria ASC, offset ASC"
+                )
+                .use { ps ->
+                    ps.setInt(1, paramId)
+                    ps.executeQuery().use { rs ->
+                        while (rs.next()) add(rowOf(rs))
+                    }
                 }
-            }
+        }
     }
 
-    fun listByMsgCode(paramId: Int, msgCode: String): List<RspRule> = buildList {
-        database.connection
-            .prepareStatement(
-                "$BASE_SELECT WHERE paramid = ? AND msgcode = ? " +
-                    "ORDER BY procode ASC, bitno ASC, criteria ASC, offset ASC"
-            )
-            .use { ps ->
-                ps.setInt(1, paramId)
-                ps.setString(2, msgCode)
-                ps.executeQuery().use { rs ->
-                    while (rs.next()) add(rowOf(rs))
+    fun listByMsgCode(paramId: Int, msgCode: String): List<RspRule> = database.withLock {
+        buildList {
+            database.connection
+                .prepareStatement(
+                    "$BASE_SELECT WHERE paramid = ? AND msgcode = ? " +
+                        "ORDER BY procode ASC, bitno ASC, criteria ASC, offset ASC"
+                )
+                .use { ps ->
+                    ps.setInt(1, paramId)
+                    ps.setString(2, msgCode)
+                    ps.executeQuery().use { rs ->
+                        while (rs.next()) add(rowOf(rs))
+                    }
                 }
-            }
+        }
     }
 
-    fun upsert(rule: RspRule) {
-        val exists = keyExists(
+    fun upsert(rule: RspRule): Unit = database.withLock {
+        val exists = keyExistsLocked(
             paramId = rule.paramId,
             msgCode = rule.msgCode,
             procCode = rule.procCode,
@@ -103,7 +111,7 @@ class RspRuleDao(private val database: Database) {
         bitNo: Int,
         criteria: Int,
         offset: Int,
-    ): Boolean {
+    ): Boolean = database.withLock {
         database.connection
             .prepareStatement(
                 "DELETE FROM t_rsprule " +
@@ -117,20 +125,40 @@ class RspRuleDao(private val database: Database) {
                 ps.setInt(4, bitNo)
                 ps.setInt(5, criteria)
                 ps.setInt(6, offset)
-                return ps.executeUpdate() > 0
+                ps.executeUpdate() > 0
             }
     }
 
-    fun deleteAllForParam(paramId: Int): Int {
+    fun deleteAllForParam(paramId: Int): Int = database.withLock {
         database.connection
             .prepareStatement("DELETE FROM t_rsprule WHERE paramid = ?")
             .use { ps ->
                 ps.setInt(1, paramId)
-                return ps.executeUpdate()
+                ps.executeUpdate()
             }
     }
 
-    private fun keyExists(
+    /**
+     * Re-point every rule whose `dataid` equals [oldDataId] to [newDataId]
+     * within [paramId]. Returns the number of affected rows. Used by the
+     * UI's "delete dataset" path to clear references rather than leaving
+     * orphan `dataid` pointers that the runtime resolves to empty
+     * datasets (silent empty-body responses).
+     */
+    fun retargetDataId(paramId: Int, oldDataId: Int, newDataId: Int): Int = database.withLock {
+        database.connection
+            .prepareStatement(
+                "UPDATE t_rsprule SET dataid = ? WHERE paramid = ? AND dataid = ?"
+            )
+            .use { ps ->
+                ps.setInt(1, newDataId)
+                ps.setInt(2, paramId)
+                ps.setInt(3, oldDataId)
+                ps.executeUpdate()
+            }
+    }
+
+    private fun keyExistsLocked(
         paramId: Int,
         msgCode: String,
         procCode: String,

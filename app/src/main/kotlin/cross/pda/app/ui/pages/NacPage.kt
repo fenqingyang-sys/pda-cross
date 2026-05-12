@@ -589,6 +589,12 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
             // and the "re-open same dialog after close" edge case it
             // would create.
             SettingDialogsRow(
+                // Without an active profile every modal's persistence
+                // path silently no-ops (`profileId?.let { ... }`), which
+                // would let the operator believe edits were saved while
+                // nothing reached the DB. Disable the buttons so the
+                // pre-condition is visible up front.
+                enabled = profileId != null,
                 onProtocol = {
                     settingDialogs = settingDialogs.show(NacSettingDialog.Protocol)
                     iso8583ModalOpen = true
@@ -1151,7 +1157,10 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 mutableStateListOf<FieldRow>().apply { addAll(profileRows) }
             }
             Iso8583BitsModal(
-                onDismiss = { iso8583ModalOpen = false },
+                onDismiss = {
+                    iso8583ModalOpen = false
+                    settingDialogs = settingDialogs.hide(NacSettingDialog.Protocol)
+                },
                 rows = editingRows,
                 canEdit = profileId != null,
                 onAdd = {
@@ -1241,7 +1250,15 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     )
                 },
                 onSave = { newRows ->
-                    profileId?.let { id ->
+                    val id = profileId
+                    if (id == null) {
+                        // The Settings-row Protocol button is already
+                        // disabled when profileId is null, but the legacy
+                        // "Rsp Data" dropdown can still open this modal,
+                        // so guard the save path explicitly instead of
+                        // letting profileId?.let drop the rows on the floor.
+                        onLog(LogLevel.ERROR, "Iso8583 Bits save: no active profile")
+                    } else {
                         // TODO: surface validation failures inline once we
                         // wire FieldEditorState's checks into the modal.
                         runCatching { services.iso8583FieldDao.saveProfile(id, rowsToProfile(newRows)) }
@@ -1254,56 +1271,55 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             }
                     }
                     iso8583ModalOpen = false
+                    settingDialogs = settingDialogs.hide(NacSettingDialog.Protocol)
                 },
             )
         }
         if (setRuleOpen) {
             SetRuleModal(
-                onDismiss = { setRuleOpen = false },
+                onDismiss = {
+                    setRuleOpen = false
+                    settingDialogs = settingDialogs.hide(NacSettingDialog.Response)
+                },
                 rules = rspRules,
                 availableBits = availableBits,
                 ruleDataNameById = ruleDataNameById,
                 onAdd = {
-                    profileId?.let { pid ->
-                        val blank = ResponseRule(msg = "", proc = "")
-                        runCatching { services.rspRuleDao.upsert(blank.toStorage(pid)) }
-                            .onSuccess { rspRulesVersion++ }
-                            .onFailure { onLog(LogLevel.ERROR, "RspRule add failed: ${it.message}") }
+                    val pid = profileId
+                    if (pid == null) {
+                        onLog(LogLevel.ERROR, "RspRule add: no active profile")
+                        return@SetRuleModal
                     }
+                    // Refuse a second blank row — the (msg, proc, bit, crit,
+                    // offset) key is identical, so the DAO would silently
+                    // collapse it into an UPDATE and the operator would
+                    // see the list size stay flat with no error.
+                    if (rspRules.any { it.msg.isBlank() && it.proc.isBlank() }) {
+                        onLog(LogLevel.WARN, "RspRule add: blank row already exists; fill it first")
+                        return@SetRuleModal
+                    }
+                    val blank = ResponseRule(msg = "", proc = "")
+                    runCatching { services.rspRuleDao.upsert(blank.toStorage(pid)) }
+                        .onSuccess {
+                            rspRulesVersion++
+                            onLog(LogLevel.INFO, "RspRule added (blank)")
+                        }
+                        .onFailure { onLog(LogLevel.ERROR, "RspRule add failed: ${it.message}") }
                 },
                 onUpdate = { idx, r ->
-                    if (idx in rspRules.indices) {
-                        val old = rspRules[idx]
-                        profileId?.let { pid ->
-                            runCatching {
-                                // Delete the old key first if any of the key columns
-                                // (msg / proc / bit / criteria / offset) changed; otherwise
-                                // the upsert would create a phantom row at the new key
-                                // while leaving the old row behind.
-                                if (rowKeyChanged(old, r)) {
-                                    services.rspRuleDao.delete(
-                                        paramId = pid,
-                                        msgCode = old.msg,
-                                        procCode = old.proc,
-                                        bitNo = parseBitNo(old.bit),
-                                        criteria = criteriaLabelToCode(old.crit),
-                                        offset = old.off.toIntOrNull() ?: 0,
-                                    )
-                                }
-                                services.rspRuleDao.upsert(r.toStorage(pid))
-                            }.onSuccess {
-                                rspRules[idx] = r
-                            }.onFailure {
-                                onLog(LogLevel.ERROR, "RspRule update failed: ${it.message}")
-                            }
-                        }
+                    if (idx !in rspRules.indices) return@SetRuleModal
+                    val pid = profileId
+                    if (pid == null) {
+                        onLog(LogLevel.ERROR, "RspRule update: no active profile")
+                        return@SetRuleModal
                     }
-                },
-                onDelete = { idx ->
-                    if (idx in rspRules.indices) {
-                        val old = rspRules[idx]
-                        profileId?.let { pid ->
-                            runCatching {
+                    val old = rspRules[idx]
+                    runCatching {
+                        // Whole delete+upsert runs as one transaction so
+                        // we never observe an intermediate "old gone, new
+                        // not yet in" state on a concurrent matcher read.
+                        services.database.withTransaction {
+                            if (rowKeyChanged(old, r)) {
                                 services.rspRuleDao.delete(
                                     paramId = pid,
                                     msgCode = old.msg,
@@ -1312,9 +1328,53 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                                     criteria = criteriaLabelToCode(old.crit),
                                     offset = old.off.toIntOrNull() ?: 0,
                                 )
-                            }.onSuccess { rspRules.removeAt(idx) }
-                                .onFailure { onLog(LogLevel.ERROR, "RspRule delete failed: ${it.message}") }
+                            }
+                            services.rspRuleDao.upsert(r.toStorage(pid))
                         }
+                    }.onSuccess {
+                        // Bump version so a subsequent reopen reflects any
+                        // DAO-side normalisation (trim, type coercion); the
+                        // in-memory write keeps the editor responsive in
+                        // the meantime.
+                        rspRules[idx] = r
+                        rspRulesVersion++
+                    }.onFailure {
+                        // Force a reload so the UI cannot drift from DB
+                        // state when the transaction rolled back mid-way.
+                        rspRulesVersion++
+                        onLog(LogLevel.ERROR, "RspRule update failed: ${it.message}")
+                    }
+                },
+                onDelete = { idx ->
+                    if (idx !in rspRules.indices) return@SetRuleModal
+                    val pid = profileId
+                    if (pid == null) {
+                        onLog(LogLevel.ERROR, "RspRule delete: no active profile")
+                        return@SetRuleModal
+                    }
+                    val old = rspRules[idx]
+                    runCatching {
+                        services.rspRuleDao.delete(
+                            paramId = pid,
+                            msgCode = old.msg,
+                            procCode = old.proc,
+                            bitNo = parseBitNo(old.bit),
+                            criteria = criteriaLabelToCode(old.crit),
+                            offset = old.off.toIntOrNull() ?: 0,
+                        )
+                    }.onSuccess { deleted ->
+                        if (deleted) {
+                            rspRules.removeAt(idx)
+                            onLog(LogLevel.INFO, "RspRule deleted")
+                        } else {
+                            // DB and UI disagreed; resync rather than
+                            // silently popping a row that wasn't there.
+                            onLog(LogLevel.WARN, "RspRule delete: row not in DB, refreshing")
+                            rspRulesVersion++
+                        }
+                    }.onFailure {
+                        onLog(LogLevel.ERROR, "RspRule delete failed: ${it.message}")
+                        rspRulesVersion++
                     }
                 },
                 onPick = { idx ->
@@ -1344,28 +1404,43 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 pickerMode = dataPickerForRuleIdx != null,
                 onPickEntry = { id ->
                     val ruleIdx = dataPickerForRuleIdx ?: return@SetDataModal
-                    if (ruleIdx in rspRules.indices) {
+                    val pid = profileId
+                    if (pid == null) {
+                        onLog(LogLevel.ERROR, "RspRule pick: no active profile")
+                    } else if (ruleIdx in rspRules.indices) {
                         val updated = rspRules[ruleIdx].copy(rsp = id.toString())
-                        profileId?.let { pid ->
-                            // Only `rsp` changed — key columns (msg/proc/bit/crit/off)
-                            // are untouched, so a single upsert is enough.
-                            runCatching { services.rspRuleDao.upsert(updated.toStorage(pid)) }
-                                .onSuccess { rspRules[ruleIdx] = updated }
-                                .onFailure { onLog(LogLevel.ERROR, "RspRule pick failed: ${it.message}") }
-                        }
+                        runCatching { services.rspRuleDao.upsert(updated.toStorage(pid)) }
+                            .onSuccess {
+                                rspRules[ruleIdx] = updated
+                                rspRulesVersion++
+                                onLog(LogLevel.INFO, "RspRule rsp set to dataset #$id")
+                            }
+                            .onFailure {
+                                rspRulesVersion++
+                                onLog(LogLevel.ERROR, "RspRule pick failed: ${it.message}")
+                            }
                     }
                     dataPickerForRuleIdx = null
                     setDataOpen = false
                     setRuleOpen = true
                 },
                 onNew = {
-                    profileId?.let { pid ->
-                        runCatching {
-                            val newId = services.ruleDataDao.allocateId(pid)
-                            services.ruleDataDao.upsert(StorageRuleData(paramId = pid, id = newId, name = ""))
-                        }.onSuccess { ruleDatasVersion++ }
-                            .onFailure { onLog(LogLevel.ERROR, "RuleData new failed: ${it.message}") }
+                    val pid = profileId
+                    if (pid == null) {
+                        onLog(LogLevel.ERROR, "RuleData new: no active profile")
+                        return@SetDataModal
                     }
+                    runCatching {
+                        // Single locked allocate-then-insert; without it
+                        // two near-simultaneous "New" clicks could both
+                        // see the same MAX(id) and produce a phantom row.
+                        // A non-empty default name lets the operator tell
+                        // multiple new rows apart before they're renamed.
+                        services.ruleDataDao.allocateAndInsert(pid, name = "Dataset")
+                    }.onSuccess { newId ->
+                        ruleDatasVersion++
+                        onLog(LogLevel.INFO, "RuleData created (id=$newId)")
+                    }.onFailure { onLog(LogLevel.ERROR, "RuleData new failed: ${it.message}") }
                 },
                 onSelect = { /* highlight only — no persistence */ },
                 onOpen = { id ->
@@ -1382,23 +1457,48 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     }
                 },
                 onDelete = { id ->
-                    profileId?.let { pid ->
-                        runCatching {
-                            services.ruleDataDao.delete(pid, id)
+                    val pid = profileId
+                    if (pid == null) {
+                        onLog(LogLevel.ERROR, "RuleData delete: no active profile")
+                        return@SetDataModal
+                    }
+                    runCatching {
+                        // One transaction over three writes so deleting a
+                        // dataset never leaves orphan rules pointing to a
+                        // missing dataid (which the matcher silently turns
+                        // into empty-body responses) or orphan bit-data
+                        // rows that come back to haunt the next id reuse.
+                        services.database.withTransaction {
+                            services.rspRuleDao.retargetDataId(pid, oldDataId = id, newDataId = 0)
                             services.bitDataDao.deleteDataset(pid, id)
-                        }.onSuccess {
-                            ruleDatasVersion++
-                            bitDataRowsByDataId.remove(id)
-                        }.onFailure { onLog(LogLevel.ERROR, "RuleData delete failed: ${it.message}") }
+                            services.ruleDataDao.delete(pid, id)
+                        }
+                    }.onSuccess {
+                        ruleDatasVersion++
+                        // Refresh the rule list too — retargetDataId may
+                        // have cleared the `rsp` cell of one or more rows.
+                        rspRulesVersion++
+                        bitDataRowsByDataId.remove(id)
+                        onLog(LogLevel.INFO, "RuleData deleted (id=$id)")
+                    }.onFailure {
+                        ruleDatasVersion++
+                        rspRulesVersion++
+                        onLog(LogLevel.ERROR, "RuleData delete failed: ${it.message}")
                     }
                 },
                 onRename = { id, newName ->
-                    profileId?.let { pid ->
-                        runCatching {
-                            services.ruleDataDao.upsert(StorageRuleData(paramId = pid, id = id, name = newName))
-                        }.onSuccess { ruleDatasVersion++ }
-                            .onFailure { onLog(LogLevel.ERROR, "RuleData rename failed: ${it.message}") }
+                    val pid = profileId
+                    if (pid == null) {
+                        onLog(LogLevel.ERROR, "RuleData rename: no active profile")
+                        return@SetDataModal
                     }
+                    runCatching {
+                        services.ruleDataDao.upsert(StorageRuleData(paramId = pid, id = id, name = newName))
+                    }.onSuccess { ruleDatasVersion++ }
+                        .onFailure {
+                            ruleDatasVersion++
+                            onLog(LogLevel.ERROR, "RuleData rename failed: ${it.message}")
+                        }
                 },
             )
         }
@@ -1412,7 +1512,10 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     services.sysParamDao.listAll().firstOrNull { it.id == id }?.name
                 } ?: "",
                 initial = snapshot,
-                onDismiss = { setAcKeyOpen = false },
+                onDismiss = {
+                    setAcKeyOpen = false
+                    settingDialogs = settingDialogs.hide(NacSettingDialog.AcKey)
+                },
                 onSave = { rows ->
                     runCatching {
                         services.acKeyDao.listAll().forEach { services.acKeyDao.delete(it.pan) }
@@ -1423,6 +1526,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         onLog(LogLevel.ERROR, "Nac AcKey save failed: ${it.message}")
                     }
                     setAcKeyOpen = false
+                    settingDialogs = settingDialogs.hide(NacSettingDialog.AcKey)
                 },
             )
         }
@@ -1439,12 +1543,20 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     services.sysParamDao.listAll().firstOrNull { it.id == id }?.name
                 } ?: "",
                 initial = snapshot,
-                onDismiss = { setFactorOpen = false },
+                onDismiss = {
+                    setFactorOpen = false
+                    settingDialogs = settingDialogs.hide(NacSettingDialog.Factor)
+                },
                 onSave = { rows ->
-                    pid?.let { id ->
+                    val id = pid
+                    if (id == null) {
+                        onLog(LogLevel.ERROR, "Nac ArqcFactor save: no active profile")
+                    } else {
                         runCatching {
-                            services.arqcFactorDao.deleteAllForParam(id)
-                            rows.forEach { services.arqcFactorDao.upsert(it.copy(paramId = id)) }
+                            services.database.withTransaction {
+                                services.arqcFactorDao.deleteAllForParam(id)
+                                rows.forEach { services.arqcFactorDao.upsert(it.copy(paramId = id)) }
+                            }
                         }.onSuccess {
                             onLog(LogLevel.INFO, "Nac ArqcFactor saved: ${rows.size} factors")
                         }.onFailure {
@@ -1452,6 +1564,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         }
                     }
                     setFactorOpen = false
+                    settingDialogs = settingDialogs.hide(NacSettingDialog.Factor)
                 },
             )
         }
@@ -1473,7 +1586,10 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 } ?: "",
                 plugins = snapshot,
                 initialSelectedName = pluginId,
-                onDismiss = { setPluginOpen = false },
+                onDismiss = {
+                    setPluginOpen = false
+                    settingDialogs = settingDialogs.hide(NacSettingDialog.Plugin)
+                },
                 onSave = { name ->
                     pluginId = name
                     persistSingle(NacPageParam.Key.PLUGIN_ID, name)
@@ -1482,31 +1598,59 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         if (name.isBlank()) "Nac Plugin cleared" else "Nac Plugin set: $name",
                     )
                     setPluginOpen = false
+                    settingDialogs = settingDialogs.hide(NacSettingDialog.Plugin)
                 },
             )
         }
         bitDataOpenForDataId?.let { dataId ->
             val rows = bitDataRowsByDataId.getOrPut(dataId) { mutableStateListOf() }
+            // Persist on every per-action callback so a request that
+            // arrives mid-edit applies the row the operator just added /
+            // changed / deleted, instead of the snapshot last seen at
+            // open time. saveDataset is itself transactional.
+            val persist: () -> Unit = persist@{
+                val pid = profileId ?: run {
+                    onLog(LogLevel.ERROR, "BitData save: no active profile")
+                    return@persist
+                }
+                runCatching {
+                    services.bitDataDao.saveDataset(
+                        pid, dataId,
+                        rows.map { it.toStorage(pid, dataId) },
+                    )
+                }.onFailure { onLog(LogLevel.ERROR, "BitData save failed: ${it.message}") }
+            }
             BitDataModal(
                 onDismiss = {
-                    // Persist the dataset on close (replace-all transaction).
-                    profileId?.let { pid ->
-                        runCatching {
-                            services.bitDataDao.saveDataset(
-                                pid, dataId,
-                                rows.map { it.toStorage(pid, dataId) },
-                            )
-                        }.onFailure { onLog(LogLevel.ERROR, "BitData save failed: ${it.message}") }
-                    }
+                    // Add / Update / Delete each persist on commit, so a
+                    // dismiss does not need to write again — the row set
+                    // is already in DB.
                     bitDataOpenForDataId = null
                     bitDataOpenForName = ""
+                    // Pop back to the SetData list rather than dropping
+                    // the operator straight onto the page — they almost
+                    // always opened BitData by clicking "···" inside it.
+                    setDataOpen = true
                 },
                 name = bitDataOpenForName,
                 rows = rows,
                 availableBits = availableBits,
-                onAdd = { rows.add(BitDataRow(bit = "", rule = "")) },
-                onUpdate = { idx, r -> if (idx in rows.indices) rows[idx] = r },
-                onDelete = { idx -> if (idx in rows.indices) rows.removeAt(idx) },
+                onAdd = {
+                    rows.add(BitDataRow(bit = "", rule = ""))
+                    persist()
+                },
+                onUpdate = { idx, r ->
+                    if (idx in rows.indices) {
+                        rows[idx] = r
+                        persist()
+                    }
+                },
+                onDelete = { idx ->
+                    if (idx in rows.indices) {
+                        rows.removeAt(idx)
+                        persist()
+                    }
+                },
             )
         }
         if (selectParamOpen) {
@@ -2393,13 +2537,18 @@ private fun errorMessageOf(t: Throwable): String = t.message ?: t.javaClass.simp
  * `(msg, proc, bit, criteria, offset)` differs between [old] and [new].
  * Length / value / dataId / response data are non-key fields that the
  * DAO updates in-place via UPDATE, so they do not trigger a delete.
+ *
+ * Whitespace is trimmed before comparison so a stray trailing space from
+ * an inline edit does not look like a key change (which would otherwise
+ * trigger an extra delete + insert and split one row into two near-
+ * duplicates the operator can't distinguish).
  */
 private fun rowKeyChanged(old: ResponseRule, new: ResponseRule): Boolean =
-    old.msg != new.msg ||
-        old.proc != new.proc ||
-        old.bit != new.bit ||
-        old.crit != new.crit ||
-        old.off != new.off
+    old.msg.trim() != new.msg.trim() ||
+        old.proc.trim() != new.proc.trim() ||
+        old.bit.trim() != new.bit.trim() ||
+        old.crit.trim() != new.crit.trim() ||
+        old.off.trim() != new.off.trim()
 
 // ---------------------------------------------------------------------------
 // FieldRow ↔ Iso8583FieldProfile translation (mirrors FieldEditorState's
@@ -2490,6 +2639,7 @@ private fun pickSaveDmpFile(defaultName: String): File? {
 // ---------------------------------------------------------------------------
 @Composable
 private fun SettingDialogsRow(
+    enabled: Boolean,
     onProtocol: () -> Unit,
     onResponse: () -> Unit,
     onFactor: () -> Unit,
@@ -2513,17 +2663,17 @@ private fun SettingDialogsRow(
             color = c.ink2,
         )
         Text(
-            "· edit profile",
+            text = if (enabled) "· edit profile" else "· no active profile",
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
-            color = c.ink4,
+            color = if (enabled) c.ink4 else c.red,
         )
         VerticalDivider()
-        PdaBtn(label = "Protocol", onClick = onProtocol, size = PdaBtnSize.Small)
-        PdaBtn(label = "Response", onClick = onResponse, size = PdaBtnSize.Small)
-        PdaBtn(label = "Factor", onClick = onFactor, size = PdaBtnSize.Small)
-        PdaBtn(label = "AcKey", onClick = onAcKey, size = PdaBtnSize.Small)
-        PdaBtn(label = "Plugin", onClick = onPlugin, size = PdaBtnSize.Small)
+        PdaBtn(label = "Protocol", onClick = onProtocol, size = PdaBtnSize.Small, enabled = enabled)
+        PdaBtn(label = "Response", onClick = onResponse, size = PdaBtnSize.Small, enabled = enabled)
+        PdaBtn(label = "Factor", onClick = onFactor, size = PdaBtnSize.Small, enabled = enabled)
+        PdaBtn(label = "AcKey", onClick = onAcKey, size = PdaBtnSize.Small, enabled = enabled)
+        PdaBtn(label = "Plugin", onClick = onPlugin, size = PdaBtnSize.Small, enabled = enabled)
         Box(Modifier.weight(1f))
     }
 }

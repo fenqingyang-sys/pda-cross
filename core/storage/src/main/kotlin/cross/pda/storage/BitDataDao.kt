@@ -9,25 +9,31 @@ package cross.pda.storage
  * `(paramId, dataId)` pair atomically (delete then insert inside a single
  * [Database.withTransaction]). Row ordering mirrors the original PDA query
  * `ORDER BY abs(bitno) ASC`.
+ *
+ * Concurrency: every public method takes [Database.withLock]; multi-step
+ * operations like [saveDataset] additionally use [Database.withTransaction]
+ * which itself takes the same lock.
  */
 class BitDataDao(private val database: Database) {
 
-    fun listForDataset(paramId: Int, dataId: Int): List<BitDataRow> = buildList {
-        database.connection
-            .prepareStatement(
-                "SELECT paramid, dataid, bitno, genrule, bitdata FROM t_bitdata " +
-                    "WHERE paramid = ? AND dataid = ? ORDER BY abs(bitno) ASC"
-            )
-            .use { ps ->
-                ps.setInt(1, paramId)
-                ps.setInt(2, dataId)
-                ps.executeQuery().use { rs ->
-                    while (rs.next()) add(rowOf(rs))
+    fun listForDataset(paramId: Int, dataId: Int): List<BitDataRow> = database.withLock {
+        buildList {
+            database.connection
+                .prepareStatement(
+                    "SELECT paramid, dataid, bitno, genrule, bitdata FROM t_bitdata " +
+                        "WHERE paramid = ? AND dataid = ? ORDER BY abs(bitno) ASC"
+                )
+                .use { ps ->
+                    ps.setInt(1, paramId)
+                    ps.setInt(2, dataId)
+                    ps.executeQuery().use { rs ->
+                        while (rs.next()) add(rowOf(rs))
+                    }
                 }
-            }
+        }
     }
 
-    fun find(paramId: Int, dataId: Int, bitNo: Int): BitDataRow? {
+    fun find(paramId: Int, dataId: Int, bitNo: Int): BitDataRow? = database.withLock {
         database.connection
             .prepareStatement(
                 "SELECT paramid, dataid, bitno, genrule, bitdata FROM t_bitdata " +
@@ -38,10 +44,9 @@ class BitDataDao(private val database: Database) {
                 ps.setInt(2, dataId)
                 ps.setInt(3, bitNo)
                 ps.executeQuery().use { rs ->
-                    if (rs.next()) return rowOf(rs)
+                    if (rs.next()) rowOf(rs) else null
                 }
             }
-        return null
     }
 
     /**
@@ -59,12 +64,25 @@ class BitDataDao(private val database: Database) {
             }
         }
         database.withTransaction {
-            deleteDataset(paramId, dataId)
-            rows.forEach(::insertRow)
+            deleteDatasetLocked(paramId, dataId)
+            rows.forEach(::insertRowLocked)
         }
     }
 
-    fun deleteDataset(paramId: Int, dataId: Int): Int {
+    fun deleteDataset(paramId: Int, dataId: Int): Int = database.withLock {
+        deleteDatasetLocked(paramId, dataId)
+    }
+
+    fun deleteAllForParam(paramId: Int): Int = database.withLock {
+        database.connection
+            .prepareStatement("DELETE FROM t_bitdata WHERE paramid = ?")
+            .use { ps ->
+                ps.setInt(1, paramId)
+                ps.executeUpdate()
+            }
+    }
+
+    private fun deleteDatasetLocked(paramId: Int, dataId: Int): Int {
         database.connection
             .prepareStatement("DELETE FROM t_bitdata WHERE paramid = ? AND dataid = ?")
             .use { ps ->
@@ -74,16 +92,7 @@ class BitDataDao(private val database: Database) {
             }
     }
 
-    fun deleteAllForParam(paramId: Int): Int {
-        database.connection
-            .prepareStatement("DELETE FROM t_bitdata WHERE paramid = ?")
-            .use { ps ->
-                ps.setInt(1, paramId)
-                return ps.executeUpdate()
-            }
-    }
-
-    private fun insertRow(row: BitDataRow) {
+    private fun insertRowLocked(row: BitDataRow) {
         database.connection
             .prepareStatement(
                 "INSERT INTO t_bitdata (paramid, dataid, bitno, genrule, bitdata) " +

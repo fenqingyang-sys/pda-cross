@@ -40,36 +40,38 @@ class AppServices(
     val cli: PdaCliConfig = PdaCliConfig(),
 ) : AutoCloseable {
 
-    val sysParamDao: SysParamDao get() = SysParamDao(database)
-    val appSettingDao: AppSettingDao get() = AppSettingDao(database)
-    val iso8583FieldDao: Iso8583FieldDao get() = Iso8583FieldDao(database)
-    val rspRuleDao: RspRuleDao get() = RspRuleDao(database)
-    val ruleDataDao: RuleDataDao get() = RuleDataDao(database)
-    val bitDataDao: BitDataDao get() = BitDataDao(database)
-    val acKeyDao: AcKeyDao get() = AcKeyDao(database)
-    val arqcFactorDao: ArqcFactorDao get() = ArqcFactorDao(database)
-    val pageParamDao: PageParamDao get() = PageParamDao(database)
-    val pluginDao: PluginDao get() = PluginDao(database)
+    // DAO instances are stateless wrappers around `database`; cache one
+    // per AppServices instead of building a fresh wrapper on every access.
+    val sysParamDao: SysParamDao by lazy { SysParamDao(database) }
+    val appSettingDao: AppSettingDao by lazy { AppSettingDao(database) }
+    val iso8583FieldDao: Iso8583FieldDao by lazy { Iso8583FieldDao(database) }
+    val rspRuleDao: RspRuleDao by lazy { RspRuleDao(database) }
+    val ruleDataDao: RuleDataDao by lazy { RuleDataDao(database) }
+    val bitDataDao: BitDataDao by lazy { BitDataDao(database) }
+    val acKeyDao: AcKeyDao by lazy { AcKeyDao(database) }
+    val arqcFactorDao: ArqcFactorDao by lazy { ArqcFactorDao(database) }
+    val pageParamDao: PageParamDao by lazy { PageParamDao(database) }
+    val pluginDao: PluginDao by lazy { PluginDao(database) }
     /**
      * Persists Nac page UI state (Recv length mode, header, delay/idle,
      * Plugin/Arqc, transport) per profile in `t_paramitem` (page=4).
      * Lives at this layer so unit tests can swap the underlying [Database].
      */
-    val nacPageParamDao: NacPageParamDao get() = NacPageParamDao(pageParamDao, database)
+    val nacPageParamDao: NacPageParamDao by lazy { NacPageParamDao(pageParamDao, database) }
 
     /**
      * Persists Proxy page UI state (left listener + right forwarder
      * transport / port / resend) per profile in `t_paramitem` (page=5).
      * Lives at this layer so unit tests can swap the underlying [Database].
      */
-    val proxyPageParamDao: ProxyPageParamDao get() = ProxyPageParamDao(pageParamDao, database)
+    val proxyPageParamDao: ProxyPageParamDao by lazy { ProxyPageParamDao(pageParamDao, database) }
 
     /**
      * Persists Icc page UI state (CommPort, Slot, EnablePBOC, AutoGetResponse)
      * per profile in `t_paramitem` (page=8). Lives at this layer so unit
      * tests can swap the underlying [Database].
      */
-    val iccPageParamDao: IccPageParamDao get() = IccPageParamDao(pageParamDao, database)
+    val iccPageParamDao: IccPageParamDao by lazy { IccPageParamDao(pageParamDao, database) }
 
     /**
      * Persists SerMon (Serial Monitor) page UI state (AsciiMode, RS232
@@ -77,7 +79,7 @@ class AppServices(
      * `t_paramitem` (page=13). Mirrors [nacPageParamDao]'s wiring style
      * so unit tests can swap the underlying [Database].
      */
-    val serMonPageParamDao: SerMonPageParamDao get() = SerMonPageParamDao(pageParamDao, database)
+    val serMonPageParamDao: SerMonPageParamDao by lazy { SerMonPageParamDao(pageParamDao, database) }
 
     /**
      * Persists Socket page UI state (ServerIP / ServerPort plus the
@@ -87,7 +89,7 @@ class AppServices(
      * extensions. Lives at this layer so unit tests can swap the
      * underlying [Database].
      */
-    val socketPageParamDao: SocketPageParamDao get() = SocketPageParamDao(pageParamDao, database)
+    val socketPageParamDao: SocketPageParamDao by lazy { SocketPageParamDao(pageParamDao, database) }
 
     /**
      * Single shared NAC `Listen` server controller for the UI lifetime.

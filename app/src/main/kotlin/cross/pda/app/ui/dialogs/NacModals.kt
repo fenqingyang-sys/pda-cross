@@ -52,7 +52,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isCtrlPressed
@@ -194,7 +200,10 @@ fun Iso8583BitsModal(
                 }
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
-                    itemsIndexed(rows) { i, row ->
+                    // Bit number is unique per profile (PK in t_iso8583), so
+                    // it survives Add/Delete/Sort without recreating the
+                    // EditableCell state for the rows that didn't move.
+                    itemsIndexed(rows, key = { _, r -> r.bit }) { i, row ->
                         ContextMenuArea(
                             items = {
                                 listOf(
@@ -693,7 +702,17 @@ fun SetRuleModal(
                 }
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
-                    itemsIndexed(rules) { i, rule ->
+                    // Stable composite key: (index, content fingerprint).
+                    // ResponseRule has no DB id, so we synthesise one from the
+                    // user-visible columns. Editing a contributing field will
+                    // legitimately rebuild that one row, which is preferable
+                    // to the previous keyless behaviour where every onAdd /
+                    // upstream version-bump rebuilt the whole list and stole
+                    // the focused row's caret mid-typing.
+                    itemsIndexed(
+                        rules,
+                        key = { i, r -> "$i:${r.msg}:${r.proc}:${r.bit}:${r.crit}:${r.off}" },
+                    ) { i, rule ->
                         EditableRuleRow(
                             rule = rule,
                             even = i % 2 == 0,
@@ -832,6 +851,7 @@ fun SetDataModal(
                 label = "New",
                 onClick = onNew,
                 size = PdaBtnSize.Small,
+                enabled = !pickerMode,
                 leadingIcon = { Icon(Icons.Outlined.Add, null, Modifier.size(12.dp)) },
             )
         },
@@ -889,7 +909,9 @@ fun SetDataModal(
                 }
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
-                    itemsIndexed(rules) { i, item ->
+                    // RuleData has a stable DB id — use it directly so rename
+                    // / reorder / delete preserve the editing row's identity.
+                    itemsIndexed(rules, key = { _, r -> r.id }) { i, item ->
                         val isSelected = selected == item.id
                         val bg = when {
                             isSelected -> c.accentSoft
@@ -926,6 +948,7 @@ fun SetDataModal(
                                 value = item.name,
                                 modifier = Modifier.weight(1f),
                                 mono = false,
+                                readOnly = pickerMode,
                             ) { newName -> onRename(item.id, newName) }
                             if (!pickerMode) {
                                 Box(
@@ -1032,7 +1055,14 @@ fun BitDataModal(
                 }
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
-                    itemsIndexed(rows) { i, row ->
+                    // BitDataRow has no stable id — composite (index, bit, rule)
+                    // key keeps the focused row's identity stable across
+                    // unrelated upstream rebuilds. Editing the bit / rule
+                    // columns intentionally invalidates that row only.
+                    itemsIndexed(
+                        rows,
+                        key = { i, r -> "$i:${r.bit}:${r.rule}" },
+                    ) { i, row ->
                         val bg = if (i % 2 == 0) c.surface else c.surface2
                         Row(
                             Modifier.fillMaxWidth().background(bg).height(34.dp).padding(vertical = 3.dp),
@@ -1521,13 +1551,28 @@ private fun SelectParamRowView(
 // Inline editor cells — small wrappers around PdaTextField / DropdownMenu.
 // ─────────────────────────────────────────────────────────────────────────
 
+/**
+ * Inline-editable text cell that **defers commit** to focus-loss / Enter.
+ *
+ * Each keystroke only updates the local [draft]; we only fire [onChange]
+ * once when the user tabs / clicks away or presses Enter. This avoids the
+ * old per-keystroke DAO delete+upsert storm that was rebuilding the
+ * SnapshotStateList and stealing focus mid-typing.
+ *
+ * The `remember(value)` keys reset [draft] / [lastCommitted] when the
+ * external value changes (e.g. row reset from upstream), so the cell
+ * stays in sync with the data layer.
+ */
 @Composable
 private fun EditableCell(
     value: String,
     modifier: Modifier = Modifier,
     mono: Boolean = true,
+    readOnly: Boolean = false,
     onChange: (String) -> Unit,
 ) {
+    var draft by remember(value) { mutableStateOf(value) }
+    var lastCommitted by remember(value) { mutableStateOf(value) }
     Box(
         modifier
             .fillMaxHeight()
@@ -1535,10 +1580,29 @@ private fun EditableCell(
         contentAlignment = Alignment.CenterStart,
     ) {
         PdaTextField(
-            value = value,
-            onValueChange = onChange,
+            value = draft,
+            onValueChange = { if (!readOnly) draft = it },
             mono = mono,
+            readOnly = readOnly,
             height = 26.dp,
+            modifier = Modifier
+                .onFocusChanged { focusState ->
+                    if (!focusState.isFocused && draft != lastCommitted) {
+                        onChange(draft)
+                        lastCommitted = draft
+                    }
+                }
+                .onKeyEvent { event ->
+                    if (event.key == Key.Enter && event.type == KeyEventType.KeyUp) {
+                        if (draft != lastCommitted) {
+                            onChange(draft)
+                            lastCommitted = draft
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                },
         )
     }
 }
@@ -1792,7 +1856,13 @@ fun SetAcKeyModal(
                 }
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
-                    itemsIndexed(rows) { i, row ->
+                    // Compose key on (index, pan): pan is the editable
+                    // identifier; the index disambiguates two blank rows
+                    // until each gets a unique pan.
+                    itemsIndexed(
+                        rows,
+                        key = { i, r -> "$i:${r.pan}" },
+                    ) { i, row ->
                         EditableAcKeyRow(
                             row = row,
                             even = i % 2 == 0,
@@ -1961,7 +2031,13 @@ fun SetFactorModal(
                 }
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
-                    itemsIndexed(rows) { i, row ->
+                    // Compose key on (index, item): item is the editable
+                    // identifier; the index disambiguates two blank rows
+                    // until each is renamed.
+                    itemsIndexed(
+                        rows,
+                        key = { i, r -> "$i:${r.item}" },
+                    ) { i, row ->
                         EditableArqcFactorRow(
                             row = row,
                             even = i % 2 == 0,
@@ -2096,7 +2172,9 @@ fun SetPluginModal(
                 }
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
-                    itemsIndexed(plugins) { i, p ->
+                    // Plugin name is the unique key in t_plugin; the modal
+                    // is read-only so name doesn't change after open.
+                    itemsIndexed(plugins, key = { _, p -> p.name }) { i, p ->
                         PluginPickRow(
                             label = p.name,
                             version = p.version,
