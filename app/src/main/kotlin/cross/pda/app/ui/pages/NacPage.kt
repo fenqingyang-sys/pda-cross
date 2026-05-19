@@ -2243,13 +2243,15 @@ private fun ParsedBitsList(structured: String) {
             renderedAny = true
         }
         if (!renderedAny) {
-            Text(
-                text = structured,
-                fontSize = 11.5f.sp,
-                color = if (structured.trimStart().startsWith("// ERROR")) c.red else c.ink2,
-                fontFamily = pdaFonts().mono,
-                modifier = Modifier.fillMaxWidth().padding(14.dp),
-            )
+            SelectionContainer {
+                Text(
+                    text = structured,
+                    fontSize = 11.5f.sp,
+                    color = if (structured.trimStart().startsWith("// ERROR")) c.red else c.ink2,
+                    fontFamily = pdaFonts().mono,
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                )
+            }
         }
     }
 }
@@ -2266,7 +2268,7 @@ private fun BitRow(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (bitNo != null) {
@@ -2282,21 +2284,23 @@ private fun BitRow(
                 modifier = Modifier.width(54.dp),
             )
         }
-        Text(
-            text = name,
-            fontSize = 12.sp,
-            color = c.ink2,
-            modifier = Modifier.width(150.dp),
-            maxLines = 1,
-        )
-        Text(
-            text = value,
-            fontSize = 11.5f.sp,
-            color = c.ink,
-            fontFamily = pdaFonts().mono,
-            maxLines = 1,
-            modifier = Modifier.weight(1f),
-        )
+        SelectionContainer(modifier = Modifier.width(150.dp)) {
+            Text(
+                text = name,
+                fontSize = 12.sp,
+                color = c.ink2,
+                maxLines = 1,
+            )
+        }
+        SelectionContainer(modifier = Modifier.weight(1f)) {
+            Text(
+                text = value,
+                fontSize = 11.5f.sp,
+                color = c.ink,
+                fontFamily = pdaFonts().mono,
+                lineHeight = (11.5f * 1.45f).sp,
+            )
+        }
     }
     HorizontalDivider(color = c.hairline2, thickness = 1.dp)
 }
