@@ -14,7 +14,7 @@ package cross.pda.storage
  */
 class PluginDao(private val database: Database) {
 
-    fun listAll(): List<PluginInfo> {
+    fun listAll(): List<PluginInfo> = database.withLock {
         val out = mutableListOf<PluginInfo>()
         database.connection.prepareStatement(
             "SELECT id, name, ver, author, mail FROM t_plugin ORDER BY id ASC",
@@ -33,6 +33,6 @@ class PluginDao(private val database: Database) {
                 }
             }
         }
-        return out
+        out
     }
 }

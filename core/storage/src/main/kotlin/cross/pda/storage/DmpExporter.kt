@@ -25,7 +25,7 @@ import java.sql.Types
  */
 class DmpExporter(private val database: Database) {
 
-    fun export(paramId: Int): String {
+    fun export(paramId: Int): String = database.withLock {
         val profileName = SysParamDao(database).findById(paramId)?.name ?: ""
         val out = StringBuilder()
         out.append("00,PDA export file, please DO NOT edit!\n")
@@ -38,7 +38,7 @@ class DmpExporter(private val database: Database) {
         dumpTable(out, paramId, T_RSPRULE)
         dumpTable(out, paramId, T_ARQC_FACTOR)
 
-        return out.toString()
+        out.toString()
     }
 
     private fun dumpTable(out: StringBuilder, paramId: Int, spec: TableSpec) {

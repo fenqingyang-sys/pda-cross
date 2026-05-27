@@ -53,6 +53,11 @@ import javax.net.ssl.SSLServerSocket
  *                  to display the remote address of the connected POS.
  *                  Listener errors are swallowed — callbacks must not
  *                  break the accept loop.
+ * @param onClientClosed optional callback fired when the active peer
+ *                  disconnects naturally (EOF, idle timeout, read/write
+ *                  failure, one-transaction completion). Operator-driven
+ *                  close and server shutdown clear the active handle first
+ *                  so callers can emit exactly one close event themselves.
  * @param idleTimeoutMillisOverride **internal**. Tests pass a sub-second
  *                  override here so they don't have to wait the
  *                  config-default 60s. Production code leaves this null
@@ -62,6 +67,7 @@ class NacTcpServer(
     private val config: NacServerConfig,
     private val responder: NacResponder,
     private val onPeerConnected: ((host: String, port: Int) -> Unit)? = null,
+    private val onClientClosed: (() -> Unit)? = null,
     internal val idleTimeoutMillisOverride: Long? = null,
 ) {
     init {
@@ -177,6 +183,7 @@ class NacTcpServer(
         }
 
         // 2. Close all live client sockets — unblocks workers stuck on read.
+        activeClient.getAndSet(null)
         // Use ArrayList(coll) (which delegates to COW#toArray — an atomic
         // snapshot) instead of stdlib toList(): the latter combines
         // COW#size with a fresh iterator, and a worker that removes itself
@@ -329,9 +336,10 @@ class NacTcpServer(
                 if (config.oneTxn) break
             }
         } finally {
-            activeClient.compareAndSet(handle, null)
+            val wasActive = activeClient.compareAndSet(handle, null)
             activeSockets.remove(client)
             try { client.close() } catch (_: IOException) { /* best-effort */ }
+            if (wasActive) notifyClientClosed()
         }
     }
 
@@ -347,6 +355,15 @@ class NacTcpServer(
         val port = client.port
         try {
             cb(host, port)
+        } catch (_: Throwable) {
+            // best-effort: subscriber bugs are not the server's problem.
+        }
+    }
+
+    private fun notifyClientClosed() {
+        val cb = onClientClosed ?: return
+        try {
+            cb()
         } catch (_: Throwable) {
             // best-effort: subscriber bugs are not the server's problem.
         }

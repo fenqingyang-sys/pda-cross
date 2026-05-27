@@ -13,11 +13,11 @@ package cross.pda.storage
  */
 class IccLogInfoDao(private val database: Database) {
 
-    fun count(): Int {
+    fun count(): Int = database.withLock {
         database.connection.createStatement().use { stmt ->
             stmt.executeQuery("SELECT COUNT(*) FROM t_iccloginfo").use { rs ->
                 rs.next()
-                return rs.getInt(1)
+                rs.getInt(1)
             }
         }
     }
@@ -32,17 +32,23 @@ class IccLogInfoDao(private val database: Database) {
      * line classification — the original V10 ASC ordering let short
      * prefixes shadow longer rules.
      */
-    fun listAll(): List<IccLogInfo> = buildList {
-        database.connection.createStatement().use { stmt ->
-            stmt.executeQuery(
-                "$BASE_SELECT ORDER BY length(data) DESC"
-            ).use { rs ->
-                while (rs.next()) add(rowOf(rs))
+    fun listAll(): List<IccLogInfo> = database.withLock {
+        buildList {
+            database.connection.createStatement().use { stmt ->
+                stmt.executeQuery(
+                    "$BASE_SELECT ORDER BY length(data) DESC"
+                ).use { rs ->
+                    while (rs.next()) add(rowOf(rs))
+                }
             }
         }
     }
 
-    fun find(type: Int, data: String, action: IccLogAction): IccLogInfo? {
+    fun find(type: Int, data: String, action: IccLogAction): IccLogInfo? = database.withLock {
+        findLocked(type, data, action)
+    }
+
+    private fun findLocked(type: Int, data: String, action: IccLogAction): IccLogInfo? {
         database.connection
             .prepareStatement(
                 "$BASE_SELECT WHERE type = ? AND data = ? AND action = ?"
@@ -58,12 +64,12 @@ class IccLogInfoDao(private val database: Database) {
         return null
     }
 
-    fun upsert(row: IccLogInfo) {
-        val existing = find(row.type, row.data, row.action)
+    fun upsert(row: IccLogInfo): Unit = database.withLock {
+        val existing = findLocked(row.type, row.data, row.action)
         if (existing == null) insert(row) else update(row)
     }
 
-    fun delete(type: Int, data: String, action: IccLogAction): Boolean {
+    fun delete(type: Int, data: String, action: IccLogAction): Boolean = database.withLock {
         database.connection
             .prepareStatement(
                 "DELETE FROM t_iccloginfo WHERE type = ? AND data = ? AND action = ?"
@@ -72,13 +78,13 @@ class IccLogInfoDao(private val database: Database) {
                 ps.setInt(1, type)
                 ps.setString(2, data)
                 ps.setInt(3, action.code)
-                return ps.executeUpdate() > 0
+                ps.executeUpdate() > 0
             }
     }
 
-    fun deleteAll(): Int {
+    fun deleteAll(): Int = database.withLock {
         database.connection.createStatement().use { stmt ->
-            return stmt.executeUpdate("DELETE FROM t_iccloginfo")
+            stmt.executeUpdate("DELETE FROM t_iccloginfo")
         }
     }
 

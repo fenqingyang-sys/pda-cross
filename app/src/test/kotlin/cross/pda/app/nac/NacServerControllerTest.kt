@@ -534,6 +534,35 @@ class NacServerControllerTest : StringSpec({
         }
     }
 
+    "dispatches ClientClosed when peer disconnects without operator action" {
+        Database.inMemory().use { db ->
+            seed(db)
+            val controller = NacServerController(AppServices(db))
+            val gotPeer = CountDownLatch(1)
+            val gotClosed = CountDownLatch(1)
+            val unsubscribe = controller.subscribe { event ->
+                when (event) {
+                    is NacResponderEvent.PeerConnected -> gotPeer.countDown()
+                    NacResponderEvent.ClientClosed -> gotClosed.countDown()
+                    else -> Unit
+                }
+            }
+            try {
+                controller.start(
+                    NacServerController.Config(paramId = PARAM, port = 0, frameSpec = frameSpec),
+                )
+                Socket().use { sock ->
+                    sock.connect(InetSocketAddress("127.0.0.1", controller.boundPort()), 2_000)
+                    gotPeer.await(2, TimeUnit.SECONDS) shouldBe true
+                }
+                gotClosed.await(2, TimeUnit.SECONDS) shouldBe true
+            } finally {
+                unsubscribe()
+                controller.stop()
+            }
+        }
+    }
+
 }) {
     companion object {
         fun readOneFrame(sock: Socket, spec: FrameSpec): ByteArray {

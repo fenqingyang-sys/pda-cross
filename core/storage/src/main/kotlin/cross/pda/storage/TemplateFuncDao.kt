@@ -19,7 +19,7 @@ import java.sql.Statement
  */
 class TemplateFuncDao(private val database: Database) {
 
-    fun insert(paramid: Long, funcCode: String): Long {
+    fun insert(paramid: Long, funcCode: String): Long = database.withLock {
         require(funcCode.isNotBlank()) { "TemplateFuncDao.insert: funcCode must not be blank" }
         database.connection
             .prepareStatement(
@@ -32,47 +32,49 @@ class TemplateFuncDao(private val database: Database) {
                 ps.executeUpdate()
                 ps.generatedKeys.use { keys ->
                     check(keys.next()) { "INSERT into t_template_func returned no generated key" }
-                    return keys.getLong(1)
+                    keys.getLong(1)
                 }
             }
     }
 
-    fun listByParamId(paramid: Long): List<TemplateFunc> = buildList {
-        database.connection
-            .prepareStatement(
-                "SELECT func_id, paramid, func_code FROM t_template_func " +
-                    "WHERE paramid = ? ORDER BY func_id ASC"
-            )
-            .use { ps ->
-                ps.setLong(1, paramid)
-                ps.executeQuery().use { rs ->
-                    while (rs.next()) {
-                        add(
-                            TemplateFunc(
-                                funcId = rs.getLong(1),
-                                paramid = rs.getLong(2),
-                                funcCode = rs.getString(3) ?: "",
+    fun listByParamId(paramid: Long): List<TemplateFunc> = database.withLock {
+        buildList {
+            database.connection
+                .prepareStatement(
+                    "SELECT func_id, paramid, func_code FROM t_template_func " +
+                        "WHERE paramid = ? ORDER BY func_id ASC"
+                )
+                .use { ps ->
+                    ps.setLong(1, paramid)
+                    ps.executeQuery().use { rs ->
+                        while (rs.next()) {
+                            add(
+                                TemplateFunc(
+                                    funcId = rs.getLong(1),
+                                    paramid = rs.getLong(2),
+                                    funcCode = rs.getString(3) ?: "",
+                                )
                             )
-                        )
+                        }
                     }
                 }
-            }
+        }
     }
 
-    fun deleteByParamId(paramid: Long): Int {
+    fun deleteByParamId(paramid: Long): Int = database.withLock {
         database.connection
             .prepareStatement("DELETE FROM t_template_func WHERE paramid = ?")
             .use { ps ->
                 ps.setLong(1, paramid)
-                return ps.executeUpdate()
+                ps.executeUpdate()
             }
     }
 
-    fun count(): Int {
+    fun count(): Int = database.withLock {
         database.connection.createStatement().use { stmt ->
             stmt.executeQuery("SELECT COUNT(*) FROM t_template_func").use { rs ->
                 rs.next()
-                return rs.getInt(1)
+                rs.getInt(1)
             }
         }
     }

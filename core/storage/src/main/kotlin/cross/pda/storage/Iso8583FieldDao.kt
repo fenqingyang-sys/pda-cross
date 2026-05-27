@@ -19,7 +19,7 @@ import cross.pda.iso8583.BitSpec
  */
 class Iso8583FieldDao(private val database: Database) {
 
-    fun loadProfile(paramId: Int): Iso8583FieldProfile {
+    fun loadProfile(paramId: Int): Iso8583FieldProfile = database.withLock {
         var mtiSpec: BitSpec? = null
         val fields = LinkedHashMap<Int, BitSpec>()
 
@@ -56,7 +56,7 @@ class Iso8583FieldDao(private val database: Database) {
                     }
                 }
             }
-        return Iso8583FieldProfile(mtiSpec = mtiSpec, fields = fields)
+        Iso8583FieldProfile(mtiSpec = mtiSpec, fields = fields)
     }
 
     /**
@@ -80,7 +80,7 @@ class Iso8583FieldDao(private val database: Database) {
      * to be atomic alongside other writes should wrap the call in
      * [Database.withTransaction] themselves. [saveProfile] already does.
      */
-    fun deleteProfile(paramId: Int) {
+    fun deleteProfile(paramId: Int): Unit = database.withLock {
         database.connection
             .prepareStatement("DELETE FROM t_iso8583 WHERE paramid = ?")
             .use { ps ->

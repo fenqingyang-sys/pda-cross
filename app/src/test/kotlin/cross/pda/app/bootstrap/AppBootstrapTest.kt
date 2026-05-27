@@ -66,19 +66,18 @@ class AppBootstrapTest : StringSpec({
         }
     }
 
-    "runIfNeeded skips when t_sysparam already populated" {
+    "runIfNeeded skips DMP import but still seeds dictionaries when t_sysparam already populated" {
         Database.inMemory().use { db ->
             // Pre-populate t_sysparam so the importer should skip.
             SysParamDao(db).upsert(1, "ExistingProfile")
             val emvDao = EmvTagDao(db)
-            val emvCountBefore = emvDao.count()
             val iccDao = IccLogInfoDao(db)
-            val iccCountBefore = iccDao.count()
+            val iccStatusDao = IccStatusDao(db)
 
             val captured = mutableListOf<Pair<LogLevel, String>>()
             val bootstrap = AppBootstrap(
                 database = db,
-                dmpResource = { ByteArrayInputStream(readDmpResource()) },
+                dmpResource = { error("DMP should not be read when profiles already exist") },
                 log = { lvl, msg -> captured += lvl to msg },
             )
 
@@ -87,10 +86,10 @@ class AppBootstrapTest : StringSpec({
             result shouldBe BootstrapResult.SKIPPED
             // No new t_sysparam rows beyond what we pre-populated.
             SysParamDao(db).listAll().size shouldBe 1
-            // EMV dictionary unchanged.
-            emvDao.count() shouldBe emvCountBefore
-            // ICC log classifier unchanged.
-            iccDao.count() shouldBe iccCountBefore
+            // Existing profiles should not block idempotent dictionary repair.
+            emvDao.count() shouldBe 331
+            iccDao.count() shouldBe 35
+            iccStatusDao.count() shouldBe IccStatusSeed.DEFAULT_ROWS.size
             captured.any { it.first == LogLevel.INFO } shouldBe true
         }
     }

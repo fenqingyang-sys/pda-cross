@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import java.io.IOException
 
@@ -151,7 +152,9 @@ class SerialDriver(private val config: SerialConfig) {
      * success — SerMonPage may double-fire the Open button while the
      * background open is in flight.
      */
-    fun open(): Boolean = runBlocking {
+    fun open(): Boolean = runBlocking { openAsync() }
+
+    suspend fun openAsync(): Boolean = withContext(Dispatchers.IO) {
         stateLock.withLock { openLocked() }
     }
 
@@ -244,7 +247,9 @@ class SerialDriver(private val config: SerialConfig) {
                 return
             }
             try {
-                val n = p.writeBytes(bytes, bytes.size)
+                val n = withContext(Dispatchers.IO) {
+                    p.writeBytes(bytes, bytes.size)
+                }
                 if (n < bytes.size) {
                     _events.emit(
                         SerialEvent.Error(
@@ -270,7 +275,11 @@ class SerialDriver(private val config: SerialConfig) {
      * SerMonPage's `DisposableEffect` cleanup path).
      */
     fun close() {
-        runBlocking {
+        runBlocking { closeAsync() }
+    }
+
+    suspend fun closeAsync() {
+        withContext(Dispatchers.IO) {
             stateLock.withLock {
                 if (!openFlag) {
                     // Still emit Closed if a previous open succeeded but

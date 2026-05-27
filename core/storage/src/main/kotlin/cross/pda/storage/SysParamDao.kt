@@ -9,15 +9,21 @@ package cross.pda.storage
  */
 class SysParamDao(private val database: Database) {
 
-    fun listAll(): List<SysParam> = buildList {
-        database.connection.createStatement().use { stmt ->
-            stmt.executeQuery("SELECT id, name FROM t_sysparam ORDER BY id ASC").use { rs ->
-                while (rs.next()) add(SysParam(rs.getInt(1), rs.getString(2) ?: ""))
+    fun listAll(): List<SysParam> = database.withLock {
+        buildList {
+            database.connection.createStatement().use { stmt ->
+                stmt.executeQuery("SELECT id, name FROM t_sysparam ORDER BY id ASC").use { rs ->
+                    while (rs.next()) add(SysParam(rs.getInt(1), rs.getString(2) ?: ""))
+                }
             }
         }
     }
 
-    fun findById(id: Int): SysParam? {
+    fun findById(id: Int): SysParam? = database.withLock {
+        findByIdLocked(id)
+    }
+
+    private fun findByIdLocked(id: Int): SysParam? {
         database.connection
             .prepareStatement("SELECT id, name FROM t_sysparam WHERE id = ?")
             .use { ps ->
@@ -29,16 +35,15 @@ class SysParamDao(private val database: Database) {
         return null
     }
 
-    fun findByName(name: String): SysParam? {
+    fun findByName(name: String): SysParam? = database.withLock {
         database.connection
             .prepareStatement("SELECT id, name FROM t_sysparam WHERE name = ?")
             .use { ps ->
                 ps.setString(1, name)
                 ps.executeQuery().use { rs ->
-                    if (rs.next()) return SysParam(rs.getInt(1), rs.getString(2) ?: "")
+                    if (rs.next()) SysParam(rs.getInt(1), rs.getString(2) ?: "") else null
                 }
             }
-        return null
     }
 
     /**
@@ -50,8 +55,8 @@ class SysParamDao(private val database: Database) {
      * a bulk caller that needs atomicity across many upserts should wrap
      * the loop in [Database.withTransaction].
      */
-    fun upsert(id: Int, name: String) {
-        val existing = findById(id)
+    fun upsert(id: Int, name: String): Unit = database.withLock {
+        val existing = findByIdLocked(id)
         if (existing == null) {
             database.connection
                 .prepareStatement("INSERT INTO t_sysparam (id, name) VALUES (?, ?)")
@@ -76,16 +81,16 @@ class SysParamDao(private val database: Database) {
      * table. Matches the original PDA's monotonically-increasing
      * profile-id allocation.
      */
-    fun allocateId(): Int {
+    fun allocateId(): Int = database.withLock {
         database.connection.createStatement().use { stmt ->
             stmt.executeQuery("SELECT COALESCE(MAX(id), 0) FROM t_sysparam").use { rs ->
                 rs.next()
-                return rs.getInt(1) + 1
+                rs.getInt(1) + 1
             }
         }
     }
 
-    fun delete(id: Int) {
+    fun delete(id: Int): Unit = database.withLock {
         database.connection
             .prepareStatement("DELETE FROM t_sysparam WHERE id = ?")
             .use { ps ->

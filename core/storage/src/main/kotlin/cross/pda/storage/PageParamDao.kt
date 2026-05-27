@@ -10,7 +10,7 @@ package cross.pda.storage
  */
 class PageParamDao(private val database: Database) {
 
-    fun findValue(page: Int, paramId: Int, name: String): String? {
+    fun findValue(page: Int, paramId: Int, name: String): String? = database.withLock {
         database.connection
             .prepareStatement(
                 "SELECT value FROM t_paramitem " +
@@ -21,39 +21,42 @@ class PageParamDao(private val database: Database) {
                 ps.setInt(2, paramId)
                 ps.setString(3, name)
                 ps.executeQuery().use { rs ->
-                    if (rs.next()) return (rs.getString(1) ?: "").trim()
-                }
-            }
-        return null
-    }
-
-    fun listForPage(page: Int, paramId: Int): List<PageParam> = buildList {
-        database.connection
-            .prepareStatement(
-                "SELECT page, paramid, name, value FROM t_paramitem " +
-                    "WHERE page = ? AND paramid = ? ORDER BY name ASC"
-            )
-            .use { ps ->
-                ps.setInt(1, page)
-                ps.setInt(2, paramId)
-                ps.executeQuery().use { rs ->
-                    while (rs.next()) add(rowOf(rs))
+                    if (rs.next()) (rs.getString(1) ?: "").trim() else null
                 }
             }
     }
 
-    fun listForParam(paramId: Int): List<PageParam> = buildList {
-        database.connection
-            .prepareStatement(
-                "SELECT page, paramid, name, value FROM t_paramitem " +
-                    "WHERE paramid = ? ORDER BY page ASC, name ASC"
-            )
-            .use { ps ->
-                ps.setInt(1, paramId)
-                ps.executeQuery().use { rs ->
-                    while (rs.next()) add(rowOf(rs))
+    fun listForPage(page: Int, paramId: Int): List<PageParam> = database.withLock {
+        buildList {
+            database.connection
+                .prepareStatement(
+                    "SELECT page, paramid, name, value FROM t_paramitem " +
+                        "WHERE page = ? AND paramid = ? ORDER BY name ASC"
+                )
+                .use { ps ->
+                    ps.setInt(1, page)
+                    ps.setInt(2, paramId)
+                    ps.executeQuery().use { rs ->
+                        while (rs.next()) add(rowOf(rs))
+                    }
                 }
-            }
+        }
+    }
+
+    fun listForParam(paramId: Int): List<PageParam> = database.withLock {
+        buildList {
+            database.connection
+                .prepareStatement(
+                    "SELECT page, paramid, name, value FROM t_paramitem " +
+                        "WHERE paramid = ? ORDER BY page ASC, name ASC"
+                )
+                .use { ps ->
+                    ps.setInt(1, paramId)
+                    ps.executeQuery().use { rs ->
+                        while (rs.next()) add(rowOf(rs))
+                    }
+                }
+        }
     }
 
     /**
@@ -62,7 +65,7 @@ class PageParamDao(private val database: Database) {
      * per the existing [SysParamDao] style; callers batching many upserts
      * should wrap the loop in [Database.withTransaction].
      */
-    fun upsert(param: PageParam) {
+    fun upsert(param: PageParam): Unit = database.withLock {
         val exists = keyExists(param.page, param.paramId, param.name)
         if (!exists) {
             database.connection
@@ -92,7 +95,7 @@ class PageParamDao(private val database: Database) {
         }
     }
 
-    fun delete(page: Int, paramId: Int, name: String): Boolean {
+    fun delete(page: Int, paramId: Int, name: String): Boolean = database.withLock {
         database.connection
             .prepareStatement(
                 "DELETE FROM t_paramitem " +
@@ -102,16 +105,16 @@ class PageParamDao(private val database: Database) {
                 ps.setInt(1, page)
                 ps.setInt(2, paramId)
                 ps.setString(3, name)
-                return ps.executeUpdate() > 0
+                ps.executeUpdate() > 0
             }
     }
 
-    fun deleteAllForParam(paramId: Int): Int {
+    fun deleteAllForParam(paramId: Int): Int = database.withLock {
         database.connection
             .prepareStatement("DELETE FROM t_paramitem WHERE paramid = ?")
             .use { ps ->
                 ps.setInt(1, paramId)
-                return ps.executeUpdate()
+                ps.executeUpdate()
             }
     }
 

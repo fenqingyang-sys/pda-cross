@@ -11,21 +11,23 @@ package cross.pda.storage
  */
 class ArqcFactorDao(private val database: Database) {
 
-    fun listForParam(paramId: Int): List<ArqcFactor> = buildList {
-        database.connection
-            .prepareStatement(
-                "SELECT paramid, item, value, type FROM t_arqc_factor " +
-                    "WHERE paramid = ? ORDER BY item ASC"
-            )
-            .use { ps ->
-                ps.setInt(1, paramId)
-                ps.executeQuery().use { rs ->
-                    while (rs.next()) add(rowOf(rs))
+    fun listForParam(paramId: Int): List<ArqcFactor> = database.withLock {
+        buildList {
+            database.connection
+                .prepareStatement(
+                    "SELECT paramid, item, value, type FROM t_arqc_factor " +
+                        "WHERE paramid = ? ORDER BY item ASC"
+                )
+                .use { ps ->
+                    ps.setInt(1, paramId)
+                    ps.executeQuery().use { rs ->
+                        while (rs.next()) add(rowOf(rs))
+                    }
                 }
-            }
+        }
     }
 
-    fun findByItem(paramId: Int, item: String): ArqcFactor? {
+    fun findByItem(paramId: Int, item: String): ArqcFactor? = database.withLock {
         database.connection
             .prepareStatement(
                 "SELECT paramid, item, value, type FROM t_arqc_factor " +
@@ -35,13 +37,12 @@ class ArqcFactorDao(private val database: Database) {
                 ps.setInt(1, paramId)
                 ps.setString(2, item)
                 ps.executeQuery().use { rs ->
-                    if (rs.next()) return rowOf(rs)
+                    if (rs.next()) rowOf(rs) else null
                 }
             }
-        return null
     }
 
-    fun upsert(factor: ArqcFactor) {
+    fun upsert(factor: ArqcFactor): Unit = database.withLock {
         val existing = findByItem(factor.paramId, factor.item)
         if (existing == null) {
             database.connection
@@ -71,7 +72,7 @@ class ArqcFactorDao(private val database: Database) {
         }
     }
 
-    fun delete(paramId: Int, item: String): Boolean {
+    fun delete(paramId: Int, item: String): Boolean = database.withLock {
         database.connection
             .prepareStatement(
                 "DELETE FROM t_arqc_factor WHERE paramid = ? AND UPPER(TRIM(item)) = UPPER(TRIM(?))"
@@ -79,16 +80,16 @@ class ArqcFactorDao(private val database: Database) {
             .use { ps ->
                 ps.setInt(1, paramId)
                 ps.setString(2, item)
-                return ps.executeUpdate() > 0
+                ps.executeUpdate() > 0
             }
     }
 
-    fun deleteAllForParam(paramId: Int): Int {
+    fun deleteAllForParam(paramId: Int): Int = database.withLock {
         database.connection
             .prepareStatement("DELETE FROM t_arqc_factor WHERE paramid = ?")
             .use { ps ->
                 ps.setInt(1, paramId)
-                return ps.executeUpdate()
+                ps.executeUpdate()
             }
     }
 

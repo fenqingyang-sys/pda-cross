@@ -4,6 +4,10 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+val nativePackageName = "PDA Cross"
+val nativePackageVersion = "1.0.0"
+val nativeDmgName = "$nativePackageName-$nativePackageVersion.dmg"
+
 kotlin {
     jvmToolchain(21)
 }
@@ -55,8 +59,8 @@ compose.desktop {
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Dmg,
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi,
             )
-            packageName = "PDA Cross"
-            packageVersion = "1.0.0"
+            packageName = nativePackageName
+            packageVersion = nativePackageVersion
             modules("java.sql")
             macOS {
                 bundleID = "cross.pda.app"
@@ -98,5 +102,22 @@ tasks.matching { it.name == "createReleaseDistributable" }.configureEach {
                 "org/sqlite/native/Mac/x86_64/*",
             )
         }
+    }
+}
+
+tasks.matching { it.name == "packageDmg" }.configureEach {
+    val source = layout.buildDirectory.file("compose/binaries/main/dmg/$nativeDmgName")
+    val target = rootProject.layout.projectDirectory.asFile.parentFile.resolve(nativeDmgName)
+
+    inputs.file(source)
+    outputs.file(target)
+
+    doLast {
+        val sourceFile = source.get().asFile
+        check(sourceFile.isFile) {
+            "DMG not found: ${sourceFile.absolutePath}"
+        }
+        sourceFile.copyTo(target, overwrite = true)
+        println("DMG ready: ${target.absolutePath}")
     }
 }

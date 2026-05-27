@@ -23,6 +23,9 @@ internal object Schema {
             DDL.forEach { stmt.execute(it) }
         }
         migrateRspRuleColumnOrder(conn)
+        conn.createStatement().use { stmt ->
+            INDEX_DDL.forEach { stmt.execute(it) }
+        }
     }
 
     /**
@@ -120,6 +123,21 @@ internal object Schema {
         }
         return cols
     }
+
+    private val INDEX_DDL: List<String> = listOf(
+        "CREATE INDEX IF NOT EXISTS idx_sysparam_id ON t_sysparam(id)",
+        "CREATE INDEX IF NOT EXISTS idx_paramitem_param_page_name ON t_paramitem(paramid, page, name)",
+        "CREATE INDEX IF NOT EXISTS idx_iso8583_param_bit ON t_iso8583(paramid, bitno)",
+        "CREATE INDEX IF NOT EXISTS idx_ruledata_param_id ON t_ruledata(paramid, id)",
+        "CREATE INDEX IF NOT EXISTS idx_bitdata_param_data_bit ON t_bitdata(paramid, dataid, bitno)",
+        "CREATE INDEX IF NOT EXISTS idx_rsprule_param_msg_proc ON t_rsprule(paramid, msgcode, procode)",
+        "CREATE INDEX IF NOT EXISTS idx_arqc_factor_param_item ON t_arqc_factor(paramid, item)",
+        "CREATE INDEX IF NOT EXISTS idx_emvtlv_tag_spec ON t_emvtlv(tag, spec)",
+        "CREATE INDEX IF NOT EXISTS idx_ackey_pan ON t_ackey(pan)",
+        "CREATE INDEX IF NOT EXISTS idx_iccloginfo_key ON t_iccloginfo(type, data, action)",
+        "CREATE INDEX IF NOT EXISTS idx_iccstatus_status ON t_iccstatus(status)",
+        "CREATE INDEX IF NOT EXISTS idx_plugin_id ON t_plugin(id)",
+    )
 
     private val DDL: List<String> = listOf(
         // Profile registry — `.dmp` `01,<id>,<name>` writes here.

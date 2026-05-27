@@ -258,6 +258,9 @@ class NacServerController(private val services: AppServices) {
             onPeerConnected = { host, port ->
                 dispatch(NacResponderEvent.PeerConnected(host, port))
             },
+            onClientClosed = {
+                dispatch(NacResponderEvent.ClientClosed)
+            },
         )
         srv.start()
         server = srv

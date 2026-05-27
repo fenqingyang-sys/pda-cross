@@ -77,8 +77,11 @@ class AppBootstrap(
         }
 
         if (existingProfiles > 0) {
-            log(LogLevel.INFO, "Bootstrap: t_sysparam has $existingProfiles row(s); skipping auto-import.")
-            return BootstrapResult.SKIPPED
+            log(
+                LogLevel.INFO,
+                "Bootstrap: t_sysparam has $existingProfiles row(s); skipping auto-import.",
+            )
+            return seedDictionaries(BootstrapResult.SKIPPED)
         }
 
         log(LogLevel.INFO, "Bootstrap: empty database detected; importing bundled BMI.dmp.")
@@ -111,6 +114,10 @@ class AppBootstrap(
                 "(profile=${report.profileName} id=${report.profileId}).",
         )
 
+        return seedDictionaries(BootstrapResult.IMPORTED)
+    }
+
+    private fun seedDictionaries(successResult: BootstrapResult): BootstrapResult {
         val seeded = try {
             EmvTagSeed.seedIfEmpty(EmvTagDao(database))
         } catch (t: Throwable) {
@@ -140,7 +147,7 @@ class AppBootstrap(
         }
 
         log(LogLevel.INFO, "Bootstrap: seeded $iccStatusSeeded ICC status rows into t_iccstatus.")
-        return BootstrapResult.IMPORTED
+        return successResult
     }
 
     companion object {

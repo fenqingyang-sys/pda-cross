@@ -25,7 +25,7 @@ import cross.pda.crypto.Tdes
  */
 class AcKeyDao(private val database: Database) {
 
-    fun listAll(): List<AcKey> {
+    fun listAll(): List<AcKey> = database.withLock {
         val out = mutableListOf<AcKey>()
         database.connection.prepareStatement(
             "SELECT pan, type, data, comment FROM t_ackey ORDER BY pan ASC",
@@ -34,10 +34,10 @@ class AcKeyDao(private val database: Database) {
                 while (rs.next()) out.add(rowToAcKey(rs))
             }
         }
-        return out
+        out
     }
 
-    fun findByPanLongestPrefix(pan: String): AcKey? {
+    fun findByPanLongestPrefix(pan: String): AcKey? = database.withLock {
         database.connection.prepareStatement(
             """
             SELECT pan, type, data, comment FROM t_ackey
@@ -47,12 +47,12 @@ class AcKeyDao(private val database: Database) {
         ).use { ps ->
             ps.setString(1, pan)
             ps.executeQuery().use { rs ->
-                return if (rs.next()) rowToAcKey(rs) else null
+                if (rs.next()) rowToAcKey(rs) else null
             }
         }
     }
 
-    fun upsert(key: AcKey) {
+    fun upsert(key: AcKey): Unit = database.withLock {
         database.connection.prepareStatement("DELETE FROM t_ackey WHERE pan = ?").use { ps ->
             ps.setString(1, key.pan); ps.executeUpdate()
         }
@@ -67,7 +67,7 @@ class AcKeyDao(private val database: Database) {
         }
     }
 
-    fun delete(pan: String) {
+    fun delete(pan: String): Unit = database.withLock {
         database.connection.prepareStatement("DELETE FROM t_ackey WHERE pan = ?").use { ps ->
             ps.setString(1, pan); ps.executeUpdate()
         }

@@ -50,6 +50,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
@@ -113,6 +114,7 @@ import cross.pda.storage.SysParam
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import kotlinx.coroutines.launch
 
 /**
  * Recv pane outer-frame length mode. Mirrors the PDA's BcdLength /
@@ -206,6 +208,7 @@ private fun parseRecvLengthMode(stored: String): RecvLengthMode =
 @Composable
 fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     val c = pdaColors()
+    val uiScope = rememberCoroutineScope()
 
     // --- Active profile (BMI on first launch; re-pointable on import) --
     var profileId by remember { mutableStateOf(services.activeProfileId()) }
@@ -464,99 +467,100 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     var listening by remember { mutableStateOf(nacController.isRunning) }
     var lastListenError by remember { mutableStateOf<String?>(null) }
 
-    // Subscribe once per controller; unsubscribe on dispose. Events arrive
-    // on a `nac-tcp-worker` thread — Compose `mutableStateOf` is thread-
-    // safe (the snapshot system serialises writes), so we can update state
-    // directly without marshalling to the UI thread.
-    DisposableEffect(nacController) {
+    // Subscribe once per current parse context; unsubscribe on dispose.
+    // Events arrive on transport worker threads, so all Compose state
+    // mutations are marshalled onto the composable coroutine scope.
+    DisposableEffect(nacController, parserSpecs, recvHexLlVarBits) {
         val unsub = nacController.subscribe { event ->
-            when (event) {
-                is NacResponderEvent.Request -> {
-                    // First request from a peer means accept() succeeded —
-                    // flip the Connected pill so the user sees it.
-                    connected = true
-                    val hex = Hex.encode(event.bytes, uppercase = true)
-                    val parsed = NacPageState.parseRecv(
-                        hex = hex,
-                        specs = parserSpecs,
-                        outerLengthFormat = LengthFormat.NONE,
-                        headerHex = "",
-                        autoStripTpdu = false,
-                        hexLlVarBits = recvHexLlVarBits,
-                    ).fold(
-                        onSuccess = { it },
-                        onFailure = { "// ERROR: ${it.message ?: it.javaClass.simpleName}" },
-                    )
-                    appendRecvEntry(hex = hex, parsed = parsed, source = RecvSource.RECV)
-                }
-                is NacResponderEvent.Response -> {
-                    val hex = Hex.encode(event.bytes, uppercase = true)
-                    val structured = NacPageState.parseRecv(
-                        hex = hex,
-                        specs = parserSpecs,
-                        outerLengthFormat = LengthFormat.NONE,
-                        headerHex = "",
-                        autoStripTpdu = false,
-                        hexLlVarBits = recvHexLlVarBits,
-                    ).getOrDefault("")
-                    appendSendEntry(hex = hex, structured = structured, source = SendSource.AUTO)
-                    onLog(LogLevel.INFO, "Nac auto-response: MTI ${event.response.mti}, ${event.bytes.size} bytes")
-                }
-                is NacResponderEvent.MatchedRule -> {
-                    onLog(LogLevel.INFO, "Nac rule matched: dataId=${event.match.rule.dataId}")
-                }
-                is NacResponderEvent.NoMatch -> {
-                    // Mirrors PDA's "No response rule defined, skipping process."
-                    // (reports/16 §8). We log INFO not WARN — with auto-mode off,
-                    // an unmatched MTI is a normal "wait for the operator" state,
-                    // not an error condition.
-                    onLog(
-                        LogLevel.INFO,
-                        "Nac: no response rule defined for MTI ${event.request.mti}, skipping",
-                    )
-                }
-                is NacResponderEvent.Skipped -> {
-                    // Auto disabled — request received but the responder
-                    // short-circuited. UI surfaces as INFO because this is
-                    // the user's own choice (they unchecked Auto), not an
-                    // error. Connected pill still flips on so the operator
-                    // sees the peer landed.
-                    connected = true
-                    onLog(
-                        LogLevel.INFO,
-                        "Nac: Auto disabled, ignored ${event.request.size} bytes (${event.reason})",
-                    )
-                }
-                is NacResponderEvent.Error -> {
-                    lastListenError = event.cause.message
-                    onLog(LogLevel.WARN, "Nac responder error: ${event.cause.message}")
-                }
-                is NacResponderEvent.Arqc -> {
-                    onLog(
-                        LogLevel.INFO,
-                        "Nac ARQC ${event.result::class.simpleName}",
-                    )
-                }
-                NacResponderEvent.ClientClosed -> {
-                    // Single source of truth for the Connected pill.
-                    // Both operator-driven Close and listener Stop flow
-                    // through here so the click handler never has to
-                    // mutate `connected` itself (handoff §2 ε).
-                    connected = false
-                    // Drop the resolved peer address so the connection
-                    // bar doesn't display stale info after the POS goes
-                    // away. The next accept will repopulate via
-                    // PeerConnected.
-                    peerAddress = null
-                }
-                is NacResponderEvent.PeerConnected -> {
-                    // First Request also flips `connected` to true; this
-                    // event arrives strictly earlier (right after accept,
-                    // before any frame is read), so the bar can show the
-                    // remote address immediately even if the POS goes
-                    // silent before sending its first request.
-                    connected = true
-                    peerAddress = "${event.host}:${event.port}"
+            uiScope.launch {
+                when (event) {
+                    is NacResponderEvent.Request -> {
+                        // First request from a peer means accept() succeeded —
+                        // flip the Connected pill so the user sees it.
+                        connected = true
+                        val hex = Hex.encode(event.bytes, uppercase = true)
+                        val parsed = NacPageState.parseRecv(
+                            hex = hex,
+                            specs = parserSpecs,
+                            outerLengthFormat = LengthFormat.NONE,
+                            headerHex = "",
+                            autoStripTpdu = false,
+                            hexLlVarBits = recvHexLlVarBits,
+                        ).fold(
+                            onSuccess = { it },
+                            onFailure = { "// ERROR: ${it.message ?: it.javaClass.simpleName}" },
+                        )
+                        appendRecvEntry(hex = hex, parsed = parsed, source = RecvSource.RECV)
+                    }
+                    is NacResponderEvent.Response -> {
+                        val hex = Hex.encode(event.bytes, uppercase = true)
+                        val structured = NacPageState.parseRecv(
+                            hex = hex,
+                            specs = parserSpecs,
+                            outerLengthFormat = LengthFormat.NONE,
+                            headerHex = "",
+                            autoStripTpdu = false,
+                            hexLlVarBits = recvHexLlVarBits,
+                        ).getOrDefault("")
+                        appendSendEntry(hex = hex, structured = structured, source = SendSource.AUTO)
+                        onLog(LogLevel.INFO, "Nac auto-response: MTI ${event.response.mti}, ${event.bytes.size} bytes")
+                    }
+                    is NacResponderEvent.MatchedRule -> {
+                        onLog(LogLevel.INFO, "Nac rule matched: dataId=${event.match.rule.dataId}")
+                    }
+                    is NacResponderEvent.NoMatch -> {
+                        // Mirrors PDA's "No response rule defined, skipping process."
+                        // (reports/16 §8). We log INFO not WARN — with auto-mode off,
+                        // an unmatched MTI is a normal "wait for the operator" state,
+                        // not an error condition.
+                        onLog(
+                            LogLevel.INFO,
+                            "Nac: no response rule defined for MTI ${event.request.mti}, skipping",
+                        )
+                    }
+                    is NacResponderEvent.Skipped -> {
+                        // Auto disabled — request received but the responder
+                        // short-circuited. UI surfaces as INFO because this is
+                        // the user's own choice (they unchecked Auto), not an
+                        // error. Connected pill still flips on so the operator
+                        // sees the peer landed.
+                        connected = true
+                        onLog(
+                            LogLevel.INFO,
+                            "Nac: Auto disabled, ignored ${event.request.size} bytes (${event.reason})",
+                        )
+                    }
+                    is NacResponderEvent.Error -> {
+                        lastListenError = event.cause.message
+                        onLog(LogLevel.WARN, "Nac responder error: ${event.cause.message}")
+                    }
+                    is NacResponderEvent.Arqc -> {
+                        onLog(
+                            LogLevel.INFO,
+                            "Nac ARQC ${event.result::class.simpleName}",
+                        )
+                    }
+                    NacResponderEvent.ClientClosed -> {
+                        // Single source of truth for the Connected pill.
+                        // Both operator-driven Close and listener Stop flow
+                        // through here so the click handler never has to
+                        // mutate `connected` itself (handoff §2 ε).
+                        connected = false
+                        // Drop the resolved peer address so the connection
+                        // bar doesn't display stale info after the POS goes
+                        // away. The next accept will repopulate via
+                        // PeerConnected.
+                        peerAddress = null
+                    }
+                    is NacResponderEvent.PeerConnected -> {
+                        // First Request also flips `connected` to true; this
+                        // event arrives strictly earlier (right after accept,
+                        // before any frame is read), so the bar can show the
+                        // remote address immediately even if the POS goes
+                        // silent before sending its first request.
+                        connected = true
+                        peerAddress = "${event.host}:${event.port}"
+                    }
                 }
             }
         }

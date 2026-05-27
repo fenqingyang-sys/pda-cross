@@ -19,20 +19,22 @@ package cross.pda.storage
 class EmvTagDao(private val database: Database) {
 
     /** Row count; cheap, used by [EmvTagSeed.seedIfEmpty] for the empty check. */
-    fun count(): Int {
+    fun count(): Int = database.withLock {
         database.connection.createStatement().use { stmt ->
             stmt.executeQuery("SELECT COUNT(*) FROM t_emvtlv").use { rs ->
                 rs.next()
-                return rs.getInt(1)
+                rs.getInt(1)
             }
         }
     }
 
     /** All rows, ordered the way the original PDA displays them. */
-    fun listAll(): List<EmvTag> = buildList {
-        database.connection.createStatement().use { stmt ->
-            stmt.executeQuery(BASE_SELECT + " ORDER BY length(tag), tag ASC").use { rs ->
-                while (rs.next()) add(rs.toEmvTag())
+    fun listAll(): List<EmvTag> = database.withLock {
+        buildList {
+            database.connection.createStatement().use { stmt ->
+                stmt.executeQuery(BASE_SELECT + " ORDER BY length(tag), tag ASC").use { rs ->
+                    while (rs.next()) add(rs.toEmvTag())
+                }
             }
         }
     }
@@ -45,19 +47,25 @@ class EmvTagDao(private val database: Database) {
      * inserts upper-case hex but user input from the UI search box may
      * be either case; both must resolve.
      */
-    fun findByTag(tag: String): List<EmvTag> = buildList {
-        database.connection
-            .prepareStatement("$BASE_SELECT WHERE UPPER(tag) = UPPER(?) ORDER BY spec ASC")
-            .use { ps ->
-                ps.setString(1, tag)
-                ps.executeQuery().use { rs ->
-                    while (rs.next()) add(rs.toEmvTag())
+    fun findByTag(tag: String): List<EmvTag> = database.withLock {
+        buildList {
+            database.connection
+                .prepareStatement("$BASE_SELECT WHERE UPPER(tag) = UPPER(?) ORDER BY spec ASC")
+                .use { ps ->
+                    ps.setString(1, tag)
+                    ps.executeQuery().use { rs ->
+                        while (rs.next()) add(rs.toEmvTag())
+                    }
                 }
-            }
+        }
     }
 
     /** Specific (tag, spec) tuple, or null when absent. */
-    fun find(tag: String, spec: EmvSpec): EmvTag? {
+    fun find(tag: String, spec: EmvSpec): EmvTag? = database.withLock {
+        findLocked(tag, spec)
+    }
+
+    private fun findLocked(tag: String, spec: EmvSpec): EmvTag? {
         database.connection
             .prepareStatement("$BASE_SELECT WHERE tag = ? AND spec = ?")
             .use { ps ->
@@ -79,18 +87,20 @@ class EmvTagDao(private val database: Database) {
     fun searchByName(keyword: String): List<EmvTag> {
         if (keyword.isEmpty()) return listAll()
         val pattern = "%" + keyword.lowercase() + "%"
-        return buildList {
-            database.connection
-                .prepareStatement(
-                    "$BASE_SELECT WHERE lower(comment) LIKE ? " +
-                        "ORDER BY length(tag), tag ASC"
-                )
-                .use { ps ->
-                    ps.setString(1, pattern)
-                    ps.executeQuery().use { rs ->
-                        while (rs.next()) add(rs.toEmvTag())
+        return database.withLock {
+            buildList {
+                database.connection
+                    .prepareStatement(
+                        "$BASE_SELECT WHERE lower(comment) LIKE ? " +
+                            "ORDER BY length(tag), tag ASC"
+                    )
+                    .use { ps ->
+                        ps.setString(1, pattern)
+                        ps.executeQuery().use { rs ->
+                            while (rs.next()) add(rs.toEmvTag())
+                        }
                     }
-                }
+            }
         }
     }
 
@@ -110,11 +120,13 @@ class EmvTagDao(private val database: Database) {
         val placeholders = matching.joinToString(",") { "?" }
         val sql = "$BASE_SELECT WHERE spec IN ($placeholders) " +
             "ORDER BY length(tag), tag ASC"
-        return buildList {
-            database.connection.prepareStatement(sql).use { ps ->
-                matching.forEachIndexed { idx, s -> ps.setInt(idx + 1, s.code) }
-                ps.executeQuery().use { rs ->
-                    while (rs.next()) add(rs.toEmvTag())
+        return database.withLock {
+            buildList {
+                database.connection.prepareStatement(sql).use { ps ->
+                    matching.forEachIndexed { idx, s -> ps.setInt(idx + 1, s.code) }
+                    ps.executeQuery().use { rs ->
+                        while (rs.next()) add(rs.toEmvTag())
+                    }
                 }
             }
         }
@@ -126,8 +138,8 @@ class EmvTagDao(private val database: Database) {
      * callers should use [saveAll] or wrap a loop in
      * [Database.withTransaction] for atomicity.
      */
-    fun upsert(row: EmvTag) {
-        val existing = find(row.tag, row.spec)
+    fun upsert(row: EmvTag): Unit = database.withLock {
+        val existing = findLocked(row.tag, row.spec)
         if (existing == null) {
             insert(row)
         } else {
@@ -136,20 +148,20 @@ class EmvTagDao(private val database: Database) {
     }
 
     /** True if a row was present and got deleted; false if there was nothing to delete. */
-    fun delete(tag: String, spec: EmvSpec): Boolean {
+    fun delete(tag: String, spec: EmvSpec): Boolean = database.withLock {
         database.connection
             .prepareStatement("DELETE FROM t_emvtlv WHERE tag = ? AND spec = ?")
             .use { ps ->
                 ps.setString(1, tag)
                 ps.setInt(2, spec.code)
-                return ps.executeUpdate() > 0
+                ps.executeUpdate() > 0
             }
     }
 
     /** Delete every row; returns the number of rows that were there. */
-    fun deleteAll(): Int {
+    fun deleteAll(): Int = database.withLock {
         database.connection.createStatement().use { stmt ->
-            return stmt.executeUpdate("DELETE FROM t_emvtlv")
+            stmt.executeUpdate("DELETE FROM t_emvtlv")
         }
     }
 

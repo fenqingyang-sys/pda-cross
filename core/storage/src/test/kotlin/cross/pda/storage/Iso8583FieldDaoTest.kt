@@ -8,12 +8,46 @@ import cross.pda.iso8583.LengthType
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class Iso8583FieldDaoTest : StringSpec({
 
     "loadProfile on an empty DB returns EMPTY" {
         Database.inMemory().use { db ->
             Iso8583FieldDao(db).loadProfile(paramId = 1) shouldBe Iso8583FieldProfile.EMPTY
+        }
+    }
+
+    "loadProfile waits for the shared database lock" {
+        Database.inMemory().use { db ->
+            val dao = Iso8583FieldDao(db)
+            val lockHeld = CountDownLatch(1)
+            val releaseLock = CountDownLatch(1)
+            val loadFinished = AtomicBoolean(false)
+
+            val holder = Thread {
+                db.withLock {
+                    lockHeld.countDown()
+                    releaseLock.await(2, TimeUnit.SECONDS)
+                }
+            }
+            holder.start()
+            lockHeld.await(1, TimeUnit.SECONDS) shouldBe true
+
+            val loader = Thread {
+                dao.loadProfile(paramId = 1)
+                loadFinished.set(true)
+            }
+            loader.start()
+            loader.join(200)
+            loadFinished.get() shouldBe false
+
+            releaseLock.countDown()
+            loader.join(1_000)
+            holder.join(1_000)
+            loadFinished.get() shouldBe true
         }
     }
 

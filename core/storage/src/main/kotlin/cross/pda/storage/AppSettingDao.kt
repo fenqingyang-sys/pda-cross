@@ -9,13 +9,15 @@ package cross.pda.storage
  */
 class AppSettingDao(private val database: Database) {
 
-    fun activeProfileId(): Int? = findValue(KEY_ACTIVE_PROFILE_ID)?.toIntOrNull()
+    fun activeProfileId(): Int? = database.withLock {
+        findValue(KEY_ACTIVE_PROFILE_ID)?.toIntOrNull()
+    }
 
-    fun setActiveProfileId(id: Int) {
+    fun setActiveProfileId(id: Int): Unit = database.withLock {
         upsert(KEY_ACTIVE_PROFILE_ID, id.toString())
     }
 
-    fun clearActiveProfileId() {
+    fun clearActiveProfileId(): Unit = database.withLock {
         delete(KEY_ACTIVE_PROFILE_ID)
     }
 

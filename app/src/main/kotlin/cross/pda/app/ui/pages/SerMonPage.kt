@@ -162,7 +162,8 @@ fun SerMonPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     // Tear down the driver if the page leaves composition mid-session.
     // close() is idempotent so we don't need to guard portOpen here.
     DisposableEffect(driver) {
-        onDispose { driver?.close() }
+        val activeDriver = driver
+        onDispose { coroutineScope.launch { activeDriver?.closeAsync() } }
     }
 
     // Subscribe to the live driver's events. Re-subscription is
@@ -220,7 +221,7 @@ fun SerMonPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
             return
         }
         // Tear down any previous driver so the new config takes effect.
-        driver?.close()
+        val previousDriver = driver
         val parityEnum = when (parity) {
             "E" -> Parity.EVEN
             "O" -> Parity.ODD
@@ -247,14 +248,18 @@ fun SerMonPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
         driver = newDriver
         rows.clear()
         totalBytesRx = 0
-        // Open is fast (it's a JNI call) but still off the UI thread to
-        // be safe — failures surface as Error events on the flow.
-        coroutineScope.launch { newDriver.open() }
+        // jSerialComm open/close can block in JNI; keep it off the UI
+        // dispatcher. Failures surface as Error events on the flow.
+        coroutineScope.launch {
+            previousDriver?.closeAsync()
+            newDriver.openAsync()
+        }
     }
 
     fun closePort() {
-        driver?.close()
+        val activeDriver = driver
         portOpen = false
+        coroutineScope.launch { activeDriver?.closeAsync() }
     }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {

@@ -21,20 +21,22 @@ package cross.pda.storage
 class IccStatusDao(private val database: Database) {
 
     /** Row count; cheap, used by [IccStatusSeed.seedIfEmpty] for the empty check. */
-    fun count(): Int {
+    fun count(): Int = database.withLock {
         database.connection.createStatement().use { stmt ->
             stmt.executeQuery("SELECT COUNT(*) FROM t_iccstatus").use { rs ->
                 rs.next()
-                return rs.getInt(1)
+                rs.getInt(1)
             }
         }
     }
 
     /** All rows in insertion order (no canonical V11 ordering — UI sorts as needed). */
-    fun listAll(): List<IccStatus> = buildList {
-        database.connection.createStatement().use { stmt ->
-            stmt.executeQuery(BASE_SELECT).use { rs ->
-                while (rs.next()) add(rowOf(rs))
+    fun listAll(): List<IccStatus> = database.withLock {
+        buildList {
+            database.connection.createStatement().use { stmt ->
+                stmt.executeQuery(BASE_SELECT).use { rs ->
+                    while (rs.next()) add(rowOf(rs))
+                }
             }
         }
     }
@@ -50,7 +52,7 @@ class IccStatusDao(private val database: Database) {
      * same status (the schema has no UNIQUE constraint), the first
      * one returned by SQLite wins.
      */
-    fun findByStatus(status: String): IccStatus? {
+    fun findByStatus(status: String): IccStatus? = database.withLock {
         database.connection
             .prepareStatement(
                 "$BASE_SELECT WHERE UPPER(status) = UPPER(?) LIMIT 1"
@@ -58,14 +60,17 @@ class IccStatusDao(private val database: Database) {
             .use { ps ->
                 ps.setString(1, status)
                 ps.executeQuery().use { rs ->
-                    if (rs.next()) return rowOf(rs)
+                    if (rs.next()) rowOf(rs) else null
                 }
             }
-        return null
     }
 
     /** Insert a single row. Duplicates on `status` are accepted (no UNIQUE). */
-    fun insert(status: String, info: String) {
+    fun insert(status: String, info: String): Unit = database.withLock {
+        insertLocked(status, info)
+    }
+
+    private fun insertLocked(status: String, info: String) {
         database.connection
             .prepareStatement("INSERT INTO t_iccstatus (status, info) VALUES (?, ?)")
             .use { ps ->
@@ -78,14 +83,14 @@ class IccStatusDao(private val database: Database) {
     /** Bulk-insert [rows] inside a single transaction. */
     fun saveAll(rows: List<IccStatus>) {
         database.withTransaction {
-            rows.forEach { insert(it.status, it.info) }
+            rows.forEach { insertLocked(it.status, it.info) }
         }
     }
 
     /** Delete every row; returns the prior row count. */
-    fun deleteAll(): Int {
+    fun deleteAll(): Int = database.withLock {
         database.connection.createStatement().use { stmt ->
-            return stmt.executeUpdate("DELETE FROM t_iccstatus")
+            stmt.executeUpdate("DELETE FROM t_iccstatus")
         }
     }
 

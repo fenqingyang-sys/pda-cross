@@ -2,7 +2,7 @@ package cross.pda.storage
 
 class DefArqcFactorDao(private val database: Database) {
 
-    fun listAll(): List<DefArqcFactor> {
+    fun listAll(): List<DefArqcFactor> = database.withLock {
         val out = mutableListOf<DefArqcFactor>()
         database.connection.prepareStatement(
             "SELECT item, value, type FROM t_def_arqc_factor ORDER BY item ASC",
@@ -17,10 +17,10 @@ class DefArqcFactorDao(private val database: Database) {
                 )
             }
         }
-        return out
+        out
     }
 
-    fun upsert(row: DefArqcFactor) {
+    fun upsert(row: DefArqcFactor): Unit = database.withLock {
         database.connection.prepareStatement("DELETE FROM t_def_arqc_factor WHERE item = ?").use { ps ->
             ps.setString(1, row.item); ps.executeUpdate()
         }
@@ -36,10 +36,11 @@ class DefArqcFactorDao(private val database: Database) {
      * Initialise per-paramid factors from the default template. No-op
      * when [paramId] already has rows (idempotent).
      */
-    fun copyToParam(paramId: Int, target: ArqcFactorDao) {
-        if (target.listForParam(paramId).isNotEmpty()) return
-        listAll().forEach { row ->
-            target.upsert(ArqcFactor(paramId = paramId, item = row.item, value = row.value, type = row.type))
+    fun copyToParam(paramId: Int, target: ArqcFactorDao): Unit = database.withLock {
+        if (target.listForParam(paramId).isEmpty()) {
+            listAll().forEach { row ->
+                target.upsert(ArqcFactor(paramId = paramId, item = row.item, value = row.value, type = row.type))
+            }
         }
     }
 }

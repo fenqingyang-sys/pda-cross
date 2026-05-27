@@ -19,7 +19,7 @@ package cross.pda.storage
  */
 class TemplateParamDao(private val database: Database) {
 
-    fun upsert(paramid: Long, funcId: Long, name: String, value: String?) {
+    fun upsert(paramid: Long, funcId: Long, name: String, value: String?): Unit = database.withLock {
         require(name.isNotBlank()) { "TemplateParamDao.upsert: name must not be blank" }
         database.connection
             .prepareStatement(
@@ -36,44 +36,46 @@ class TemplateParamDao(private val database: Database) {
             }
     }
 
-    fun listByFunc(paramid: Long, funcId: Long): List<TemplateParam> = buildList {
-        database.connection
-            .prepareStatement(
-                "SELECT paramid, func_id, name, value FROM t_template_param " +
-                    "WHERE paramid = ? AND func_id = ? ORDER BY name ASC"
-            )
-            .use { ps ->
-                ps.setLong(1, paramid)
-                ps.setLong(2, funcId)
-                ps.executeQuery().use { rs ->
-                    while (rs.next()) {
-                        add(
-                            TemplateParam(
-                                paramid = rs.getLong(1),
-                                funcId = rs.getLong(2),
-                                name = rs.getString(3) ?: "",
-                                value = rs.getString(4),
+    fun listByFunc(paramid: Long, funcId: Long): List<TemplateParam> = database.withLock {
+        buildList {
+            database.connection
+                .prepareStatement(
+                    "SELECT paramid, func_id, name, value FROM t_template_param " +
+                        "WHERE paramid = ? AND func_id = ? ORDER BY name ASC"
+                )
+                .use { ps ->
+                    ps.setLong(1, paramid)
+                    ps.setLong(2, funcId)
+                    ps.executeQuery().use { rs ->
+                        while (rs.next()) {
+                            add(
+                                TemplateParam(
+                                    paramid = rs.getLong(1),
+                                    funcId = rs.getLong(2),
+                                    name = rs.getString(3) ?: "",
+                                    value = rs.getString(4),
+                                )
                             )
-                        )
+                        }
                     }
                 }
-            }
+        }
     }
 
-    fun deleteByParamId(paramid: Long): Int {
+    fun deleteByParamId(paramid: Long): Int = database.withLock {
         database.connection
             .prepareStatement("DELETE FROM t_template_param WHERE paramid = ?")
             .use { ps ->
                 ps.setLong(1, paramid)
-                return ps.executeUpdate()
+                ps.executeUpdate()
             }
     }
 
-    fun count(): Int {
+    fun count(): Int = database.withLock {
         database.connection.createStatement().use { stmt ->
             stmt.executeQuery("SELECT COUNT(*) FROM t_template_param").use { rs ->
                 rs.next()
-                return rs.getInt(1)
+                rs.getInt(1)
             }
         }
     }
