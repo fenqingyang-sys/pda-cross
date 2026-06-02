@@ -163,6 +163,16 @@ private data class SendEntry(
  */
 private enum class SendSource { AUTO, MANUAL }
 
+internal data class NacParseContextKey(
+    val profileId: Int?,
+    val profileVersion: Int,
+)
+
+internal object NacHistoryCache {
+    fun shouldClear(previous: NacParseContextKey?, current: NacParseContextKey): Boolean =
+        previous != null && previous != current
+}
+
 /**
  * Cap on each pane's accumulated history. PDA's chatty `0800` polling
  * loop can fill this in seconds; we evict oldest-first so the operator
@@ -249,6 +259,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     var sendDraftStructured by remember { mutableStateOf("") }
     var sendSelectedSeq by remember { mutableStateOf<Int?>(null) }
     var sendNextSeq by remember { mutableStateOf(1) }
+    var lastHistoryContext by remember { mutableStateOf<NacParseContextKey?>(null) }
     var sendAuto by remember { mutableStateOf(true) }
     var sendPack by remember { mutableStateOf(true) }
     var sendPlugin by remember { mutableStateOf(false) }
@@ -312,6 +323,19 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
         )
         while (sendEntries.size > HISTORY_MAX) sendEntries.removeAt(0)
         sendSelectedSeq = seq
+    }
+
+    LaunchedEffect(profileId, profileVersion) {
+        val current = NacParseContextKey(profileId = profileId, profileVersion = profileVersion)
+        if (NacHistoryCache.shouldClear(lastHistoryContext, current)) {
+            recvEntries.clear()
+            recvSelectedSeq = null
+            recvNextSeq = 1
+            sendEntries.clear()
+            sendSelectedSeq = null
+            sendNextSeq = 1
+        }
+        lastHistoryContext = current
     }
 
     // Selected-entry views (read-only). Right-side detail panels read
