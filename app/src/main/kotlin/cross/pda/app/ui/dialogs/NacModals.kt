@@ -654,7 +654,7 @@ fun SetRuleModal(
         footer = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Icons.Outlined.Info, null, tint = c.ink3, modifier = Modifier.size(11.dp))
-                Text("Rules match top-down · click ··· to apply", fontSize = 11.5f.sp, color = c.ink3)
+                Text("Rules match top-down · click response data or ··· to apply", fontSize = 11.5f.sp, color = c.ink3)
             }
             Box(Modifier.weight(1f))
             PdaBtn(label = "Cancel", onClick = onDismiss, size = PdaBtnSize.Small)
@@ -765,7 +765,12 @@ private fun EditableRuleRow(
         EditableCell(rule.len, Modifier.width(46.dp)) { onUpdate(rule.copy(len = it)) }
         EditableCell(rule.crit, Modifier.width(78.dp)) { onUpdate(rule.copy(crit = it)) }
         EditableCell(rule.value, Modifier.width(150.dp)) { onUpdate(rule.copy(value = it)) }
-        ResponseDataCell(rsp = rule.rsp, ruleDataNameById = ruleDataNameById, modifier = Modifier.weight(1f))
+        ResponseDataCell(
+            rsp = rule.rsp,
+            ruleDataNameById = ruleDataNameById,
+            modifier = Modifier.weight(1f),
+            onClick = onPick,
+        )
         Box(
             Modifier.width(36.dp).fillMaxHeight().clickable { onPick() },
             contentAlignment = Alignment.Center,
@@ -796,6 +801,7 @@ private fun ResponseDataCell(
     rsp: String,
     ruleDataNameById: Map<Int, String>,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
 ) {
     val c = pdaColors()
     val trimmed = rsp.trim()
@@ -809,6 +815,7 @@ private fun ResponseDataCell(
     Box(
         modifier
             .fillMaxHeight()
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -918,10 +925,15 @@ fun SetDataModal(
                             i % 2 == 0 -> c.surface
                             else -> c.surface2
                         }
+                        val selectItem = {
+                            selected = item.id
+                            onSelect(item.id)
+                        }
                         Row(
                             Modifier
                                 .fillMaxWidth()
                                 .background(bg)
+                                .then(if (pickerMode) Modifier.clickable { selectItem() } else Modifier)
                                 .height(30.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -929,10 +941,7 @@ fun SetDataModal(
                                 Modifier
                                     .width(70.dp)
                                     .fillMaxHeight()
-                                    .clickable {
-                                        selected = item.id
-                                        onSelect(item.id)
-                                    }
+                                    .clickable { selectItem() }
                                     .padding(horizontal = 10.dp),
                                 contentAlignment = Alignment.CenterEnd,
                             ) {
@@ -944,12 +953,30 @@ fun SetDataModal(
                                     fontFamily = pdaFonts().mono,
                                 )
                             }
-                            EditableCell(
-                                value = item.name,
-                                modifier = Modifier.weight(1f),
-                                mono = false,
-                                readOnly = pickerMode,
-                            ) { newName -> onRename(item.id, newName) }
+                            if (pickerMode) {
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .clickable { selectItem() }
+                                        .padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    Text(
+                                        text = item.name,
+                                        color = if (isSelected) c.accentText else c.ink,
+                                        fontSize = 11.5f.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            } else {
+                                EditableCell(
+                                    value = item.name,
+                                    modifier = Modifier.weight(1f),
+                                    mono = false,
+                                ) { newName -> onRename(item.id, newName) }
+                            }
                             if (!pickerMode) {
                                 Box(
                                     Modifier

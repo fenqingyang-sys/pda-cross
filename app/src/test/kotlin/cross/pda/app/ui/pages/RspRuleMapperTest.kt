@@ -117,4 +117,29 @@ class RspRuleMapperTest : StringSpec({
         storage.value shouldBe ""
         storage.dataId shouldBe 2
     }
+
+    "pickRuleDataForResponseRule replaces the selected rule rsp id" {
+        val rules = listOf(
+            ResponseRule(msg = "0200", proc = "000000", value = "000000001065", rsp = "21"),
+            ResponseRule(msg = "0200", proc = "000000", value = "000000012800", rsp = "13"),
+        )
+
+        val updated = pickRuleDataForResponseRule(
+            rules = rules,
+            ruleIndex = 0,
+            dataId = 47,
+        )
+
+        updated shouldBe rules[0].copy(rsp = "47")
+    }
+
+    "pickRuleDataForResponseRule returns null for a stale rule index" {
+        val rules = listOf(ResponseRule(msg = "0200", proc = "000000", rsp = "21"))
+
+        pickRuleDataForResponseRule(
+            rules = rules,
+            ruleIndex = 2,
+            dataId = 47,
+        ) shouldBe null
+    }
 })

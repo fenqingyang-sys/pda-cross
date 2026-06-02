@@ -44,6 +44,13 @@ internal fun ResponseRule.toStorage(paramId: Int): RspRule = RspRule(
     dataId = rsp.toIntOrNull() ?: 0,
 )
 
+internal fun pickRuleDataForResponseRule(
+    rules: List<ResponseRule>,
+    ruleIndex: Int,
+    dataId: Int,
+): ResponseRule? =
+    rules.getOrNull(ruleIndex)?.copy(rsp = dataId.toString())
+
 internal fun parseBitNo(s: String): Int {
     // Empty cell stores the legacy "no bit" sentinel (-1) so
     // matcher behaviour and OLD PDA dmp shape stay aligned.

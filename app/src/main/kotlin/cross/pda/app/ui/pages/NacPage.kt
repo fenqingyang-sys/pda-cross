@@ -1435,18 +1435,23 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                     val pid = profileId
                     if (pid == null) {
                         onLog(LogLevel.ERROR, "RspRule pick: no active profile")
-                    } else if (ruleIdx in rspRules.indices) {
-                        val updated = rspRules[ruleIdx].copy(rsp = id.toString())
-                        runCatching { services.rspRuleDao.upsert(updated.toStorage(pid)) }
-                            .onSuccess {
-                                rspRules[ruleIdx] = updated
-                                rspRulesVersion++
-                                onLog(LogLevel.INFO, "RspRule rsp set to dataset #$id")
-                            }
-                            .onFailure {
-                                rspRulesVersion++
-                                onLog(LogLevel.ERROR, "RspRule pick failed: ${it.message}")
-                            }
+                    } else {
+                        val updated = pickRuleDataForResponseRule(rspRules, ruleIdx, id)
+                        if (updated == null) {
+                            onLog(LogLevel.WARN, "RspRule pick: stale rule index, refreshing")
+                            rspRulesVersion++
+                        } else {
+                            runCatching { services.rspRuleDao.upsert(updated.toStorage(pid)) }
+                                .onSuccess {
+                                    rspRules[ruleIdx] = updated
+                                    rspRulesVersion++
+                                    onLog(LogLevel.INFO, "RspRule rsp set to dataset #$id")
+                                }
+                                .onFailure {
+                                    rspRulesVersion++
+                                    onLog(LogLevel.ERROR, "RspRule pick failed: ${it.message}")
+                                }
+                        }
                     }
                     dataPickerForRuleIdx = null
                     setDataOpen = false
