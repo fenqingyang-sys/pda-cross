@@ -28,3 +28,4 @@ replay_pid*
 
 # Claude Code agent worktrees / local state
 .claude/
+.superpowers/
