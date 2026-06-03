@@ -66,7 +66,7 @@ fun PdaTextField(
     mono: Boolean = false,
     enabled: Boolean = true,
     readOnly: Boolean = false,
-    height: Dp = 30.dp,
+    height: Dp = 34.dp,
 ) {
     val c = pdaColors()
     val interaction = remember { MutableInteractionSource() }
@@ -81,9 +81,9 @@ fun PdaTextField(
         modifier
             .height(height)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(if (enabled) c.surface else c.bg2)
-            .border(1.dp, borderColor, RoundedCornerShape(6.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(8.dp))
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -132,9 +132,9 @@ fun PdaTextArea(
     )
     Box(
         modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(if (code) c.surface2 else if (enabled) c.surface else c.bg2)
-            .border(1.dp, borderColor, RoundedCornerShape(6.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(8.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         BasicTextField(
@@ -166,7 +166,7 @@ fun PdaInputPrefix(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     mono: Boolean = true,
-    height: Dp = 30.dp,
+    height: Dp = 34.dp,
 ) {
     val c = pdaColors()
     val interaction = remember { MutableInteractionSource() }
@@ -176,8 +176,8 @@ fun PdaInputPrefix(
         modifier
             .height(height)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .border(1.dp, borderColor, RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(8.dp))
             .background(c.surface),
         verticalAlignment = Alignment.CenterVertically,
     ) {

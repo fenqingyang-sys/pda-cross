@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cross.pda.app.ui.theme.pdaColors
 
-/** Custom 30×18 toggle that mimics the CSS switch. */
+/** Compact switch with Android-friendly hit area. */
 @Composable
 fun PdaSwitch(
     checked: Boolean,
@@ -37,26 +38,32 @@ fun PdaSwitch(
     enabled: Boolean = true,
 ) {
     val c = pdaColors()
-    val knobOffset by animateDpAsState(if (checked) 14.dp else 2.dp)
+    val knobOffset by animateDpAsState(if (checked) 20.dp else 2.dp)
     Box(
         modifier
-            .width(30.dp)
-            .height(18.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (checked) c.accent else c.hairlineStrong)
+            .defaultMinSize(minWidth = 44.dp, minHeight = 32.dp)
             .clickable(enabled = enabled) { onCheckedChange(!checked) },
+        contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
-                .padding(start = knobOffset, top = 2.dp)
-                .size(14.dp)
-                .clip(CircleShape)
-                .background(Color.White),
-        )
+                .width(44.dp)
+                .height(26.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (checked) c.accent else c.hairlineStrong),
+        ) {
+            Box(
+                Modifier
+                    .padding(start = knobOffset, top = 2.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color.White),
+            )
+        }
     }
 }
 
-/** Square 14×14 checkbox styled like the design. */
+/** Square checkbox with a readable visual target. */
 @Composable
 fun PdaCheckbox(
     checked: Boolean,
@@ -67,20 +74,26 @@ fun PdaCheckbox(
     val c = pdaColors()
     Box(
         modifier
-            .size(14.dp)
-            .clip(RoundedCornerShape(3.dp))
-            .background(if (checked) c.accent else Color.Transparent)
-            .border(1.5.dp, if (checked) c.accent else c.hairlineStrong, RoundedCornerShape(3.dp))
+            .defaultMinSize(minWidth = 32.dp, minHeight = 32.dp)
             .clickable(enabled = enabled) { onCheckedChange(!checked) },
         contentAlignment = Alignment.Center,
     ) {
-        if (checked) {
-            Icon(
-                Icons.Default.Check,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(10.dp),
-            )
+        Box(
+            Modifier
+                .size(18.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (checked) c.accent else Color.Transparent)
+                .border(1.5.dp, if (checked) c.accent else c.hairlineStrong, RoundedCornerShape(4.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) {
+                Icon(
+                    Icons.Default.Check,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(12.dp),
+                )
+            }
         }
     }
 }
@@ -96,9 +109,10 @@ fun PdaCheckChip(
     val c = pdaColors()
     Row(
         modifier
-            .clip(RoundedCornerShape(5.dp))
+            .defaultMinSize(minHeight = 32.dp)
+            .clip(RoundedCornerShape(8.dp))
             .clickable { onClick() }
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {

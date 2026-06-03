@@ -14,7 +14,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -36,15 +35,15 @@ fun PdaSeg(
     options: List<PdaSegOption>,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
-    height: Dp = 28.dp,
+    height: Dp = 32.dp,
 ) {
     val c = pdaColors()
     Row(
         modifier = modifier
             .height(height)
-            .clip(RoundedCornerShape(7.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(c.bg2)
-            .border(1.dp, c.hairline, RoundedCornerShape(7.dp))
+            .border(1.dp, c.hairline, RoundedCornerShape(8.dp))
             .padding(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -53,8 +52,7 @@ fun PdaSeg(
             Box(
                 modifier = Modifier
                     .height(height - 4.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .let { if (isActive) it.shadow(1.dp, RoundedCornerShape(5.dp)) else it }
+                    .clip(RoundedCornerShape(6.dp))
                     .background(if (isActive) c.surface else Color.Transparent)
                     .clickable(enabled = !isActive) { onSelect(option.value) }
                     .padding(horizontal = 11.dp),

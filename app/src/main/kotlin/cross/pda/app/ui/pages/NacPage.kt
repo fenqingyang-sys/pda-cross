@@ -1,6 +1,8 @@
 package cross.pda.app.ui.pages
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,10 +11,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
@@ -32,6 +40,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -48,6 +57,7 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -117,9 +127,10 @@ private enum class RecvLengthMode { BINARY, BCD, ASCII, NONE }
 
 /**
  * One captured-or-pasted incoming message. [hex] is the canonical
- * uppercase hex with all whitespace stripped; [parsed] is the rendered
- * structured form. [seq] is monotonic per-page session; the UI uses it
- * as the React-style key when listing cards.
+ * uppercase raw packet with all whitespace stripped; [parsed] is the
+ * rendered structured form used for TCP receive display and for sending
+ * manual UnPack results into the Send pane. [seq] is monotonic per-page
+ * session; the UI uses it as the React-style key when listing cards.
  */
 private data class RecvEntry(
     val seq: Int,
@@ -169,6 +180,9 @@ internal object NacHistoryCache {
  * unbounded. Tunable upward if a longer trail is needed.
  */
 private const val HISTORY_MAX = 80
+private val CONNECTION_FOOTER_HEIGHT = 54.dp
+private val HISTORY_ENTRY_BODY_MIN_HEIGHT = 36.dp
+private val HISTORY_CARD_RAIL_MIN_HEIGHT = 72.dp
 
 /** `HH:mm:ss` formatter used in the Recv / Send card headers. */
 private val ENTRY_TIME_FMT: java.time.format.DateTimeFormatter =
@@ -221,11 +235,11 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
 
     // --- Recv pane state -------------------------------------------------
     // Each TCP request and each manual `UnPack` click appends a [RecvEntry]
-    // to [recvEntries] for Copy/Clear bookkeeping. [recvDraftHex] is the
-    // single visible Recv text area: operators paste manual wire bytes
-    // there, and TCP requests overwrite it with the latest received frame.
-    // UnPack keeps the raw bytes visible and writes the parsed structure
-    // into [sendDraftStructured].
+    // to [recvEntries] for visible, editable history plus Copy/Clear
+    // bookkeeping. TCP Recv entries display parsed fields; manual UnPack
+    // entries keep displaying raw hex while their parsed result goes to
+    // the Send pane. [recvDraftHex] is only used by the empty-state Recv
+    // editor before the first history entry exists.
     val recvEntries = remember { mutableStateListOf<RecvEntry>() }
     var recvDraftHex by remember { mutableStateOf("") }
     var recvSelectedSeq by remember { mutableStateOf<Int?>(null) }
@@ -239,9 +253,9 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     // --- Send pane state -------------------------------------------------
     // Same model as the Recv pane: every auto-response (Response event)
     // and every manual Pack/Send click appends a [SendEntry] for Copy/Clear
-    // bookkeeping. [sendDraftStructured] is the single visible Send text
-    // area: manual UnPack writes parsed fields here, and the operator can
-    // edit those fields before Send.
+    // bookkeeping. [sendDraftStructured] feeds the empty-state Send editor
+    // and manual send path; once history exists, editing a Send entry writes
+    // back into [sendEntries] and Send uses the selected edited entry.
     val sendEntries = remember { mutableStateListOf<SendEntry>() }
     var sendDraftStructured by remember { mutableStateOf("") }
     var sendSelectedSeq by remember { mutableStateOf<Int?>(null) }
@@ -312,6 +326,25 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
         sendSelectedSeq = seq
     }
 
+    fun updateRecvEntryBody(seq: Int, body: String) {
+        val idx = recvEntries.indexOfFirst { it.seq == seq }
+        if (idx < 0) return
+        val entry = recvEntries[idx]
+        recvEntries[idx] = if (entry.source == RecvSource.MANUAL) {
+            entry.copy(hex = body.uppercase().replace(Regex("\\s+"), ""))
+        } else {
+            entry.copy(parsed = body)
+        }
+        recvSelectedSeq = seq
+    }
+
+    fun updateSendEntryBody(seq: Int, structured: String) {
+        val idx = sendEntries.indexOfFirst { it.seq == seq }
+        if (idx < 0) return
+        sendEntries[idx] = sendEntries[idx].copy(structured = structured)
+        sendSelectedSeq = seq
+    }
+
     LaunchedEffect(profileId, profileVersion) {
         val current = NacParseContextKey(profileId = profileId, profileVersion = profileVersion)
         if (NacHistoryCache.shouldClear(lastHistoryContext, current)) {
@@ -325,9 +358,9 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
         lastHistoryContext = current
     }
 
-    // Selected-entry views (read-only). Right-side detail panels read
-    // from these so a click on any historical card immediately reflects
-    // in the parse / wire-bytes view without a ceremony.
+    // Selected-entry views. The editable history stack updates these entries
+    // in-place, so header metadata and the Send path track the current
+    // selected body.
     val selectedRecv: RecvEntry? = recvEntries.firstOrNull { it.seq == recvSelectedSeq }
     val selectedSend: SendEntry? = sendEntries.firstOrNull { it.seq == sendSelectedSeq }
 
@@ -502,7 +535,6 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             onFailure = { "// ERROR: ${it.message ?: it.javaClass.simpleName}" },
                         )
                         appendRecvEntry(hex = hex, parsed = parsed, source = RecvSource.RECV)
-                        recvDraftHex = parsed
                     }
                     is NacResponderEvent.Response -> {
                         val hex = Hex.encode(event.bytes, uppercase = true)
@@ -518,7 +550,6 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             onFailure = { "// ERROR: ${it.message ?: it.javaClass.simpleName}" },
                         )
                         appendSendEntry(hex = hex, structured = structured, source = SendSource.AUTO)
-                        sendDraftStructured = structured
                         onLog(LogLevel.INFO, "Nac auto-response: MTI ${event.response.mti}, ${event.bytes.size} bytes")
                     }
                     is NacResponderEvent.MatchedRule -> {
@@ -688,7 +719,10 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             // received messages already accumulate via the
                             // Request event handler — UnPack is purely the
                             // manual paste-and-parse path.
-                            val draft = recvDraftHex.trim()
+                            val draft = selectedRecv
+                                ?.takeIf { it.source == RecvSource.MANUAL }
+                                ?.hex
+                                ?: recvDraftHex.trim()
                             if (draft.isNotEmpty()) {
                                 val canonical = draft.uppercase().replace(Regex("\\s+"), "")
                                 NacPageState.parseRecv(
@@ -729,33 +763,43 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             }
                         },
                     )
-                    val showingParsedRecv = selectedRecv?.source == RecvSource.RECV
+                    val recvSummary = selectedRecv ?: recvEntries.lastOrNull()
                     SubHeaderStrip(
-                        title = if (showingParsedRecv) "Recv fields" else "Raw bytes",
-                        pillText = if (showingParsedRecv) {
-                            "${recvDraftHex.lines().count { it.isNotBlank() }} lines"
-                        } else {
-                            "${recvDraftHex.replace(Regex("\\s+"), "").length / 2} bytes"
-                        },
+                        title = recvSummary?.let { recvHistoryTitle(it) } ?: "Recv raw",
+                        pillText = recvSummary?.let {
+                            if (it.source == RecvSource.MANUAL) {
+                                "${it.hex.length / 2} bytes"
+                            } else {
+                                "${it.parsed.lines().count { line -> line.isNotBlank() }} lines"
+                            }
+                        } ?: "${recvDraftHex.replace(Regex("\\s+"), "").length / 2} bytes",
                         pillKind = PdaPillKind.Green,
                         pillDot = true,
-                        details = recvEntries.lastOrNull()?.let {
+                        details = recvSummary?.let {
                             "${it.source.tag()} #${it.seq} · ${formatEntryTime(it.timestamp)}"
                         },
-                        trailing = if (showingParsedRecv && recvDraftHex.isNotBlank()) {
-                            "MTI ${extractMti(recvDraftHex)}"
-                        } else {
-                            recvEntries.lastOrNull()?.let { "${recvEntries.size}/$HISTORY_MAX" }
-                        },
+                        trailing = recvSummary?.takeIf { it.source == RecvSource.RECV }
+                            ?.let { "MTI ${extractMti(it.parsed)}" }
+                            ?: "${recvEntries.size}/$HISTORY_MAX",
                         background = c.surface2,
                     )
-                    DirectMessageTextArea(
-                        value = recvDraftHex,
-                        onValueChange = {
+                    MessageHistoryStack(
+                        entries = recvEntries.map { e ->
+                            HistoryCard(
+                                seq = e.seq,
+                                title = recvHistoryCardTitle(e),
+                                body = formatRecvHistoryBody(e),
+                            )
+                        },
+                        draft = recvDraftHex,
+                        onDraftChange = {
                             recvDraftHex = it
                             recvSelectedSeq = null
                         },
-                        placeholder = "Paste 8583 wire hex bytes here, then click UnPack.",
+                        emptyPlaceholder = "Paste 8583 wire hex bytes here, then click UnPack.",
+                        selectedSeq = recvSelectedSeq,
+                        onSelect = { recvSelectedSeq = it },
+                        onEntryBodyChange = ::updateRecvEntryBody,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -823,7 +867,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             // treats the draft itself as raw hex so the
                             // operator can replay a captured frame
                             // verbatim.
-                            val draft = sendDraftStructured
+                            val draft = selectedSend?.structured ?: sendDraftStructured
                             val packResult: Pair<ByteArray, String>? = if (sendPack) {
                                 NacPageState.packSend(
                                     structured = draft,
@@ -902,24 +946,40 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             }
                         },
                     )
+                    val sendSummary = selectedSend ?: sendEntries.lastOrNull()
                     SubHeaderStrip(
                         title = "Send fields",
-                        pillText = "${sendDraftStructured.lines().count { it.isNotBlank() }} lines",
+                        pillText = sendSummary?.let {
+                            "${it.structured.lines().count { line -> line.isNotBlank() }} lines"
+                        } ?: "${sendDraftStructured.lines().count { it.isNotBlank() }} lines",
                         pillKind = PdaPillKind.Violet,
                         pillDot = true,
-                        details = selectedSend?.let {
+                        details = sendSummary?.let {
                             "${it.source.tag()} #${it.seq} · ${formatEntryTime(it.timestamp)}"
                         } ?: "UnPack result / outgoing draft",
-                        trailing = sendDraftStructured.takeIf { it.isNotBlank() }?.let { "MTI ${extractMti(it)}" },
+                        trailing = sendSummary?.let { "MTI ${extractMti(it.structured)}" }
+                            ?: sendDraftStructured.takeIf { it.isNotBlank() }?.let { "MTI ${extractMti(it)}" },
                         background = c.surface,
                     )
-                    DirectMessageTextArea(
-                        value = sendDraftStructured,
-                        onValueChange = {
+                    MessageHistoryStack(
+                        entries = sendEntries.map { e ->
+                            HistoryCard(
+                                seq = e.seq,
+                                title = "SEND #${e.seq} · ${e.source.tag()} · " +
+                                    "${formatEntryTime(e.timestamp)} · " +
+                                    "MTI ${extractMti(e.structured)} · ${e.hex.length / 2}B",
+                                body = formatSendHistoryBody(e),
+                            )
+                        },
+                        draft = sendDraftStructured,
+                        onDraftChange = {
                             sendDraftStructured = it
                             sendSelectedSeq = null
                         },
-                        placeholder = "UnPack a Recv message, edit 8583 fields here, then Send.",
+                        emptyPlaceholder = "UnPack a Recv message, edit 8583 fields here, then Send.",
+                        selectedSeq = sendSelectedSeq,
+                        onSelect = { sendSelectedSeq = it },
+                        onEntryBodyChange = ::updateSendEntryBody,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -1739,7 +1799,7 @@ private fun TopToolbarRow(
                 placeholder = "(none)",
                 mono = true,
                 modifier = Modifier.width(200.dp),
-                height = 26.dp,
+                height = 32.dp,
             )
         }
         PdaField(label = "Key (hex)") {
@@ -1749,7 +1809,7 @@ private fun TopToolbarRow(
                 placeholder = "MAK key value",
                 mono = true,
                 modifier = Modifier.width(200.dp),
-                height = 26.dp,
+                height = 32.dp,
             )
         }
         PdaBtn(
@@ -1885,7 +1945,7 @@ private fun SendHeaderRow(
             onValueChange = onDelayChange,
             modifier = Modifier.width(56.dp),
             mono = true,
-            height = 24.dp,
+            height = 32.dp,
         )
         Text("Idle", fontSize = 11.sp, color = c.ink3, fontWeight = FontWeight.Medium)
         PdaTextField(
@@ -1893,7 +1953,7 @@ private fun SendHeaderRow(
             onValueChange = onIdleChange,
             modifier = Modifier.width(56.dp),
             mono = true,
-            height = 24.dp,
+            height = 32.dp,
         )
         VerticalDivider()
         PdaCheckChip("Plugin", plugin, onPluginToggle)
@@ -2005,26 +2065,151 @@ private fun SubHeaderStrip(
 }
 
 // ---------------------------------------------------------------------------
-// Direct message text area
+// Message history stack
 // ---------------------------------------------------------------------------
 
+private data class HistoryCard(
+    val seq: Int,
+    val title: String,
+    val body: String,
+)
+
 @Composable
-private fun DirectMessageTextArea(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
+private fun MessageHistoryStack(
+    entries: List<HistoryCard>,
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    emptyPlaceholder: String,
+    selectedSeq: Int?,
+    onSelect: (Int?) -> Unit,
+    onEntryBodyChange: (Int, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    PdaTextArea(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier
+    val c = pdaColors()
+    val mono = pdaFonts().mono
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(entries.lastOrNull()?.seq) {
+        if (entries.isEmpty()) return@LaunchedEffect
+        val lastVisibleIndex = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+        if (lastVisibleIndex == null || lastVisibleIndex >= entries.size - 2) {
+            listState.animateScrollToItem(entries.lastIndex)
+        }
+    }
+
+    if (entries.isEmpty()) {
+        PdaTextArea(
+            value = draft,
+            onValueChange = onDraftChange,
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            mono = true,
+            code = false,
+            placeholder = emptyPlaceholder,
+        )
+        return
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxWidth().background(c.surface),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        items(items = entries, key = { it.seq }) { card ->
+            val isSelected = card.seq == selectedSeq
+            HistoryCardRow(
+                card = card,
+                isSelected = isSelected,
+                onSelect = { onSelect(card.seq) },
+                onEntryBodyChange = onEntryBodyChange,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HistoryCardRow(
+    card: HistoryCard,
+    isSelected: Boolean,
+    onSelect: () -> Unit,
+    onEntryBodyChange: (Int, String) -> Unit,
+) {
+    val c = pdaColors()
+    val mono = pdaFonts().mono
+    val isError = card.body.trimStart().startsWith("// ERROR")
+    val rail = when {
+        isError -> c.red
+        isSelected -> c.accent
+        card.title.startsWith("RECV") -> c.green
+        else -> c.accent
+    }
+    Row(
+        Modifier
             .fillMaxWidth()
-            .padding(14.dp),
-        mono = true,
-        code = false,
-        placeholder = placeholder,
-    )
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (isSelected) c.accentSoft else c.surface)
+            .border(1.dp, if (isSelected) c.accent else c.hairline, RoundedCornerShape(12.dp))
+            .clickable { onSelect() },
+    ) {
+        Box(Modifier.width(3.dp).heightIn(min = HISTORY_CARD_RAIL_MIN_HEIGHT).background(rail))
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Text(
+                card.title,
+                fontSize = 11.5f.sp,
+                color = if (isSelected) c.accentText else c.ink3,
+                fontWeight = FontWeight.SemiBold,
+            )
+            BasicTextField(
+                value = card.body,
+                onValueChange = { onEntryBodyChange(card.seq, it) },
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .fillMaxWidth()
+                    .heightIn(min = HISTORY_ENTRY_BODY_MIN_HEIGHT),
+                textStyle = LocalTextStyle.current.copy(
+                    fontSize = 11.5f.sp,
+                    color = if (isError) c.red else c.ink,
+                    fontFamily = mono,
+                    lineHeight = (11.5f * 1.6f).sp,
+                ),
+                cursorBrush = SolidColor(c.accent),
+            )
+        }
+    }
+}
+
+private fun recvHistoryTitle(entry: RecvEntry): String =
+    if (entry.source == RecvSource.MANUAL) "Recv raw" else "Recv fields"
+
+private fun recvHistoryCardTitle(entry: RecvEntry): String {
+    val base = "RECV #${entry.seq} · ${entry.source.tag()} · ${formatEntryTime(entry.timestamp)}"
+    return if (entry.source == RecvSource.MANUAL) {
+        "$base · ${entry.hex.length / 2}B"
+    } else {
+        "$base · MTI ${extractMti(entry.parsed)} · ${entry.hex.length / 2}B"
+    }
+}
+
+private fun formatRecvHistoryBody(entry: RecvEntry): String =
+    if (entry.source == RecvSource.MANUAL) {
+        formatHexBlock(entry.hex)
+    } else {
+        entry.parsed.ifBlank { formatHexBlock(entry.hex) }
+    }
+
+private fun formatSendHistoryBody(entry: SendEntry): String =
+    entry.structured.ifBlank { formatHexBlock(entry.hex) }
+
+private fun formatHexBlock(hex: String): String {
+    val clean = hex.replace(Regex("\\s+"), "").uppercase()
+    if (clean.isEmpty()) return ""
+    return clean.chunked(2).chunked(16).joinToString("\n") { it.joinToString(" ") }
 }
 
 // ---------------------------------------------------------------------------
@@ -2056,7 +2241,7 @@ private fun ConnectionFooter(
 ) {
     val c = pdaColors()
     PdaPanel(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().height(CONNECTION_FOOTER_HEIGHT),
         bodyPadding = PaddingValues(0.dp),
         bodyFillHeight = false,
     ) {
@@ -2074,7 +2259,7 @@ private fun ConnectionFooter(
                     PdaSegOption.of("rs232", "RS232"),
                 ),
                 onSelect = onTransportChange,
-                height = 26.dp,
+                height = 32.dp,
             )
             VerticalDivider()
             Text("Host", fontSize = 11.sp, color = c.ink3, fontWeight = FontWeight.Medium)
@@ -2086,7 +2271,7 @@ private fun ConnectionFooter(
                 onValueChange = onHostChange,
                 modifier = Modifier.width(130.dp),
                 mono = true,
-                height = 26.dp,
+                height = 32.dp,
                 readOnly = true,
             )
             Text("Port", fontSize = 11.sp, color = c.ink3, fontWeight = FontWeight.Medium)
@@ -2095,7 +2280,7 @@ private fun ConnectionFooter(
                 onValueChange = onPortChange,
                 modifier = Modifier.width(70.dp),
                 mono = true,
-                height = 26.dp,
+                height = 32.dp,
             )
             Text("Client", fontSize = 11.sp, color = c.ink3, fontWeight = FontWeight.Medium)
             PdaTextField(
@@ -2103,7 +2288,7 @@ private fun ConnectionFooter(
                 onValueChange = onClientChange,
                 modifier = Modifier.width(130.dp),
                 mono = true,
-                height = 26.dp,
+                height = 32.dp,
             )
             // Read-only peer (POS remote IP:port) shown only in TCP mode.
             // We're a passive host simulator — without this the operator
@@ -2117,7 +2302,7 @@ private fun ConnectionFooter(
                     onValueChange = {},
                     modifier = Modifier.width(160.dp),
                     mono = true,
-                    height = 26.dp,
+                    height = 32.dp,
                     enabled = false,
                 )
             }

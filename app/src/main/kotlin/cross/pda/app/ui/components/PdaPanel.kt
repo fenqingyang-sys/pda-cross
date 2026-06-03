@@ -49,9 +49,9 @@ fun PdaPanel(
     val c = pdaColors()
     Column(
         modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(c.surface)
-            .border(1.dp, c.hairline, RoundedCornerShape(10.dp)),
+            .border(1.dp, c.hairline, RoundedCornerShape(12.dp)),
     ) {
         if (title != null || headerActions != null) {
             PdaPanelHeader(title = title, sub = sub, actions = headerActions)

@@ -1,11 +1,13 @@
 package cross.pda.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -21,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -64,6 +67,7 @@ fun PdaBtn(
 
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
 
     val (bg, fg, border) = when (variant) {
         PdaBtnVariant.Primary -> Triple(
@@ -87,10 +91,15 @@ fun PdaBtn(
     Row(
         modifier = modifier
             .height(height)
-            .clip(RoundedCornerShape(6.dp))
+            .graphicsLayer {
+                val scale = if (pressed && enabled) 0.98f else 1f
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(8.dp))
             .background(bg.copy(alpha = bg.alpha * alpha))
-            .let { m -> if (border != null) m.border(BorderStroke(1.dp, border.copy(alpha = alpha)), RoundedCornerShape(6.dp)) else m }
-            .clickable(enabled = enabled, interactionSource = interaction, indication = null) { onClick() }
+            .let { m -> if (border != null) m.border(BorderStroke(1.dp, border.copy(alpha = alpha)), RoundedCornerShape(8.dp)) else m }
+            .clickable(enabled = enabled, interactionSource = interaction, indication = LocalIndication.current) { onClick() }
             .padding(horizontal = hPad),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(gap),
@@ -110,19 +119,25 @@ fun PdaBtn(
 fun PdaIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 30.dp,
+    size: Dp = 36.dp,
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val c = pdaColors()
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(6.dp))
+            .graphicsLayer {
+                val scale = if (pressed && enabled) 0.96f else 1f
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(8.dp))
             .background(if (hovered && enabled) c.surface2 else Color.Transparent)
-            .clickable(enabled = enabled, interactionSource = interaction, indication = null) { onClick() }
+            .clickable(enabled = enabled, interactionSource = interaction, indication = LocalIndication.current) { onClick() }
             .defaultMinSize(size, size),
         contentAlignment = Alignment.Center,
     ) {

@@ -78,10 +78,10 @@ fun PdaModal(
                 .widthIn(max = width)
                 .width(width)
                 .heightIn(max = 720.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(c.surface)
-                .border(1.dp, c.hairline, RoundedCornerShape(12.dp))
-                .shadow(24.dp, RoundedCornerShape(12.dp), clip = false)
+                .border(1.dp, c.hairline, RoundedCornerShape(16.dp))
+                .shadow(24.dp, RoundedCornerShape(16.dp), clip = false)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -107,7 +107,7 @@ fun PdaModal(
                 }
                 Box(Modifier.weight(1f))
                 if (headerExtra != null) headerExtra()
-                PdaIconButton(onClick = onDismiss, size = 26.dp) {
+                PdaIconButton(onClick = onDismiss, size = 36.dp) {
                     Icon(Icons.Outlined.Close, null, tint = c.ink3, modifier = Modifier.size(13.dp))
                 }
             }

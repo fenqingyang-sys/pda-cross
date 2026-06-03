@@ -8,30 +8,42 @@ import java.io.File
 
 class NacPageLayoutTest : StringSpec({
 
-    "Nac message panes use direct Recv and Send text areas without new-entry cards" {
+    "Nac message panes keep scrollable Recv and Send history stacks" {
         val sourceFile = listOf(
             File("src/main/kotlin/cross/pda/app/ui/pages/NacPage.kt"),
             File("app/src/main/kotlin/cross/pda/app/ui/pages/NacPage.kt"),
         ).first { it.isFile }
         val source = sourceFile.readText()
 
-        Regex("""DirectMessageTextArea\(""").findAll(source).count() shouldBe 3
-        source shouldContain "recvDraftHex = parsed"
-        source shouldContain """title = if (showingParsedRecv) "Recv fields" else "Raw bytes""""
+        Regex("""MessageHistoryStack\(""").findAll(source).count() shouldBe 3
+        source shouldContain "HistoryCardRow("
+        source shouldContain "items(items = entries, key = { it.seq })"
+        source shouldContain "Box(Modifier.width(3.dp).heightIn(min = HISTORY_CARD_RAIL_MIN_HEIGHT).background"
+        source shouldContain "border(1.dp, if (isSelected) c.accent else c.hairline"
+        source shouldContain "contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)"
+        source shouldContain "formatRecvHistoryBody(e)"
+        source shouldContain "formatSendHistoryBody(e)"
+        source shouldContain "entry.source == RecvSource.MANUAL"
+        source shouldContain "formatHexBlock(entry.hex)"
+        source shouldContain "val draft = selectedRecv"
+        source shouldContain "takeIf { it.source == RecvSource.MANUAL }"
+        source shouldContain "?.hex"
+        source shouldContain "BasicTextField("
+        source shouldContain "onEntryBodyChange(card.seq, it)"
+        source shouldContain "CONNECTION_FOOTER_HEIGHT"
+        source shouldContain "modifier = Modifier.fillMaxWidth().height(CONNECTION_FOOTER_HEIGHT)"
         source shouldContain "sendDraftStructured = it"
-        source shouldContain "sendDraftStructured = structured"
-        source shouldContain "autoStripTpdu = true,\n                            hexLlVarBits = recvHexLlVarBits,\n                        ).fold"
-        source shouldNotContain "recvDraftHex = formatHexBlock(hex)"
-        source shouldNotContain "recvDisplayMode"
-        source shouldNotContain "PdaSegOption.of(\"ascii\", \"ASCII\")"
-        source shouldNotContain "PdaSegOption.of(\"hex\", \"Hex\")"
-        source shouldNotContain "EntryStack("
-        source shouldNotContain "DRAFT_CARD_KEY"
+        source shouldContain "sendSelectedSeq = null"
+        source shouldNotContain "SelectionContainer"
         source shouldNotContain "#new"
+        source shouldNotContain "DRAFT_CARD_KEY"
+        source shouldNotContain "draftTitle"
+        source shouldNotContain "draftPlaceholder"
+        source shouldNotContain "recvDraftHex = parsed"
+        source shouldNotContain "sendDraftStructured = structured"
         source shouldNotContain "latestOnly = true"
-        source shouldNotContain "// Raw bytes — left half"
-        source shouldNotContain "// Parsed bits — right half"
-        source shouldNotContain "// Structured-edit card stack — left half"
-        source shouldNotContain "// Parsed bits for the SELECTED Send entry — right"
+        source shouldNotContain "height = 24.dp"
+        source shouldNotContain "height = 26.dp"
+        source shouldNotContain """title = if (showingParsedRecv) "Recv fields" else "Raw bytes""""
     }
 })

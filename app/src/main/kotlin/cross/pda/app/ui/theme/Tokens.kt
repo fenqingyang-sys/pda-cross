@@ -63,30 +63,30 @@ data class PdaColors(
 
 @Immutable
 data class PdaDims(
-    val rowHeight: Dp = 30.dp,
+    val rowHeight: Dp = 34.dp,
     val tabHeight: Dp = 38.dp,
     val titleBarHeight: Dp = 36.dp,
     val tabBarHeight: Dp = 44.dp,
     val toolbarHeight: Dp = 46.dp,
     val statusBarHeight: Dp = 26.dp,
     val panelHeaderHeight: Dp = 38.dp,
-    val radiusSm: Dp = 5.dp,
-    val radius: Dp = 7.dp,
-    val radiusLg: Dp = 10.dp,
-    val radiusXl: Dp = 14.dp,
-    val buttonHeight: Dp = 28.dp,
-    val buttonHeightLg: Dp = 32.dp,
-    val buttonHeightSm: Dp = 24.dp,
+    val radiusSm: Dp = 4.dp,
+    val radius: Dp = 8.dp,
+    val radiusLg: Dp = 12.dp,
+    val radiusXl: Dp = 16.dp,
+    val buttonHeight: Dp = 36.dp,
+    val buttonHeightLg: Dp = 40.dp,
+    val buttonHeightSm: Dp = 32.dp,
 )
 
 @Immutable
 data class PdaShapes(
-    val small: RoundedCornerShape = RoundedCornerShape(5.dp),
-    val medium: RoundedCornerShape = RoundedCornerShape(7.dp),
-    val large: RoundedCornerShape = RoundedCornerShape(10.dp),
-    val xlarge: RoundedCornerShape = RoundedCornerShape(14.dp),
+    val small: RoundedCornerShape = RoundedCornerShape(4.dp),
+    val medium: RoundedCornerShape = RoundedCornerShape(8.dp),
+    val large: RoundedCornerShape = RoundedCornerShape(12.dp),
+    val xlarge: RoundedCornerShape = RoundedCornerShape(16.dp),
     val pill: RoundedCornerShape = RoundedCornerShape(999.dp),
-    val window: RoundedCornerShape = RoundedCornerShape(12.dp),
+    val window: RoundedCornerShape = RoundedCornerShape(16.dp),
 )
 
 @Immutable
@@ -133,34 +133,34 @@ private val LightColors = PdaColors(
     ink4 = Color(0xFF9AA0AA),
     ink5 = Color(0xFFC1C5CC),
 
-    accent = Color(0xFF6E6CF0),
-    accent2 = Color(0xFF8886F5),
+    accent = Color(0xFF5957D6),
+    accent2 = Color(0xFF706EE8),
     accentSoft = Color(0xFFEEEDFF),
-    accentStrong = Color(0xFF5957D6),
+    accentStrong = Color(0xFF4B49B8),
     accentFg = Color(0xFFFFFFFF),
     accentText = Color(0xFF4543C3),
 
-    green = Color(0xFF16A37B),
+    green = Color(0xFF047857),
     greenSoft = Color(0xFFE3F5EC),
-    amber = Color(0xFFC98A16),
+    amber = Color(0xFFA15C07),
     amberSoft = Color(0xFFFBF1D9),
-    red = Color(0xFFD83A52),
+    red = Color(0xFFB42318),
     redSoft = Color(0xFFFCE4E7),
-    blue = Color(0xFF2F6DF3),
+    blue = Color(0xFF1D4ED8),
     blueSoft = Color(0xFFE3EDFF),
 
-    tagEmv = Color(0xFF6E6CF0),
+    tagEmv = Color(0xFF5957D6),
     tagEmvBg = Color(0xFFEEEDFF),
     tagApp = Color(0xFF2F6DF3),
     tagAppBg = Color(0xFFE3EDFF),
-    tagIssuer = Color(0xFF16A37B),
+    tagIssuer = Color(0xFF047857),
     tagIssuerBg = Color(0xFFE3F5EC),
-    tagPrivate = Color(0xFFC98A16),
+    tagPrivate = Color(0xFFA15C07),
     tagPrivateBg = Color(0xFFFBF1D9),
     tagTemplate = Color(0xFF7A4CC9),
     tagTemplateBg = Color(0xFFECE2FA),
 
-    bfSet = Color(0xFF6E6CF0),
+    bfSet = Color(0xFF5957D6),
     bfSetBg = Color(0xFFEEEDFF),
 )
 
