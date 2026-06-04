@@ -109,7 +109,6 @@ tasks.matching { it.name == "packageDmg" }.configureEach {
     val source = layout.buildDirectory.file("compose/binaries/main/dmg/$nativeDmgName")
     val target = rootProject.layout.projectDirectory.asFile.parentFile.resolve(nativeDmgName)
 
-    inputs.file(source)
     outputs.file(target)
 
     doLast {
