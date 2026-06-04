@@ -152,6 +152,7 @@ class NacAutoResponderTest : StringSpec({
             events.any { it is NacResponderEvent.Request }.shouldBe(true)
             events.any { it is NacResponderEvent.MatchedRule }.shouldBe(true)
             events.any { it is NacResponderEvent.Response }.shouldBe(true)
+            events.filterIsInstance<NacResponderEvent.Response>().single().match.rule.dataId shouldBe DATA
         }
     }
 

@@ -148,12 +148,13 @@ private data class RecvEntry(
 private enum class RecvSource { RECV, MANUAL }
 
 /** Sibling of [RecvEntry] for the Send (outgoing) side. */
-private data class SendEntry(
+internal data class SendEntry(
     val seq: Int,
     val hex: String,
     val structured: String,
     val source: SendSource,
     val timestamp: Long,
+    val ruleDataName: String? = null,
 )
 
 /**
@@ -161,7 +162,7 @@ private data class SendEntry(
  * responder pipeline; `MANUAL` is a hand-composed draft the operator
  * sent (or just packed) themselves.
  */
-private enum class SendSource { AUTO, MANUAL }
+internal enum class SendSource { AUTO, MANUAL }
 
 internal data class NacParseContextKey(
     val profileId: Int?,
@@ -310,7 +311,12 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
         recvSelectedSeq = seq
     }
 
-    fun appendSendEntry(hex: String, structured: String, source: SendSource) {
+    fun appendSendEntry(
+        hex: String,
+        structured: String,
+        source: SendSource,
+        ruleDataName: String? = null,
+    ) {
         val seq = sendNextSeq
         sendNextSeq = seq + 1
         sendEntries.add(
@@ -320,6 +326,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 structured = structured,
                 source = source,
                 timestamp = System.currentTimeMillis(),
+                ruleDataName = ruleDataName,
             ),
         )
         while (sendEntries.size > HISTORY_MAX) sendEntries.removeAt(0)
@@ -550,7 +557,16 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             onSuccess = { it },
                             onFailure = { "// ERROR: ${it.message ?: it.javaClass.simpleName}" },
                         )
-                        appendSendEntry(hex = hex, structured = structured, source = SendSource.AUTO)
+                        val dataId = event.match.rule.dataId
+                        val ruleDataName = ruleDataNameById[dataId]
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "Data #$dataId"
+                        appendSendEntry(
+                            hex = hex,
+                            structured = structured,
+                            source = SendSource.AUTO,
+                            ruleDataName = ruleDataName,
+                        )
                         onLog(LogLevel.INFO, "Nac auto-response: MTI ${event.response.mti}, ${event.bytes.size} bytes")
                     }
                     is NacResponderEvent.MatchedRule -> {
@@ -966,9 +982,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         entries = sendEntries.map { e ->
                             HistoryCard(
                                 seq = e.seq,
-                                title = "SEND #${e.seq} · ${e.source.tag()} · " +
-                                    "${formatEntryTime(e.timestamp)} · " +
-                                    "MTI ${extractMti(e.structured)} · ${e.hex.length / 2}B",
+                                title = sendHistoryCardTitle(e),
                                 body = formatSendHistoryBody(e),
                             )
                         },
@@ -2242,6 +2256,15 @@ private fun formatRecvHistoryBody(entry: RecvEntry): String =
 
 private fun formatSendHistoryBody(entry: SendEntry): String =
     entry.structured.ifBlank { formatHexBlock(entry.hex) }
+
+internal fun sendHistoryCardTitle(entry: SendEntry): String {
+    val ruleDataSuffix = entry.ruleDataName
+        ?.takeIf { entry.source == SendSource.AUTO && it.isNotBlank() }
+        ?.let { " $it" }
+        ?: ""
+    return "SEND #${entry.seq} · ${entry.source.tag()} · ${formatEntryTime(entry.timestamp)} · " +
+        "MTI ${extractMti(entry.structured)}$ruleDataSuffix · ${entry.hex.length / 2}B"
+}
 
 private fun formatHexBlock(hex: String): String {
     val clean = hex.replace(Regex("\\s+"), "").uppercase()
