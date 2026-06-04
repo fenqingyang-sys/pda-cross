@@ -17,6 +17,25 @@ package cross.pda.storage
 class BitDataDao(private val database: Database) {
 
     fun listForDataset(paramId: Int, dataId: Int): List<BitDataRow> = database.withLock {
+        listForDatasetLocked(paramId, dataId)
+    }
+
+    fun copyDataset(paramId: Int, sourceDataId: Int, targetDataId: Int): Int {
+        require(sourceDataId != targetDataId) {
+            "sourceDataId and targetDataId must be different"
+        }
+        return database.withLock {
+            if (database.connection.autoCommit) {
+                database.withTransaction {
+                    copyDatasetLocked(paramId, sourceDataId, targetDataId)
+                }
+            } else {
+                copyDatasetLocked(paramId, sourceDataId, targetDataId)
+            }
+        }
+    }
+
+    private fun listForDatasetLocked(paramId: Int, dataId: Int): List<BitDataRow> =
         buildList {
             database.connection
                 .prepareStatement(
@@ -31,6 +50,12 @@ class BitDataDao(private val database: Database) {
                     }
                 }
         }
+
+    private fun copyDatasetLocked(paramId: Int, sourceDataId: Int, targetDataId: Int): Int {
+        val rows = listForDatasetLocked(paramId, sourceDataId)
+        deleteDatasetLocked(paramId, targetDataId)
+        rows.map { it.copy(dataId = targetDataId) }.forEach(::insertRowLocked)
+        return rows.size
     }
 
     fun find(paramId: Int, dataId: Int, bitNo: Int): BitDataRow? = database.withLock {

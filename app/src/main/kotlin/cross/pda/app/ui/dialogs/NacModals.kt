@@ -20,12 +20,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GridView
@@ -841,8 +844,10 @@ fun SetDataModal(
     onNew: () -> Unit,
     onSelect: (id: Int) -> Unit,
     onOpen: (id: Int) -> Unit,
+    onCopy: (id: Int) -> Unit,
     onDelete: (id: Int) -> Unit,
     onRename: (id: Int, newName: String) -> Unit,
+    listState: LazyListState = rememberLazyListState(),
     pickerMode: Boolean = false,
     onPickEntry: ((id: Int) -> Unit)? = null,
 ) {
@@ -899,6 +904,7 @@ fun SetDataModal(
                 TableTh("Name", Modifier.weight(1f))
                 if (!pickerMode) {
                     Box(Modifier.width(24.dp))
+                    Box(Modifier.width(24.dp))
                     Box(Modifier.width(36.dp))
                 }
             }
@@ -915,7 +921,7 @@ fun SetDataModal(
                     )
                 }
             } else {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     // RuleData has a stable DB id — use it directly so rename
                     // / reorder / delete preserve the editing row's identity.
                     itemsIndexed(rules, key = { _, r -> r.id }) { i, item ->
@@ -978,6 +984,20 @@ fun SetDataModal(
                                 ) { newName -> onRename(item.id, newName) }
                             }
                             if (!pickerMode) {
+                                Box(
+                                    Modifier
+                                        .width(24.dp)
+                                        .fillMaxHeight()
+                                        .clickable { onCopy(item.id) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.ContentCopy,
+                                        contentDescription = "Copy entry",
+                                        tint = c.ink4,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
                                 Box(
                                     Modifier
                                         .width(24.dp)

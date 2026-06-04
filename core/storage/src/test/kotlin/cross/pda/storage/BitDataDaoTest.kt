@@ -138,4 +138,55 @@ class BitDataDaoTest : StringSpec({
             dao.listForDataset(2, 1).size shouldBe 1
         }
     }
+
+    "copyDataset clones all source rows to the target dataId" {
+        Database.inMemory().use { db ->
+            val dao = BitDataDao(db)
+            dao.saveDataset(
+                1, 38,
+                listOf(
+                    BitDataRow(1, 38, bitNo = 0, genrule = 8, bitdata = "2|1"),
+                    BitDataRow(1, 38, bitNo = 63, genrule = 1, bitdata = "TTDCC"),
+                ),
+            )
+
+            dao.copyDataset(paramId = 1, sourceDataId = 38, targetDataId = 42) shouldBe 2
+
+            dao.listForDataset(1, 42) shouldBe listOf(
+                BitDataRow(1, 42, bitNo = 0, genrule = 8, bitdata = "2|1"),
+                BitDataRow(1, 42, bitNo = 63, genrule = 1, bitdata = "TTDCC"),
+            )
+            dao.listForDataset(1, 38) shouldBe listOf(
+                BitDataRow(1, 38, bitNo = 0, genrule = 8, bitdata = "2|1"),
+                BitDataRow(1, 38, bitNo = 63, genrule = 1, bitdata = "TTDCC"),
+            )
+        }
+    }
+
+    "copyDataset replaces only the target dataset within the same paramId" {
+        Database.inMemory().use { db ->
+            val dao = BitDataDao(db)
+            dao.saveDataset(1, 38, listOf(BitDataRow(1, 38, 63, 1, "source")))
+            dao.saveDataset(1, 42, listOf(BitDataRow(1, 42, 2, 1, "old-target")))
+            dao.saveDataset(2, 42, listOf(BitDataRow(2, 42, 3, 1, "other-param")))
+
+            dao.copyDataset(paramId = 1, sourceDataId = 38, targetDataId = 42) shouldBe 1
+
+            dao.listForDataset(1, 42) shouldBe listOf(BitDataRow(1, 42, 63, 1, "source"))
+            dao.listForDataset(2, 42) shouldBe listOf(BitDataRow(2, 42, 3, 1, "other-param"))
+        }
+    }
+
+    "copyDataset can participate in a caller-managed transaction" {
+        Database.inMemory().use { db ->
+            val dao = BitDataDao(db)
+            dao.saveDataset(1, 38, listOf(BitDataRow(1, 38, 63, 1, "source")))
+
+            db.withTransaction {
+                dao.copyDataset(paramId = 1, sourceDataId = 38, targetDataId = 42) shouldBe 1
+            }
+
+            dao.listForDataset(1, 42) shouldBe listOf(BitDataRow(1, 42, 63, 1, "source"))
+        }
+    }
 })

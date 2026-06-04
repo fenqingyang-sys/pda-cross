@@ -148,13 +148,12 @@ private data class RecvEntry(
 private enum class RecvSource { RECV, MANUAL }
 
 /** Sibling of [RecvEntry] for the Send (outgoing) side. */
-internal data class SendEntry(
+private data class SendEntry(
     val seq: Int,
     val hex: String,
     val structured: String,
     val source: SendSource,
     val timestamp: Long,
-    val ruleDataName: String? = null,
 )
 
 /**
@@ -162,7 +161,7 @@ internal data class SendEntry(
  * responder pipeline; `MANUAL` is a hand-composed draft the operator
  * sent (or just packed) themselves.
  */
-internal enum class SendSource { AUTO, MANUAL }
+private enum class SendSource { AUTO, MANUAL }
 
 internal data class NacParseContextKey(
     val profileId: Int?,
@@ -311,12 +310,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
         recvSelectedSeq = seq
     }
 
-    fun appendSendEntry(
-        hex: String,
-        structured: String,
-        source: SendSource,
-        ruleDataName: String? = null,
-    ) {
+    fun appendSendEntry(hex: String, structured: String, source: SendSource) {
         val seq = sendNextSeq
         sendNextSeq = seq + 1
         sendEntries.add(
@@ -326,7 +320,6 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                 structured = structured,
                 source = source,
                 timestamp = System.currentTimeMillis(),
-                ruleDataName = ruleDataName,
             ),
         )
         while (sendEntries.size > HISTORY_MAX) sendEntries.removeAt(0)
@@ -449,6 +442,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
     }
     val bitDataRowsByDataId = remember { mutableStateMapOf<Int, MutableList<BitDataRow>>() }
     val availableBits: List<Int> = remember(profile) { profile.fields.keys.sorted() }
+    val setDataListState = rememberLazyListState()
     // Lookup table for the Response Rule modal — resolves numeric rsp ids
     // back to their RuleData display name. Recomputed when the underlying
     // list changes; toList() forces a snapshot so remember() can observe it.
@@ -556,16 +550,7 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             onSuccess = { it },
                             onFailure = { "// ERROR: ${it.message ?: it.javaClass.simpleName}" },
                         )
-                        val dataId = event.match.rule.dataId
-                        val ruleDataName = ruleDataNameById[dataId]
-                            ?.takeIf { it.isNotBlank() }
-                            ?: "Data #$dataId"
-                        appendSendEntry(
-                            hex = hex,
-                            structured = structured,
-                            source = SendSource.AUTO,
-                            ruleDataName = ruleDataName,
-                        )
+                        appendSendEntry(hex = hex, structured = structured, source = SendSource.AUTO)
                         onLog(LogLevel.INFO, "Nac auto-response: MTI ${event.response.mti}, ${event.bytes.size} bytes")
                     }
                     is NacResponderEvent.MatchedRule -> {
@@ -981,7 +966,9 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                         entries = sendEntries.map { e ->
                             HistoryCard(
                                 seq = e.seq,
-                                title = sendHistoryCardTitle(e),
+                                title = "SEND #${e.seq} · ${e.source.tag()} · " +
+                                    "${formatEntryTime(e.timestamp)} · " +
+                                    "MTI ${extractMti(e.structured)} · ${e.hex.length / 2}B",
                                 body = formatSendHistoryBody(e),
                             )
                         },
@@ -1478,6 +1465,42 @@ fun NacPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
                             .onFailure { onLog(LogLevel.ERROR, "BitData load failed: ${it.message}") }
                     }
                 },
+                onCopy = { id ->
+                    val pid = profileId
+                    if (pid == null) {
+                        onLog(LogLevel.ERROR, "RuleData copy: no active profile")
+                        return@SetDataModal
+                    }
+                    val source = ruleDatas.firstOrNull { it.id == id }
+                    if (source == null) {
+                        ruleDatasVersion++
+                        onLog(LogLevel.WARN, "RuleData copy: stale data id, refreshing")
+                        return@SetDataModal
+                    }
+                    runCatching {
+                        services.database.withTransaction {
+                            val sourceName = source.name.ifBlank { "Dataset" }
+                            val newId = services.ruleDataDao.allocateAndInsert(
+                                pid,
+                                name = "$sourceName Copy",
+                            )
+                            services.bitDataDao.copyDataset(
+                                paramId = pid,
+                                sourceDataId = id,
+                                targetDataId = newId,
+                            )
+                            newId
+                        }
+                    }.onSuccess { newId ->
+                        ruleDatasVersion++
+                        bitDataRowsByDataId.remove(newId)
+                        onLog(LogLevel.INFO, "RuleData copied (id=$id -> $newId)")
+                    }.onFailure {
+                        ruleDatasVersion++
+                        onLog(LogLevel.ERROR, "RuleData copy failed: ${it.message}")
+                    }
+                },
+                listState = setDataListState,
                 onDelete = { id ->
                     val pid = profileId
                     if (pid == null) {
@@ -2219,15 +2242,6 @@ private fun formatRecvHistoryBody(entry: RecvEntry): String =
 
 private fun formatSendHistoryBody(entry: SendEntry): String =
     entry.structured.ifBlank { formatHexBlock(entry.hex) }
-
-internal fun sendHistoryCardTitle(entry: SendEntry): String {
-    val ruleDataSuffix = entry.ruleDataName
-        ?.takeIf { entry.source == SendSource.AUTO && it.isNotBlank() }
-        ?.let { " $it" }
-        ?: ""
-    return "SEND #${entry.seq} · ${entry.source.tag()} · ${formatEntryTime(entry.timestamp)} · " +
-        "MTI ${extractMti(entry.structured)}$ruleDataSuffix · ${entry.hex.length / 2}B"
-}
 
 private fun formatHexBlock(hex: String): String {
     val clean = hex.replace(Regex("\\s+"), "").uppercase()

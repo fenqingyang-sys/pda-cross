@@ -222,7 +222,7 @@ class NacAutoResponder(
                 "hex=${NacDiag.hex(finalBytes)} arqc=${arqcResult?.javaClass?.simpleName ?: "off"}",
         )
         arqcResult?.let { emit(NacResponderEvent.Arqc(it)) }
-        emit(NacResponderEvent.Response(parsed, responseAfterArqc, finalBytes, match))
+        emit(NacResponderEvent.Response(parsed, responseAfterArqc, finalBytes))
         if (delaySeconds > 0) {
             sleeper(delaySeconds * MILLIS_PER_SECOND)
         }
@@ -390,20 +390,17 @@ sealed class NacResponderEvent {
         val request: Iso8583Message,
         val response: Iso8583Message,
         val bytes: ByteArray,
-        val match: MatchResult,
     ) : NacResponderEvent() {
         override fun equals(other: Any?): Boolean = this === other ||
             (other is Response &&
                 request == other.request &&
                 response == other.response &&
-                bytes.contentEquals(other.bytes) &&
-                match == other.match)
+                bytes.contentEquals(other.bytes))
 
         override fun hashCode(): Int {
             var result = request.hashCode()
             result = 31 * result + response.hashCode()
             result = 31 * result + bytes.contentHashCode()
-            result = 31 * result + match.hashCode()
             return result
         }
     }
