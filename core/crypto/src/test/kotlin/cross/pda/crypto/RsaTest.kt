@@ -147,6 +147,20 @@ class RsaTest : StringSpec({
         recovered.modulus shouldBe kp.publicKey.modulus
     }
 
+    "compact public key rejects trailing garbage" {
+        val bytes = Rsa.publicKeyToCompact(sharedKp.publicKey) + byteArrayOf(0x00)
+        shouldThrow<IllegalArgumentException> {
+            Rsa.publicKeyFromCompact(bytes)
+        }
+    }
+
+    "compact private key rejects trailing garbage" {
+        val bytes = Rsa.privateKeyToCompact(sharedKp.privateKey) + byteArrayOf(0x00)
+        shouldThrow<IllegalArgumentException> {
+            Rsa.privateKeyFromCompact(bytes)
+        }
+    }
+
     "generateKeyPair rejects bit lengths below 512" {
         shouldThrow<IllegalArgumentException> { Rsa.generateKeyPair(bits = 256) }
     }

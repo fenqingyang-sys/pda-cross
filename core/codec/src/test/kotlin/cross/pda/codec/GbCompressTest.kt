@@ -4,6 +4,9 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotBeEmpty
+import java.io.ByteArrayOutputStream
+import java.util.Base64
+import java.util.zip.Deflater
 
 /**
  * Tests for [GbCompress] — the V11 Base64 page's "GB compress / decompress"
@@ -54,4 +57,35 @@ class GbCompressTest : StringSpec({
             GbCompress.decompressGbkBase64("AAECAwQFBgc=")
         }
     }
+
+    "compress rejects text that cannot be represented in GBK" {
+        shouldThrow<IllegalArgumentException> {
+            GbCompress.compressGbkBase64("emoji 😀")
+        }
+    }
+
+    "decompress rejects invalid GBK byte sequences" {
+        val invalidGbk = byteArrayOf(0x81.toByte(), 0x30)
+        shouldThrow<IllegalArgumentException> {
+            GbCompress.decompressGbkBase64(deflateBase64(invalidGbk))
+        }
+    }
 })
+
+private fun deflateBase64(input: ByteArray): String {
+    val deflater = Deflater()
+    return try {
+        deflater.setInput(input)
+        deflater.finish()
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(32)
+        while (!deflater.finished()) {
+            val n = deflater.deflate(buf)
+            if (n == 0) break
+            out.write(buf, 0, n)
+        }
+        Base64.getEncoder().encodeToString(out.toByteArray())
+    } finally {
+        deflater.end()
+    }
+}

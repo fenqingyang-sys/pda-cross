@@ -14,6 +14,19 @@ private fun h(s: String): ByteArray {
     }
 }
 
+private fun nestedConstructed(depth: Int): ByteArray {
+    var value = h("42 00")
+    repeat(depth) {
+        val length = if (value.size <= 0x7F) {
+            byteArrayOf(value.size.toByte())
+        } else {
+            byteArrayOf(0x81.toByte(), value.size.toByte())
+        }
+        value = byteArrayOf(0x70) + length + value
+    }
+    return value
+}
+
 class TlvParserTest : StringSpec({
 
     // ---- Happy path --------------------------------------------------------
@@ -195,6 +208,20 @@ class TlvParserTest : StringSpec({
     "length field declares more bytes than remain" {
         val bytes = h("42 05 00 00")
         shouldThrow<TlvException.Truncated> {
+            TlvParser.parse(bytes)
+        }
+    }
+
+    "huge long-form length is reported as truncated instead of overflowing" {
+        val bytes = h("42 84 7F FF FF FF")
+        shouldThrow<TlvException.Truncated> {
+            TlvParser.parse(bytes)
+        }
+    }
+
+    "constructed nesting beyond parser limit is reported as structural TLV error" {
+        val bytes = nestedConstructed(40)
+        shouldThrow<TlvException.MalformedTag> {
             TlvParser.parse(bytes)
         }
     }

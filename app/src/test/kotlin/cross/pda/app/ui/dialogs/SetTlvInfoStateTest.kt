@@ -6,6 +6,7 @@ import cross.pda.storage.EmvSource
 import cross.pda.storage.EmvSpec
 import cross.pda.storage.EmvTag
 import cross.pda.storage.EmvTagDao
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
@@ -302,6 +303,38 @@ class SetTlvInfoStateTest : StringSpec({
             // Save without changes — duplicates must survive.
             state.save()
             EmvTagDao(db).count() shouldBe 2
+        }
+    }
+
+    "save() rolls back the full overwrite when an insert fails" {
+        Database.inMemory().use { db ->
+            val dao = EmvTagDao(db)
+            dao.saveAll(listOf(seed("42", "original")))
+            db.connection.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    CREATE TRIGGER fail_emvtlv_state_insert
+                    BEFORE INSERT ON t_emvtlv
+                    WHEN NEW.tag = 'DEAD'
+                    BEGIN
+                        SELECT RAISE(ABORT, 'emvtlv insert failed');
+                    END
+                    """.trimIndent()
+                )
+            }
+
+            val state = SetTlvInfoState(dao)
+            state.load()
+            state.updateRow(0, state.rows[0].copy(tag = "9F02", name = "new"))
+            state.addRow()
+            state.updateRow(state.rows.lastIndex, state.rows.last().copy(tag = "DEAD", name = "boom"))
+
+            shouldThrow<Exception> { state.save() }
+
+            EmvTagDao(db).listAll().single().let { row ->
+                row.tag shouldBe "42"
+                row.comment shouldBe "original"
+            }
         }
     }
 

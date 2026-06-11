@@ -62,6 +62,18 @@ class BcdTest : StringSpec({
         }
     }
 
+    "decode with explicit right padding rejects discarded non-padding nibbles" {
+        shouldThrow<IllegalArgumentException> {
+            Bcd.decode(byteArrayOf(0x12, 0x34), digits = 3)
+        }
+    }
+
+    "decode with explicit left padding rejects discarded non-padding nibbles" {
+        shouldThrow<IllegalArgumentException> {
+            Bcd.decode(byteArrayOf(0x12, 0x34), digits = 3, padOnRight = false)
+        }
+    }
+
     "decode with explicit digits rejects insufficient bytes" {
         shouldThrow<IllegalArgumentException> {
             Bcd.decode(byteArrayOf(0x12), digits = 4)

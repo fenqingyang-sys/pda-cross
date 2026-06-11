@@ -161,8 +161,7 @@ class SetTlvInfoState(private val dao: EmvTagDao) {
         // Re-anchor in-memory state so the dialog reflects the post-save shape.
         _rows = normalised
         val snapshot = normalised.map(EmvTlvRow::toEmvTag)
-        dao.deleteAll()
-        dao.saveAll(snapshot)
+        dao.replaceAll(snapshot)
     }
 
     /**

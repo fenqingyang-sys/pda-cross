@@ -179,6 +179,16 @@ class EmvTagDao(private val database: Database) {
         }
     }
 
+    /** Delete existing dictionary rows and insert [tags] in one transaction. */
+    fun replaceAll(tags: List<EmvTag>) {
+        database.withTransaction {
+            database.connection.createStatement().use { stmt ->
+                stmt.executeUpdate("DELETE FROM t_emvtlv")
+            }
+            tags.forEach { insert(it) }
+        }
+    }
+
     // ---- internals ---------------------------------------------------------
 
     private fun insert(row: EmvTag) {

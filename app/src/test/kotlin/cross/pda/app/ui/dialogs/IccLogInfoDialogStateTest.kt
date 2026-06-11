@@ -230,4 +230,35 @@ class IccLogInfoDialogStateTest : StringSpec({
             state.rows.map { it.toIccLogInfo() } shouldContainExactlyInAnyOrder before
         }
     }
+
+    "save rolls back the full overwrite when an insert fails" {
+        Database.inMemory().use { db ->
+            val dao = IccLogInfoDao(db)
+            dao.saveAll(listOf(rule(data = "ORIGINAL", comment = "original")))
+            db.connection.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    CREATE TRIGGER fail_iccloginfo_state_insert
+                    BEFORE INSERT ON t_iccloginfo
+                    WHEN NEW.data = 'DEAD'
+                    BEGIN
+                        SELECT RAISE(ABORT, 'iccloginfo insert failed');
+                    END
+                    """.trimIndent()
+                )
+            }
+
+            val state = IccLogInfoState(dao)
+            state.load()
+            state.updateRow(0, state.rows[0].copy(data = "NEXT", comment = "new"))
+            state.addRow()
+            state.updateRow(state.rows.lastIndex, state.rows.last().copy(data = "DEAD", comment = "boom"))
+
+            shouldThrow<Exception> { state.save() }
+
+            val rows = IccLogInfoDao(db).listAll()
+            rows.single().data shouldBe "ORIGINAL"
+            rows.single().comment shouldBe "original"
+        }
+    }
 })

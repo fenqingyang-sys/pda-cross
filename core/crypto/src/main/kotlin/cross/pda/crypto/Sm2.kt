@@ -80,8 +80,7 @@ object Sm2 {
      * `ENTLA` is the bit length of `ID` encoded as a 16-bit big-endian value.
      */
     fun za(id: ByteArray, pub: ECPublicKey): ByteArray {
-        require(id.isNotEmpty()) { "SM2 ID must not be empty" }
-        require(id.size <= 0x1FFF) { "SM2 ID too long: ${id.size} bytes (max 8191)" }
+        validateId(id)
         val entlaBits = id.size * 8
         val q = pub.q.normalize()
         val px = unsignedCoord(q.affineXCoord.toBigInteger())
@@ -135,6 +134,7 @@ object Sm2 {
      * fixed 64-byte signature regardless of leading-zero variation.
      */
     fun sign(message: ByteArray, priv: ECPrivateKey, id: ByteArray = DEFAULT_ID): ByteArray {
+        validateId(id)
         val signer = SM2Signer()
         val keyParams = toLightweight(priv)
         signer.init(true, ParametersWithID(ParametersWithRandom(keyParams, secureRandom), id))
@@ -158,6 +158,7 @@ object Sm2 {
         pub: ECPublicKey,
         id: ByteArray = DEFAULT_ID,
     ): Boolean {
+        validateId(id)
         if (sig.size != SIGNATURE_SIZE) return false
         val verifier = SM2Signer()
         verifier.init(false, ParametersWithID(toLightweight(pub), id))
@@ -171,6 +172,11 @@ object Sm2 {
 
     private fun toLightweight(priv: ECPrivateKey): ECPrivateKeyParameters =
         ECPrivateKeyParameters(priv.d, domain)
+
+    private fun validateId(id: ByteArray) {
+        require(id.isNotEmpty()) { "SM2 ID must not be empty" }
+        require(id.size <= 0x1FFF) { "SM2 ID too long: ${id.size} bytes (max 8191)" }
+    }
 
     /** Left-pad an unsigned big-integer coordinate to 32 bytes for ZA. */
     private fun unsignedCoord(value: BigInteger): ByteArray {

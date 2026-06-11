@@ -94,6 +94,16 @@ class IccLogInfoDao(private val database: Database) {
         }
     }
 
+    /** Delete existing classifier rows and insert [rows] in one transaction. */
+    fun replaceAll(rows: List<IccLogInfo>) {
+        database.withTransaction {
+            database.connection.createStatement().use { stmt ->
+                stmt.executeUpdate("DELETE FROM t_iccloginfo")
+            }
+            rows.forEach { insert(it) }
+        }
+    }
+
     // ---- internals ---------------------------------------------------------
 
     private fun insert(row: IccLogInfo) {

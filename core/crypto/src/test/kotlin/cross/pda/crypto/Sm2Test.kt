@@ -1,5 +1,6 @@
 package cross.pda.crypto
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -73,6 +74,25 @@ class Sm2Test : StringSpec({
         val verifyId = "bob@example.com".toByteArray(Charsets.UTF_8)
         val sig = Sm2.sign(sampleMsg, sharedKp.privateKey, signId)
         Sm2.verify(sampleMsg, sig, sharedKp.publicKey, verifyId).shouldBeFalse()
+    }
+
+    "sign rejects empty and overlong IDs consistently with ZA" {
+        shouldThrow<IllegalArgumentException> {
+            Sm2.sign(sampleMsg, sharedKp.privateKey, ByteArray(0))
+        }
+        shouldThrow<IllegalArgumentException> {
+            Sm2.sign(sampleMsg, sharedKp.privateKey, ByteArray(8192))
+        }
+    }
+
+    "verify rejects empty and overlong IDs consistently with ZA" {
+        val sig = Sm2.sign(sampleMsg, sharedKp.privateKey)
+        shouldThrow<IllegalArgumentException> {
+            Sm2.verify(sampleMsg, sig, sharedKp.publicKey, ByteArray(0))
+        }
+        shouldThrow<IllegalArgumentException> {
+            Sm2.verify(sampleMsg, sig, sharedKp.publicKey, ByteArray(8192))
+        }
     }
 
     "verify rejects a tampered signature" {

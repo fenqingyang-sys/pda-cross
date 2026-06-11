@@ -1,6 +1,7 @@
 package cross.pda.storage
 
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
@@ -210,6 +211,37 @@ class EmvTagDaoTest : StringSpec({
             dao.saveAll(rows)
             dao.count() shouldBe 2
             dao.findByTag("9F02").map { it.comment }.sorted() shouldBe listOf("a", "b")
+        }
+    }
+
+    "replaceAll rolls back the delete when an insert fails" {
+        Database.inMemory().use { db ->
+            val dao = EmvTagDao(db)
+            dao.saveAll(listOf(sample(tag = "42", comment = "original")))
+            db.connection.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    CREATE TRIGGER fail_emvtlv_insert
+                    BEFORE INSERT ON t_emvtlv
+                    WHEN NEW.tag = 'DEAD'
+                    BEGIN
+                        SELECT RAISE(ABORT, 'emvtlv insert failed');
+                    END
+                    """.trimIndent()
+                )
+            }
+
+            shouldThrow<Exception> {
+                dao.replaceAll(
+                    listOf(
+                        sample(tag = "9F02", comment = "new"),
+                        sample(tag = "DEAD", comment = "boom"),
+                    ),
+                )
+            }
+
+            dao.listAll().map { it.tag } shouldBe listOf("42")
+            dao.find("42", EmvSpec.GENERAL)?.comment shouldBe "original"
         }
     }
 

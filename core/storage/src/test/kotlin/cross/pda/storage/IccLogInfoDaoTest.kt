@@ -1,6 +1,7 @@
 package cross.pda.storage
 
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 
 class IccLogInfoDaoTest : StringSpec({
@@ -102,6 +103,37 @@ class IccLogInfoDaoTest : StringSpec({
             )
             dao.saveAll(rows)
             dao.count() shouldBe 3
+        }
+    }
+
+    "replaceAll rolls back the delete when an insert fails" {
+        Database.inMemory().use { db ->
+            val dao = IccLogInfoDao(db)
+            dao.saveAll(listOf(sample(data = "ORIGINAL", comment = "original")))
+            db.connection.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    CREATE TRIGGER fail_iccloginfo_insert
+                    BEFORE INSERT ON t_iccloginfo
+                    WHEN NEW.data = 'DEAD'
+                    BEGIN
+                        SELECT RAISE(ABORT, 'iccloginfo insert failed');
+                    END
+                    """.trimIndent()
+                )
+            }
+
+            shouldThrow<Exception> {
+                dao.replaceAll(
+                    listOf(
+                        sample(data = "NEXT", comment = "new"),
+                        sample(data = "DEAD", comment = "boom"),
+                    ),
+                )
+            }
+
+            dao.listAll().map { it.data } shouldBe listOf("ORIGINAL")
+            dao.find(1, "ORIGINAL", IccLogAction.COMMAND)?.comment shouldBe "original"
         }
     }
 

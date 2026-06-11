@@ -1,9 +1,16 @@
 package cross.pda.app.ui.pages
 
+import cross.pda.app.AppServices
+import cross.pda.app.ui.pages.PageParamEmvTlvParams.Companion.PAGE_ID
+import cross.pda.app.ui.pages.PageParamEmvTlvParams.Companion.PARAM_FF_AS_NULL
+import cross.pda.storage.Database
 import cross.pda.storage.EmvDataClass
 import cross.pda.storage.EmvSource
 import cross.pda.storage.EmvSpec
 import cross.pda.storage.EmvTag
+import cross.pda.storage.EmvTagDao
+import cross.pda.storage.PageParamDao
+import cross.pda.storage.SysParamDao
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 
@@ -110,5 +117,29 @@ class EmvTlvPageLoadTest : StringSpec({
         state.reload()
         state.reload()
         dict.listAllCalls shouldBe 3
+    }
+
+    "createEmvTlvPageState wires page params to the AppServices database and active profile" {
+        Database.inMemory().use { db ->
+            SysParamDao(db).upsert(7, "Active")
+            val services = AppServices(db)
+            services.setActiveProfileId(7)
+
+            val state = createEmvTlvPageState(services)
+            state.setFfAsNull(true)
+
+            PageParamDao(db).findValue(PAGE_ID, 7, PARAM_FF_AS_NULL) shouldBe "1"
+        }
+    }
+
+    "createEmvTlvPageState resolves dictionary names from the AppServices database" {
+        Database.inMemory().use { db ->
+            val services = AppServices(db)
+            EmvTagDao(db).saveAll(listOf(seed("9F02", "Amount from real DB")))
+
+            val state = createEmvTlvPageState(services)
+
+            state.lookupTagName("9F02") shouldBe "Amount from real DB"
+        }
     }
 })

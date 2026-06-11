@@ -1,7 +1,11 @@
 package cross.pda.codec
 
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
 import java.nio.charset.Charset
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 import java.util.zip.DataFormatException
 import java.util.zip.Deflater
 import java.util.zip.Inflater
@@ -29,7 +33,7 @@ object GbCompress {
     private const val INFLATE_BUFFER: Int = 1024
 
     fun compressGbkBase64(text: String): String {
-        val raw = text.toByteArray(GBK)
+        val raw = encodeGbk(text)
         val deflated = deflate(raw)
         return Base64Codec.encode(deflated)
     }
@@ -44,7 +48,27 @@ object GbCompress {
             // uniformly at the page boundary.
             throw IllegalArgumentException("invalid Deflate stream: ${ex.message}", ex)
         }
-        return String(raw, GBK)
+        return decodeGbk(raw)
+    }
+
+    private fun encodeGbk(text: String): ByteArray = try {
+        val encoded = GBK.newEncoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .encode(CharBuffer.wrap(text))
+        ByteArray(encoded.remaining()).also { encoded.get(it) }
+    } catch (e: CharacterCodingException) {
+        throw IllegalArgumentException("text is not representable in GBK: ${e.message}", e)
+    }
+
+    private fun decodeGbk(bytes: ByteArray): String = try {
+        GBK.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes))
+            .toString()
+    } catch (e: CharacterCodingException) {
+        throw IllegalArgumentException("invalid GBK byte sequence: ${e.message}", e)
     }
 
     private fun deflate(input: ByteArray): ByteArray {

@@ -159,6 +159,9 @@ object Rsa {
             "compact RSA key: invalid second component length $bLen"
         }
         val bBytes = ByteArray(bLen).also { buf.get(it) }
+        require(!buf.hasRemaining()) {
+            "compact RSA key has ${buf.remaining()} trailing bytes"
+        }
         return BigInteger(aBytes) to BigInteger(bBytes)
     }
 }

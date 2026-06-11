@@ -86,6 +86,28 @@ class SchemaMigrationTest : StringSpec({
             tableExists(conn, "t_rsprule") shouldBe true
         }
     }
+
+    "Schema.bootstrap migrates old t_iccstatus comment column to info" {
+        rawConnection().use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    CREATE TABLE t_iccstatus (
+                        status  TEXT,
+                        comment TEXT
+                    )
+                    """.trimIndent()
+                )
+                stmt.execute("INSERT INTO t_iccstatus VALUES('9000', 'Legacy success')")
+            }
+
+            Schema.bootstrap(conn)
+
+            tableColumns(conn, "t_iccstatus") shouldBe listOf("status", "info")
+            IccStatusDao(Database(conn)).findByStatus("9000") shouldBe
+                IccStatus("9000", "Legacy success")
+        }
+    }
 })
 
 private fun rawConnection(): Connection =

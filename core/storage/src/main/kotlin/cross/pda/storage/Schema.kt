@@ -23,6 +23,7 @@ internal object Schema {
             DDL.forEach { stmt.execute(it) }
         }
         migrateRspRuleColumnOrder(conn)
+        migrateIccStatusInfoColumn(conn)
         conn.createStatement().use { stmt ->
             INDEX_DDL.forEach { stmt.execute(it) }
         }
@@ -113,6 +114,46 @@ internal object Schema {
     /** [RSPRULE_DDL] with `IF NOT EXISTS` for use in the boot DDL list. */
     private val RSPRULE_DDL_IF_NOT_EXISTS: String =
         RSPRULE_DDL.replaceFirst("CREATE TABLE", "CREATE TABLE IF NOT EXISTS")
+
+    private val ICCSTATUS_DDL: String = """
+        CREATE TABLE t_iccstatus (
+            status TEXT,
+            info   TEXT
+        )
+    """.trimIndent()
+
+    private val ICCSTATUS_DDL_IF_NOT_EXISTS: String =
+        ICCSTATUS_DDL.replaceFirst("CREATE TABLE", "CREATE TABLE IF NOT EXISTS")
+
+    private fun migrateIccStatusInfoColumn(conn: Connection) {
+        val columns = inspectColumns(conn, "t_iccstatus")
+        val hasInfo = columns.any { it.equals("info", ignoreCase = true) }
+        val hasComment = columns.any { it.equals("comment", ignoreCase = true) }
+        if (hasInfo || !hasComment) return
+
+        val previousAutoCommit = conn.autoCommit
+        conn.autoCommit = false
+        try {
+            conn.createStatement().use { stmt ->
+                stmt.execute("ALTER TABLE t_iccstatus RENAME TO t_iccstatus_legacy")
+                stmt.execute(ICCSTATUS_DDL)
+                stmt.execute(
+                    """
+                    INSERT INTO t_iccstatus (status, info)
+                    SELECT status, comment
+                    FROM t_iccstatus_legacy
+                    """.trimIndent()
+                )
+                stmt.execute("DROP TABLE t_iccstatus_legacy")
+            }
+            conn.commit()
+        } catch (t: Throwable) {
+            try { conn.rollback() } catch (_: Throwable) { /* best-effort */ }
+            throw t
+        } finally {
+            conn.autoCommit = previousAutoCommit
+        }
+    }
 
     private fun inspectColumns(conn: Connection, table: String): List<String> {
         val cols = mutableListOf<String>()
@@ -274,12 +315,7 @@ internal object Schema {
         // ICC SW1/SW2 status code dictionary. V11 reads via
         //   SELECT info FROM t_iccstatus WHERE upper(status)=upper(?)
         // so the descriptive column is `info` (renamed from V10's `comment`).
-        """
-        CREATE TABLE IF NOT EXISTS t_iccstatus (
-            status TEXT,
-            info   TEXT
-        )
-        """.trimIndent(),
+        ICCSTATUS_DDL_IF_NOT_EXISTS,
 
         // Plugin registry.
         """

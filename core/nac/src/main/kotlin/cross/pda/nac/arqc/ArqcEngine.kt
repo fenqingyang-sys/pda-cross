@@ -130,6 +130,8 @@ class ArqcEngineImpl(private val acKeyDao: AcKeyDao) : ArqcEngine {
             ?: return skip("response ARC missing from Bit$arcBit", response)
         val failArc = bytesToAscii(response.fields[failureArcBit])?.toByteArray(Charsets.US_ASCII)
             ?: rspArc
+        if (!isValidArc(rspArc)) return skip("response ARC must be 1..8 bytes, got ${rspArc.size}", response)
+        if (!isValidArc(failArc)) return skip("failure ARC must be 1..8 bytes, got ${failArc.size}", response)
 
         val acKey = acKeyDao.findByPanLongestPrefix(pan)
             ?: return ArqcOutcome(ArqcResult.NoKey, response)
@@ -139,7 +141,11 @@ class ArqcEngineImpl(private val acKeyDao: AcKeyDao) : ArqcEngine {
             AcKeyType.EXACT -> Hex.decode(acKey.keyHex)
         }
 
-        val nodes = TlvParser.parse(bit55, ffAsNull = false)
+        val nodes = try {
+            TlvParser.parse(bit55, ffAsNull = false)
+        } catch (t: RuntimeException) {
+            return skip("Bit$iccBit malformed TLV: ${t.message ?: t.javaClass.simpleName}", response)
+        }
 
         // V11 GM ARPC routing: when the CSU first nibble is 4, SK_AC is
         // derived via SM3 and ARPC is encrypted with SM4-ECB instead of
@@ -149,18 +155,26 @@ class ArqcEngineImpl(private val acKeyDao: AcKeyDao) : ArqcEngine {
             return processSm3Path(udk, pan, psn, nodes, bit55, rspArc, failArc, iccBit, response)
         }
 
+        val incoming = findTag(nodes, "9F26")
+            ?: return ArqcOutcome(ArqcResult.NoArqcInBit55, response)
+        if (incoming.size != ARPC_LEN) {
+            return skip("Tag 9F26 must be $ARPC_LEN bytes, got ${incoming.size}", response)
+        }
+
         val expected = try {
             ArqcVerifier.compute(udk, nodes)
         } catch (t: Exception) {
             return ArqcOutcome(ArqcResult.Skipped("compute failed: ${t.message}"), response)
         }
-        val incoming = findTag(nodes, "9F26")
-            ?: return ArqcOutcome(ArqcResult.NoArqcInBit55, response)
 
         val matched = incoming.contentEquals(expected)
         val arcUsed = if (matched) rspArc else failArc
-        val arpc = ArpcGenerator.generate(udk, expected, arcUsed)
-        val newBit55 = Bit55Mutator.writeIssuerAuth(bit55, arpc, arcUsed)
+        val arpc = ArpcGenerator.generate(udk, incoming, arcUsed)
+        val newBit55 = try {
+            Bit55Mutator.writeIssuerAuth(bit55, arpc, arcUsed)
+        } catch (t: RuntimeException) {
+            return skip("write issuer auth failed: ${t.message ?: t.javaClass.simpleName}", response)
+        }
         val mutatedFields = response.fields.toMutableMap().apply { put(iccBit, newBit55) }
         val mutated = response.copy(fields = mutatedFields)
 
@@ -205,6 +219,9 @@ class ArqcEngineImpl(private val acKeyDao: AcKeyDao) : ArqcEngine {
     ): ArqcOutcome {
         val cardArqc = findTag(nodes, "9F26")
             ?: return ArqcOutcome(ArqcResult.NoArqcInBit55, response)
+        if (cardArqc.size != ARPC_LEN) {
+            return skip("Tag 9F26 must be $ARPC_LEN bytes, got ${cardArqc.size}", response)
+        }
         val atcBytes = findTag(nodes, "9F36")
             ?: return ArqcOutcome(ArqcResult.Skipped("Tag 9F36 (ATC) missing in Bit$iccBit"), response)
         if (atcBytes.size < 2) {
@@ -240,7 +257,11 @@ class ArqcEngineImpl(private val acKeyDao: AcKeyDao) : ArqcEngine {
         val arpcBlock = Sm4.encrypt(skAc, xored, CipherMode.ECB, Padding.NO_PADDING)
         val arpc = arpcBlock.copyOf(ARPC_LEN)
 
-        val newBit55 = Bit55Mutator.writeIssuerAuth(bit55, arpc, arcUsed)
+        val newBit55 = try {
+            Bit55Mutator.writeIssuerAuth(bit55, arpc, arcUsed)
+        } catch (t: RuntimeException) {
+            return skip("write issuer auth failed: ${t.message ?: t.javaClass.simpleName}", response)
+        }
         val mutatedFields = response.fields.toMutableMap().apply { put(iccBit, newBit55) }
         val mutated = response.copy(fields = mutatedFields)
         val verify = if (matched) {
@@ -253,6 +274,8 @@ class ArqcEngineImpl(private val acKeyDao: AcKeyDao) : ArqcEngine {
 
     private fun skip(reason: String, response: Iso8583Message): ArqcOutcome =
         ArqcOutcome(ArqcResult.Skipped(reason), response)
+
+    private fun isValidArc(bytes: ByteArray): Boolean = bytes.size in 1..ARPC_LEN
 
     private fun factorBit(factors: Map<String, ArqcFactor>, item: String): Int? =
         factors[item]?.value?.toIntOrNull()

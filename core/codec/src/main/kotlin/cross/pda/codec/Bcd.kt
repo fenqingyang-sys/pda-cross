@@ -97,6 +97,10 @@ object Bcd {
             "byte array too short for $digits digits: got ${bytes.size} bytes (${hex.length} nibbles)"
         }
         val window = if (padOnRight) hex.take(digits) else hex.takeLast(digits)
+        val discarded = if (padOnRight) hex.drop(digits) else hex.dropLast(digits)
+        require(discarded.all { it == 'F' || it == '0' }) {
+            "non-padding nibble in discarded BCD padding '$discarded' of full hex '$hex'"
+        }
         require(window.all { it in '0'..'9' }) {
             "non-decimal nibble in BCD window '$window' of full hex '$hex'"
         }

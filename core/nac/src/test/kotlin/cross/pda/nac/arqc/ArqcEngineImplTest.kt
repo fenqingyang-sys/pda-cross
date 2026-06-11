@@ -91,18 +91,58 @@ class ArqcEngineImplTest : StringSpec({
 
     "Failed path uses Failure ARC when 9F26 mismatches" {
         val dao = freshDao().also { it.upsert(AcKey(pan, AcKeyType.EXACT, Hex.encode(udk), "")) }
+        val incoming = ByteArray(8)
         val request = Iso8583Message(
             mti = "0100",
             fields = linkedMapOf(
                 2 to pan.toByteArray(Charsets.US_ASCII),
                 23 to psn.toByteArray(Charsets.US_ASCII),
-                55 to bit55With9F26(ByteArray(8)),       // wrong 9F26
+                55 to bit55With9F26(incoming),       // wrong 9F26
             ),
         )
         val outcome = ArqcEngineImpl(dao).process(request, emptyResponse(), factors)
-        outcome.verifyResult.shouldBeInstanceOf<ArqcResult.Failed>()
+        val failed = outcome.verifyResult.shouldBeInstanceOf<ArqcResult.Failed>()
+        val expectedArpc = ArpcGenerator.generate(udk, incoming, "59".toByteArray(Charsets.US_ASCII))
+        failed.arpc.contentEquals(expectedArpc) shouldBe true
         val nodes = TlvParser.parse(outcome.mutatedResponse.fields[55]!!)
+        nodes.first { it.tag == "91" }.value.contentEquals(expectedArpc) shouldBe true
         nodes.first { it.tag == "8A" }.value shouldBe "59".toByteArray(Charsets.US_ASCII)
+    }
+
+    "Skipped when request Bit55 is malformed" {
+        val dao = freshDao().also { it.upsert(AcKey(pan, AcKeyType.EXACT, Hex.encode(udk), "")) }
+        val response = emptyResponse()
+        val request = Iso8583Message(
+            mti = "0100",
+            fields = linkedMapOf(
+                2 to pan.toByteArray(Charsets.US_ASCII),
+                23 to psn.toByteArray(Charsets.US_ASCII),
+                55 to byteArrayOf(0x9F.toByte()),
+            ),
+        )
+
+        val outcome = ArqcEngineImpl(dao).process(request, response, factors)
+
+        outcome.verifyResult.shouldBeInstanceOf<ArqcResult.Skipped>()
+        outcome.mutatedResponse shouldBe response
+    }
+
+    "Skipped when request 9F26 is not 8 bytes" {
+        val dao = freshDao().also { it.upsert(AcKey(pan, AcKeyType.EXACT, Hex.encode(udk), "")) }
+        val response = emptyResponse()
+        val request = Iso8583Message(
+            mti = "0100",
+            fields = linkedMapOf(
+                2 to pan.toByteArray(Charsets.US_ASCII),
+                23 to psn.toByteArray(Charsets.US_ASCII),
+                55 to Hex.decode(cdolBit55Hex + "9F2602A1B2"),
+            ),
+        )
+
+        val outcome = ArqcEngineImpl(dao).process(request, response, factors)
+
+        outcome.verifyResult.shouldBeInstanceOf<ArqcResult.Skipped>()
+        outcome.mutatedResponse shouldBe response
     }
 
     "NoArqcInBit55 when request Bit55 has CDOL but no 9F26" {

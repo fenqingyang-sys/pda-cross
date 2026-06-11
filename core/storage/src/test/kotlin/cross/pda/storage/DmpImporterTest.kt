@@ -2,6 +2,7 @@ package cross.pda.storage
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 
@@ -138,6 +139,22 @@ class DmpImporterTest : StringSpec({
         }
     }
 
+    "profile-id substitution does not rewrite literal TEXT values containing percent d" {
+        Database.inMemory().use { db ->
+            val content = buildString {
+                appendLine("01,10,LiteralPercentD")
+                appendLine("INSERT INTO t_paramitem VALUES(1, %d, 'K', 'literal %d token');")
+            }
+            val report = DmpImporter(db).import(content)
+
+            report.success shouldBe true
+            countRowsRaw(
+                db,
+                "SELECT COUNT(*) FROM t_paramitem WHERE paramid = 1 AND value = 'literal %d token'",
+            ) shouldBe 1
+        }
+    }
+
     "payload mixing %d and literal %% survives verbatim except for the paramid slot" {
         Database.inMemory().use { db ->
             // A plain `String.format` path would silently collapse `%%` to
@@ -180,6 +197,78 @@ class DmpImporterTest : StringSpec({
             report.success shouldBe true
             report.profileName shouldBe "New Parameter"
             SysParamDao(db).findById(report.profileId!!)!!.name shouldBe "New Parameter"
+        }
+    }
+
+    "dangerous SQL statements are rejected before execution" {
+        val cases = listOf(
+            "DROP TABLE t_paramitem;",
+            "ALTER TABLE t_paramitem ADD COLUMN injected TEXT;",
+            "PRAGMA foreign_keys = OFF;",
+            "ATTACH DATABASE 'evil.db' AS evil;",
+        )
+
+        cases.forEach { sql ->
+            Database.inMemory().use { db ->
+                db.connection.createStatement().use { stmt ->
+                    stmt.execute("INSERT INTO t_paramitem VALUES(1, 1, 'K', 'V')")
+                }
+
+                val report = DmpImporter(db).import(sql)
+
+                report.success shouldBe false
+                report.failedLine shouldBe 1
+                report.failedSql shouldBe sql
+                report.errorMessage shouldContain "not allowed"
+                countRowsRaw(db, "SELECT COUNT(*) FROM t_paramitem WHERE name = 'K'") shouldBe 1
+            }
+        }
+    }
+
+    "multiple SQL statements on one line are rejected" {
+        Database.inMemory().use { db ->
+            val report = DmpImporter(db).import(
+                "INSERT INTO t_paramitem VALUES(1, 1, 'A', 'a'); INSERT INTO t_paramitem VALUES(1, 1, 'B', 'b');"
+            )
+
+            report.success shouldBe false
+            report.failedLine shouldBe 1
+            report.errorMessage shouldContain "multiple"
+            countRows(db, "t_paramitem") shouldBe 0
+        }
+    }
+
+    "unknown target tables are rejected without relying on JDBC errors" {
+        Database.inMemory().use { db ->
+            val report = DmpImporter(db).import("INSERT INTO t_not_legacy VALUES(1);")
+
+            report.success shouldBe false
+            report.failedLine shouldBe 1
+            report.failedSql shouldBe "INSERT INTO t_not_legacy VALUES(1);"
+            report.errorMessage shouldContain "not allowed"
+        }
+    }
+
+    "closed connection reports import failure instead of success" {
+        val db = Database.inMemory()
+        db.close()
+
+        val report = DmpImporter(db).import("")
+
+        report.success shouldBe false
+        report.failedLine shouldBe null
+        report.errorMessage shouldNotBe null
+    }
+
+    "nested transaction reports import failure instead of success" {
+        Database.inMemory().use { db ->
+            db.withTransaction {
+                val report = DmpImporter(db).import("")
+
+                report.success shouldBe false
+                report.failedLine shouldBe null
+                report.errorMessage shouldContain "nesting"
+            }
         }
     }
 })

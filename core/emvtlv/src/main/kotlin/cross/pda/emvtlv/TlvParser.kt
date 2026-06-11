@@ -29,6 +29,9 @@ object TlvParser {
      */
     private const val MAX_TAG_BYTES = 4
 
+    /** Defensive recursion cap for constructed templates. Real EMV nesting is shallow. */
+    private const val MAX_CONSTRUCTED_DEPTH = 32
+
     // Bit masks.
     private const val TAG_CONTINUES_MASK = 0x1F   // low 5 bits of first tag byte
     private const val CONSTRUCTED_MASK = 0x20     // bit 6 of first tag byte
@@ -42,7 +45,7 @@ object TlvParser {
      *   [TlvException.MalformedTag].
      */
     fun parse(bytes: ByteArray, ffAsNull: Boolean = true): List<TlvNode> =
-        parseRange(bytes, 0, bytes.size, ffAsNull)
+        parseRange(bytes, 0, bytes.size, ffAsNull, depth = 0)
 
     /**
      * Parse exactly the byte window [start, end) into a flat list of TLV
@@ -55,7 +58,11 @@ object TlvParser {
         start: Int,
         end: Int,
         ffAsNull: Boolean,
+        depth: Int,
     ): List<TlvNode> {
+        if (depth > MAX_CONSTRUCTED_DEPTH) {
+            throw TlvException.MalformedTag(start, "constructed TLV nesting exceeds $MAX_CONSTRUCTED_DEPTH")
+        }
         val nodes = mutableListOf<TlvNode>()
         var offset = start
         while (offset < end) {
@@ -78,18 +85,18 @@ object TlvParser {
             val (tagInfo, afterTag) = readTag(bytes, offset, end)
             val (length, afterLength) = readLength(bytes, afterTag, end)
 
-            val valueEnd = afterLength + length
-            if (valueEnd > end) {
+            if (length > end - afterLength) {
                 throw TlvException.Truncated(
                     expected = length,
                     actual = end - afterLength,
                     offset = afterLength,
                 )
             }
+            val valueEnd = afterLength + length
 
             val value = bytes.copyOfRange(afterLength, valueEnd)
             val children = if (tagInfo.constructed) {
-                parseRange(bytes, afterLength, valueEnd, ffAsNull)
+                parseRange(bytes, afterLength, valueEnd, ffAsNull, depth + 1)
             } else {
                 emptyList()
             }

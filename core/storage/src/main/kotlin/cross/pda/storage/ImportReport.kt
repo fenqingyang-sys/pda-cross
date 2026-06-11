@@ -24,5 +24,5 @@ data class ImportReport(
     val profileId: Int? = null,
     val profileName: String? = null,
 ) {
-    val success: Boolean get() = failedLine == null
+    val success: Boolean get() = errorMessage == null
 }

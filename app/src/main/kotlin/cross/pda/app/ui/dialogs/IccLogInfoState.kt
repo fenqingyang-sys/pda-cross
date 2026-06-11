@@ -123,8 +123,7 @@ class IccLogInfoState(private val dao: IccLogInfoDao) {
     fun save() {
         _rows.forEachIndexed { idx, row -> validate(idx, row) }
         val snapshot = _rows.map(IccLogInfoRow::toIccLogInfo)
-        dao.deleteAll()
-        dao.saveAll(snapshot)
+        dao.replaceAll(snapshot)
     }
 
     private fun validate(index: Int, row: IccLogInfoRow) {

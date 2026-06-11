@@ -32,7 +32,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +45,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cross.pda.app.AppServices
 import cross.pda.app.logs.LogLevel
 import cross.pda.app.ui.components.PdaBtn
 import cross.pda.app.ui.components.PdaBtnSize
@@ -62,35 +62,22 @@ import cross.pda.app.ui.theme.pdaColors
 import cross.pda.app.ui.theme.pdaFonts
 import cross.pda.emvtlv.TlvClass
 import cross.pda.emvtlv.TlvNode
-import cross.pda.storage.Database
 import cross.pda.storage.EmvTag
 import cross.pda.storage.EmvTagDao
 import cross.pda.storage.EmvTagSeed
 import cross.pda.storage.IccLogInfoDao
-import cross.pda.storage.PageParamDao
 
 @Composable
-fun EmvTlvPage(onLog: (LogLevel, String) -> Unit) {
-    val database = remember { Database.inMemory() }
-    val dao = remember(database) { EmvTagDao(database) }
-    val pageParamDao = remember(database) { PageParamDao(database) }
-    DisposableEffect(database) {
-        onDispose { database.close() }
-    }
+fun EmvTlvPage(services: AppServices, onLog: (LogLevel, String) -> Unit) {
+    val dao = remember(services) { EmvTagDao(services.database) }
     LaunchedEffect(dao) {
         val inserted = EmvTagSeed.seedIfEmpty(dao)
         if (inserted > 0) {
             onLog(LogLevel.INFO, "EmvTLV: seeded $inserted dictionary rows")
         }
     }
-    val state = remember(dao, pageParamDao) {
-        EmvTlvPageState(
-            tagLookup = TagLookup.fromDao(dao),
-            params = PageParamEmvTlvParams(pageParamDao),
-            dictionary = EmvDictionary.fromDao(dao),
-        )
-    }
-    val iccLogDao = remember(database) { IccLogInfoDao(database) }
+    val state = remember(services) { createEmvTlvPageState(services) }
+    val iccLogDao = remember(services) { IccLogInfoDao(services.database) }
     var showDiyTags by remember { mutableStateOf(false) }
     var showSetLog by remember { mutableStateOf(false) }
     EmvTlvPageContent(
@@ -115,6 +102,16 @@ fun EmvTlvPage(onLog: (LogLevel, String) -> Unit) {
             onClose = { showSetLog = false },
         )
     }
+}
+
+internal fun createEmvTlvPageState(services: AppServices): EmvTlvPageState {
+    val dao = EmvTagDao(services.database)
+    val paramId = services.activeProfileId() ?: PageParamEmvTlvParams.BMI_PARAM_ID
+    return EmvTlvPageState(
+        tagLookup = TagLookup.fromDao(dao),
+        params = PageParamEmvTlvParams(services.pageParamDao, paramId),
+        dictionary = EmvDictionary.fromDao(dao),
+    )
 }
 
 @Composable
